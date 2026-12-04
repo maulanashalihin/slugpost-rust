@@ -439,6 +439,23 @@ pub struct AssetsT {
 }
 
 #[derive(TemplateSimple)]
+#[template(path = "setting.stpl")]
+pub struct SettingT {
+    pub name: String,
+    pub display_name: String,
+    pub email: String,
+    pub avatar: String,
+    pub initial: String,
+    pub website: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "api_key.stpl")]
+pub struct ApiKeyT {
+    pub has_key: bool,
+}
+
+#[derive(TemplateSimple)]
 #[template(path = "setting_domains.stpl")]
 pub struct SettingDomainsT {
     pub domains: Vec<SettingDomain>,

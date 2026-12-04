@@ -261,6 +261,13 @@ pub fn move_domain(conn: &Connection, id: &str, new_domain: &str) -> rusqlite::R
 /// Oldest pending-moderation posts first.
 // Wired in the moderation phase (AI-agent review queue).
 #[allow(dead_code)]
+/// Full-corpus audit listing (newest first, capped).
+pub fn list_all(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<PostRow>> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM posts ORDER BY id DESC LIMIT ?"))?;
+    let rows = stmt.query_map(params![limit], map_row)?;
+    rows.collect()
+}
+
 pub fn list_pending_moderation(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<PostRow>> {
     let mut stmt =
         conn.prepare(&format!("SELECT {COLS} FROM posts WHERE moderation_status='pending' ORDER BY id ASC LIMIT ?"))?;

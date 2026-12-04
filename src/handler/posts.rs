@@ -135,33 +135,34 @@ async fn create(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
 }
 
 #[derive(Deserialize, Default)]
-struct PublishRequest {
+#[allow(dead_code)]
+pub(crate) struct PublishRequest {
     #[serde(default)]
-    content: String,
+    pub content: String,
     #[serde(default)]
-    slug: String,
+    pub slug: String,
     #[serde(default)]
-    title: String,
+    pub title: String,
     #[serde(default)]
-    format: String,
+    pub format: String,
     #[serde(default)]
-    status: String,
+    pub status: String,
     #[serde(default)]
-    domain: String,
+    pub domain: String,
     #[serde(default)]
-    scheduled_at: i64,
+    pub scheduled_at: i64,
     #[serde(default)]
-    expires_at: i64,
+    pub expires_at: i64,
 }
 
-fn normalize_format(f: &str) -> Result<&str, ()> {
+pub(crate) fn normalize_format(f: &str) -> Result<&str, ()> {
     if f.is_empty() {
         return Ok("markdown");
     }
     if f == "markdown" || f == "html" { Ok(f) } else { Err(()) }
 }
 
-fn normalize_status(status: &str, scheduled_at: Option<i64>) -> String {
+pub(crate) fn normalize_status(status: &str, scheduled_at: Option<i64>) -> String {
     let mut st = if status.is_empty() { "published" } else { status };
     if st == "published" {
         if let Some(t) = scheduled_at {
@@ -173,19 +174,20 @@ fn normalize_status(status: &str, scheduled_at: Option<i64>) -> String {
     st.to_string()
 }
 
-fn millis_to_secs(ms: i64) -> Option<i64> {
+pub(crate) fn millis_to_secs(ms: i64) -> Option<i64> {
     if ms > 0 { Some(ms / 1000) } else { None }
 }
 
-struct Published {
-    id: String,
-    slug: String,
-    domain: String,
-    edit_token: String,
+#[allow(dead_code)]
+pub(crate) struct Published {
+    pub id: String,
+    pub slug: String,
+    pub domain: String,
+    pub edit_token: String,
 }
 
 /// Shared create path for form + API publishes. Returns the public post row.
-async fn do_publish(
+pub(crate) async fn do_publish(
     s: &AppState,
     req: PublishRequest,
     user_id: Option<i64>,
@@ -273,7 +275,7 @@ async fn do_publish(
     Ok(Published { id, slug, domain, edit_token: raw_token })
 }
 
-fn public_url(domain: &str, slug: &str) -> String {
+pub(crate) fn public_url(domain: &str, slug: &str) -> String {
     if domain.is_empty() { format!("/{slug}") } else { format!("https://{domain}/{slug}") }
 }
 

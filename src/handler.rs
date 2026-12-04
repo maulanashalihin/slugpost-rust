@@ -1,10 +1,13 @@
 pub mod admin;
+pub mod api;
 pub mod auth;
 pub mod domains;
 pub mod errors;
 pub mod media;
 pub mod pages;
 pub mod posts;
+pub mod seo;
+pub mod setting;
 #[cfg(test)]
 pub mod testsupport;
 
@@ -133,6 +136,8 @@ pub fn router(state: AppState) -> Router {
     let rl = mw::ratelimit::RateLimit::new(20).with_trust_proxy(state.cfg.trust_proxy);
     let machine = Router::new()
         .route("/healthz", get(healthz))
+        .merge(api::v1_routes())
+        .merge(api::moderation_routes())
         .route(
             "/public/{*path}",
             get(serve_static).route_layer(middleware::from_fn(mw::security::cache_static)),
@@ -159,6 +164,8 @@ pub fn router(state: AppState) -> Router {
         .merge(pages::routes())
         .merge(domains::routes())
         .merge(media::routes())
+        .merge(seo::routes())
+        .merge(setting::routes())
         .merge(posts::routes())
         .layer(middleware::from_fn(mw::flash::load_flash))
         .layer(middleware::from_fn_with_state(state.pool.clone(), mw::session::load_user))

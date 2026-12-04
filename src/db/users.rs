@@ -123,6 +123,57 @@ pub fn author_display(conn: &Connection, id: i64) -> rusqlite::Result<Option<(St
     .optional()
 }
 
+/// Profile fields (name/avatar/website). Email is identity-managed.
+pub fn update_profile(conn: &Connection, id: i64, name: &str, avatar: &str, website: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET name=?, avatar=?, website=? WHERE id=?", params![name, avatar, website, id])?;
+    Ok(())
+}
+
+/// Full row for the settings profile page.
+pub fn profile(conn: &Connection, id: i64) -> rusqlite::Result<Option<(String, String, String, String)>> {
+    conn.query_row(
+        "SELECT name, email, COALESCE(avatar,''), COALESCE(website,'') FROM users WHERE id=?",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )
+    .optional()
+}
+
+/// API key hash management (personal REST API keys, `slugpost_…`).
+pub fn set_api_key_hash(conn: &Connection, id: i64, hash: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET api_key_hash=? WHERE id=?", params![hash, id])?;
+    Ok(())
+}
+
+pub fn clear_api_key(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET api_key_hash=NULL WHERE id=?", params![id])?;
+    Ok(())
+}
+
+pub fn api_key_hash(conn: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT api_key_hash FROM users WHERE id=?", params![id], |r| r.get(0)).optional()
+}
+
+pub fn by_api_key_hash(conn: &Connection, hash: &str) -> rusqlite::Result<Option<UserRow>> {
+    conn.query_row(
+        "SELECT id, email, name, password_hash, google_id, email_verified_at IS NOT NULL, role FROM users WHERE api_key_hash=?",
+        params![hash],
+        |r| {
+            Ok(UserRow {
+                id: r.get(0)?,
+                email: r.get(1)?,
+                name: r.get(2)?,
+                password_hash: r.get(3)?,
+                google_id: r.get(4)?,
+                verified: r.get(5)?,
+                role: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+}
+
+
 #[cfg(test)]
 mod tests {
     use crate::db::testutil::test_pool;
@@ -177,3 +228,4 @@ mod tests {
         assert!(super::mark_verified(&conn, 1).is_err());
     }
 }
+

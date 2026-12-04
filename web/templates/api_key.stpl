@@ -1,0 +1,72 @@
+<div class="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12" x-data="apiKeyPage()" data-api-key-page data-has-key="<%= has_key %>">
+<div class="mb-4">
+<a href="/setting" class="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors no-underline">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+Settings</a>
+</div>
+<div class="mb-8">
+<h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">API Key</h1>
+<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">Personal access token for programmatic publishing via the <a href="/docs" class="text-slugpost-600 dark:text-slugpost-400 hover:underline inline-flex items-center gap-0.5">SlugPost API <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>. Treat it like a password.</p>
+</div>
+<div x-show="error" x-cloak class="mb-6 flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-700 dark:text-red-400">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+<p class="text-sm flex-1" x-text="error"></p>
+</div>
+<div x-show="newKey" x-cloak class="mb-6 p-5 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20">
+<div class="flex items-start gap-2.5 mb-3">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+<p class="text-sm text-amber-700 dark:text-amber-300 flex-1"><strong>Save this key now.</strong> It won't be shown again. Copy it to your password manager or environment variable.</p>
+</div>
+<div class="flex items-center gap-2">
+<code class="flex-1 px-3 py-2.5 rounded-lg bg-white dark:bg-neutral-950 text-xs font-mono text-neutral-900 dark:text-white break-all border border-amber-200 dark:border-amber-500/30" x-text="newKey"></code>
+<button type="button" @click="copyKey(newKey)" class="shrink-0 p-2.5 rounded-lg bg-white dark:bg-neutral-950 border border-amber-200 dark:border-amber-500/30 text-neutral-600 dark:text-neutral-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors" title="Copy">
+<svg x-show="!copied" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1-1-2-2-2-4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></svg>
+<svg x-show="copied" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-green-500"><path d="M20 6 9 17l-5-5"/></svg>
+</button>
+</div>
+<button type="button" @click="newKey = null" class="mt-3 text-xs text-amber-700 dark:text-amber-400 hover:underline">I've saved it — dismiss</button>
+</div>
+<div x-show="hasKey && !newKey" x-cloak>
+<section class="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden mb-6">
+<div class="p-6 sm:p-8">
+<div class="flex items-center gap-3 mb-5">
+<div class="w-2 h-2 rounded-full bg-green-500 shrink-0"></div>
+<div class="flex-1 min-w-0">
+<h2 class="text-sm font-semibold text-neutral-900 dark:text-white">Active key</h2>
+<p class="text-xs text-neutral-500 dark:text-neutral-400">A key exists on your account. Generate a new one to replace it — the new value shows once.</p>
+</div>
+</div>
+</div>
+</section>
+</div>
+<div x-show="!hasKey && !newKey" x-cloak>
+<section class="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden mb-6">
+<div class="p-8 sm:p-12 text-center">
+<div class="w-12 h-12 mx-auto mb-4 rounded-xl bg-slugpost-100 dark:bg-slugpost-500/15 text-slugpost-600 dark:text-slugpost-400 flex items-center justify-center">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+</div>
+<h2 class="text-base font-semibold text-neutral-900 dark:text-white mb-1.5">No API key yet</h2>
+<p class="text-sm text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto">Generate a personal API key to publish and manage posts programmatically — from CLI tools, automation scripts, or third-party integrations.</p>
+</div>
+</section>
+</div>
+<div x-show="confirmRevoke" x-cloak class="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20">
+<p class="text-sm text-red-700 dark:text-red-400 mb-3">Revoke this key? Any clients using it will get 401 immediately. This cannot be undone.</p>
+<div class="flex items-center gap-2">
+<button type="button" @click="revoke()" :disabled="loading" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium transition-colors disabled:opacity-50">Yes, revoke</button>
+<button type="button" @click="confirmRevoke = false" class="px-4 py-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium transition-colors">Cancel</button>
+</div>
+</div>
+<div class="flex items-center gap-2 flex-wrap">
+<button type="button" @click="generate()" :disabled="loading" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slugpost-600 hover:bg-slugpost-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]">
+<svg x-show="loading" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+<svg x-show="!loading" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+<span x-text="hasKey ? 'Regenerate key' : 'Generate API key'"></span>
+</button>
+<button type="button" x-show="hasKey && !confirmRevoke" @click="confirmRevoke = true" :disabled="loading" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 text-sm font-medium transition-colors disabled:opacity-50">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+Revoke</button>
+<a href="/docs" class="ml-auto inline-flex items-center gap-1.5 text-sm text-neutral-500 dark:text-neutral-400 hover:text-slugpost-600 dark:hover:text-slugpost-400 transition-colors">API docs <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+</div>
+</div>
+<script src="<%= crate::assets::path("api_key.js") %>"></script>

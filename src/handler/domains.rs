@@ -496,7 +496,7 @@ async fn pending_hash(s: &AppState, host: &str) -> Option<String> {
 }
 
 /// Constant-time string equality (hash comparison for tokens).
-fn ct_eq(a: &str, b: &str) -> bool {
+pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
     if a.len() != b.len() {
         return false;
     }
