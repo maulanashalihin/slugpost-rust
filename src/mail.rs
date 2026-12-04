@@ -1,6 +1,6 @@
 use crate::config::Config;
 
-/// Mirror fondasi Go internal/mail: log | smtp | resend | cloudflare.
+/// Mirror slugpost Go internal/mail: log | smtp | resend | cloudflare.
 pub trait Sender: Send + Sync {
     fn send(&self, to: &str, subject: &str, html: &str, text: &str) -> Result<(), String>;
 }
@@ -35,7 +35,7 @@ impl Sender for LogSender {
 // --- smtp (lettre) ---
 // SMTP_URL format: smtp://user:pass@host:port (opportunistic STARTTLS:
 // upgraded when the server supports it, plaintext otherwise — mirrors
-// fondasi Go plaintext behavior) or smtps://... (direct TLS, recommended).
+// slugpost Go plaintext behavior) or smtps://... (direct TLS, recommended).
 struct SmtpSender {
     cfg: Config,
 }

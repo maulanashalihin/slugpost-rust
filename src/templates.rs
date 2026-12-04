@@ -1,75 +1,8 @@
 use sailfish::TemplateSimple;
 
-use crate::middleware::flash::Flash;
-
-/// Page context; mirrors fondasi Layout(title, desc, user, csrf, flash).
-pub struct Ctx {
-    pub title: &'static str,
-    pub desc: &'static str,
-    pub user: Option<DisplayUser>,
-    pub csrf: String,
-    pub flash: Option<Flash>,
-}
-
-/// Display identity for the shell: full name (or email fallback) plus a
-/// one-letter avatar initial derived from it.
-#[derive(Clone)]
-pub struct DisplayUser {
-    pub full: String,
-    pub initial: String,
-    pub email: String,
-    pub is_admin: bool,
-}
-
-impl DisplayUser {
-    pub fn new(full: String, email: String, is_admin: bool) -> Self {
-        let initial = full
-            .chars()
-            .find(|c| c.is_alphanumeric())
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_else(|| "?".to_string());
-        Self { full, initial, email, is_admin }
-    }
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "layout.stpl")]
-struct Layout {
-    title: &'static str,
-    desc: &'static str,
-    user: Option<DisplayUser>,
-    csrf: String,
-    flash: Option<FlashMsg>,
-    body: String,
-}
-
-#[derive(Clone)]
-pub struct FlashMsg {
-    pub kind: String,
-    pub msg: String,
-}
-
-// sailfish needs pub fields; Flash middleware -> FlashMsg template.
-impl From<Flash> for FlashMsg {
-    fn from(f: Flash) -> Self {
-        Self { kind: f.kind, msg: f.msg }
-    }
-}
-
+/// Render a sailfish template (unwraps infallible render).
 pub fn s<T: TemplateSimple>(t: T) -> String {
     t.render_once().unwrap()
-}
-
-pub fn page(ctx: &Ctx, body: String) -> String {    Layout {
-        title: ctx.title,
-        desc: ctx.desc,
-        user: ctx.user.clone(),
-        csrf: ctx.csrf.clone(),
-        flash: ctx.flash.clone().map(FlashMsg::from),
-        body,
-    }
-    .render_once()
-    .unwrap()
 }
 
 #[derive(TemplateSimple)]
@@ -525,33 +458,14 @@ pub fn fmt_rfc3339(sqlite_dt: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::middleware::flash::Flash;
-
-    fn ctx() -> Ctx {
-        Ctx {
-            title: "t",
-            desc: "d",
-            user: Some(DisplayUser::new("Ada Lovelace".into(), "a@b.c".into(), false)),
-            csrf: "tok123".into(),
-            flash: Some(Flash { kind: "success".into(), msg: "done!".into() }),
-        }
-    }
 
     #[test]
-    fn display_user_fallback_initial() {
-        let u = DisplayUser::new("!!!".into(), "a@b.c".into(), false);
+    fn slug_user_fallback_initial() {
+        let u = SlugUser::new("!!!".into(), "a@b.c".into(), "".into());
         assert_eq!(u.initial, "?");
-        assert_eq!(u.full, "!!!");
-        let u = DisplayUser::new("Ada".into(), "a@b.c".into(), true);
+        assert_eq!(u.name, "!!!");
+        let u = SlugUser::new("Ada".into(), "a@b.c".into(), "".into());
         assert_eq!(u.initial, "A");
-        assert!(u.is_admin);
-    }
-
-    #[test]
-    fn flash_msg_converts_from_flash() {
-        let msg = FlashMsg::from(Flash { kind: "error".into(), msg: "bad".into() });
-        assert_eq!(msg.kind, "error");
-        assert_eq!(msg.msg, "bad");
     }
 
     #[test]
@@ -578,22 +492,12 @@ mod tests {
     }
 
     #[test]
-    fn page_renders_user_flash_and_body() {
-        let html = page(&ctx(), "<p>hello</p>".into());
-        assert!(html.contains("<p>hello</p>"), "{html}");
-        assert!(html.contains("content=\"tok123\""), "{html}");
-        assert!(html.contains("a@b.c"), "{html}");
-        assert!(html.contains("done!"), "{html}");
-    }
-
-    #[test]
-    fn page_renders_without_user_or_flash() {
-        let mut c = ctx();
-        c.user = None;
-        c.flash = None;
-        let html = page(&c, "empty".into());
-        assert!(html.contains("empty"), "{html}");
-        assert!(html.contains("/login"), "{html}");
+    fn slug_shell_admin_and_error() {
+        let anon = slug_page_with_title("tok", "404 — SlugPost", None, "", "<p>x</p>".into());
+        assert!(anon.contains("404 — SlugPost") && anon.contains("<p>x</p>"), "{anon}");
+        let user = SlugUser::new("Ada".into(), "a@b.c".into(), "".into());
+        let admin = slug_page_with_title("tok", "Admin — SlugPost", Some(user), "", "<p>y</p>".into());
+        assert!(admin.contains("Admin — SlugPost") && admin.contains("<p>y</p>"), "{admin}");
     }
 }
 

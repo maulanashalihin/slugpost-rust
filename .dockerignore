@@ -3,7 +3,7 @@
 deploy.env
 /target/
 data/
-.fondasi/
+.slugpost/
 static/manifest.json
 static/*.*.*
 lcov.info

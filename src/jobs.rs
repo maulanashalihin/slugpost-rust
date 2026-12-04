@@ -1,4 +1,4 @@
-//! Async job queue (mirrors fondasi Go internal/jobs): handlers enqueue
+//! Async job queue (mirrors slugpost Go internal/jobs): handlers enqueue
 //! mail delivery and return fast; a poller sends in the background.
 //! Enqueue failure falls back to sync send so dev/tests without a running
 //! poller still deliver (log driver is instant).

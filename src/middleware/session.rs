@@ -24,7 +24,7 @@ impl User {
     }
 }
 
-/// Mirrors fondasi middleware.LoadUser: cookie -> user in extensions.
+/// Mirrors slugpost middleware.LoadUser: cookie -> user in extensions.
 /// Expired sessions are deleted and treated as logged out.
 pub async fn load_user(State(pool): State<db::Pool>, mut req: Request, next: Next) -> Response {
     if let Some(raw) = cookies::get(req.headers(), token::SESSION_COOKIE) {

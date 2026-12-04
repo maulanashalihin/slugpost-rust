@@ -477,58 +477,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
-name = "fondasi-backup"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "rusqlite",
- "tempfile",
-]
-
-[[package]]
-name = "fondasi-dev"
-version = "0.1.0"
-
-[[package]]
-name = "fondasi-new"
-version = "0.1.0"
-
-[[package]]
-name = "fondasi-rust"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "axum",
- "base64 0.22.1",
- "bytes",
- "comrak",
- "futures-core",
- "hex",
- "hmac",
- "http-body-util",
- "image",
- "lettre",
- "r2d2",
- "r2d2_sqlite",
- "rand 0.8.8",
- "reqwest",
- "rusqlite",
- "rusqlite_migration",
- "sailfish",
- "serde",
- "serde_json",
- "sha2",
- "syntect",
- "tempfile",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "ulid",
-]
-
-[[package]]
 name = "foreign-types"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2054,6 +2002,58 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slugpost-backup"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
+name = "slugpost-dev"
+version = "0.1.0"
+
+[[package]]
+name = "slugpost-new"
+version = "0.1.0"
+
+[[package]]
+name = "slugpost-rust"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "comrak",
+ "futures-core",
+ "hex",
+ "hmac",
+ "http-body-util",
+ "image",
+ "lettre",
+ "r2d2",
+ "r2d2_sqlite",
+ "rand 0.8.8",
+ "reqwest",
+ "rusqlite",
+ "rusqlite_migration",
+ "sailfish",
+ "serde",
+ "serde_json",
+ "sha2",
+ "syntect",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "ulid",
+]
 
 [[package]]
 name = "smallvec"

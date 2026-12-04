@@ -113,7 +113,7 @@ async fn main() {
         ));
 
     let addr = format!("0.0.0.0:{}", cfg.port);
-    tracing::info!("fondasi listening {addr} env={} db={}", cfg.env, cfg.db_path);
+    tracing::info!("slugpost listening {addr} env={} db={}", cfg.env, cfg.db_path);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {

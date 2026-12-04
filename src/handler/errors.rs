@@ -16,10 +16,13 @@ async fn not_found(req: axum::extract::Request) -> impl IntoResponse {
     let body = templates::s(templates::ErrorT { code: 404, title: "Page not found.".into() });
     (
         axum::http::StatusCode::NOT_FOUND,
-        Html(templates::page(&templates::Ctx {
-            title: "404", desc: "Not found.", user: ctx.user.map(|u| crate::templates::DisplayUser::new(u.display(), u.email.clone(), u.is_admin())),
-            csrf: ctx.csrf, flash: ctx.flash,
-        }, body)),
+        Html(templates::slug_page_with_title(
+            &ctx.csrf,
+            "404 — SlugPost",
+            super::posts::slug_user(&ctx),
+            "",
+            body,
+        )),
     )
 }
 
@@ -30,7 +33,7 @@ pub(crate) async fn security_txt() -> impl IntoResponse {
             // Truly static bytes, no cookies, no CSRF: safe for shared caches.
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        "Contact: https://github.com/maulanashalihin/fondasi-rust/security/advisories/new\nExpires: 2030-01-01T00:00:00Z\nPreferred-Languages: en\n",
+        "Contact: https://github.com/maulanashalihin/slugpost-rust/security/advisories/new\nExpires: 2030-01-01T00:00:00Z\nPreferred-Languages: en\n",
     )
 }
 

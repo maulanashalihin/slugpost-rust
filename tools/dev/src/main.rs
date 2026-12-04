@@ -4,14 +4,14 @@
 //! Run from the repo root, via just or directly:
 //!
 //! ```sh
-//! just dev-bg      # or: cargo run -p fondasi-dev -- background
-//! just dev-status  # or: cargo run -p fondasi-dev -- status
-//! just dev-logs    # or: cargo run -p fondasi-dev -- logs
-//! just dev-stop    # or: cargo run -p fondasi-dev -- stop
+//! just dev-bg      # or: cargo run -p slugpost-dev -- background
+//! just dev-status  # or: cargo run -p slugpost-dev -- status
+//! just dev-logs    # or: cargo run -p slugpost-dev -- logs
+//! just dev-stop    # or: cargo run -p slugpost-dev -- stop
 //! ```
 //!
 //! Commands: run (= foreground, human), background, status, stop, logs,
-//! restart, smoke, guard, css, js, reset. Lock file: `.fondasi/dev.json`.
+//! restart, smoke, guard, css, js, reset. Lock file: `.slugpost/dev.json`.
 
 use std::env;
 use std::fs;
@@ -27,7 +27,7 @@ const TAILWIND_VERSION: &str = "v4.3.5";
 /// Binaries ship via npm platform tarballs (upstream publishes no GitHub
 /// binaries): https://registry.npmjs.org/@esbuild/<pkg>/-/<pkg>-<ver>.tgz
 const ESBUILD_VERSION: &str = "0.28.2";
-const READY_MARK: &str = "fondasi listening";
+const READY_MARK: &str = "slugpost listening";
 
 #[derive(Debug)]
 struct Lock {
@@ -43,7 +43,7 @@ fn root_dir() -> PathBuf {
 }
 
 fn run_dir(root: &Path) -> PathBuf {
-    root.join(".fondasi")
+    root.join(".slugpost")
 }
 
 fn lock_path(root: &Path) -> PathBuf {
@@ -561,7 +561,7 @@ fn cmd_background(root: &Path, port: &str) -> i32 {
         return 1;
     }
     if let Err(e) = fs::create_dir_all(run_dir(root)) {
-        println!("mkdir .fondasi: {e}");
+        println!("mkdir .slugpost: {e}");
         return 1;
     }
     if let Err(e) = ensure_watch() {
@@ -914,7 +914,7 @@ fn cmd_reset(root: &Path, port: &str) -> i32 {
 }
 
 fn print_usage() {
-    eprintln!("usage: fondasi-dev {{run|background|status|stop|logs|restart|smoke|guard|css|js|reset}}");
+    eprintln!("usage: slugpost-dev {{run|background|status|stop|logs|restart|smoke|guard|css|js|reset}}");
 }
 
 fn main() {
@@ -959,7 +959,7 @@ mod tests {
 
     #[test]
     fn dotenv_parsing() {
-        let dir = std::env::temp_dir().join(format!("fondasi-dev-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-dev-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(
@@ -1025,7 +1025,7 @@ mod tests {
 
     #[test]
     fn last_lines_tail() {
-        let dir = std::env::temp_dir().join(format!("fondasi-dev-tail-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-dev-tail-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let p = dir.join("l.log");

@@ -91,7 +91,7 @@ async fn register_page(State(_s): State<AppState>, req: Request) -> axum::respon
         let h = HeaderMap::new();
         return redirect(safe_next(&next), h).into_response();
     }
-    // Google-only standalone page (AuthLayout port) — no fondasi shell.
+    // Google-only standalone page (AuthLayout port) — no slugpost shell.
     Html(templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx), next }))
     .into_response()
 }
@@ -166,7 +166,7 @@ async fn register_post(
 }
 
 /// Error flash for the standalone Google-only auth pages (they render
-/// outside the fondasi shell, so the layout toast can't show it).
+/// outside the slugpost shell, so the layout toast can't show it).
 fn flash_err(ctx: &Ctx) -> String {
     match &ctx.flash {
         Some(f) if f.kind == "error" => f.msg.clone(),
@@ -191,7 +191,7 @@ async fn login_page(State(_s): State<AppState>, req: Request) -> axum::response:
         let h = HeaderMap::new();
         return redirect(safe_next(&next), h).into_response();
     }
-    // Google-only standalone page (AuthLayout port) — no fondasi shell.
+    // Google-only standalone page (AuthLayout port) — no slugpost shell.
     Html(templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx), next }))
     .into_response()
 }
@@ -265,7 +265,7 @@ async fn logout(State(s): State<AppState>, req: Request) -> Resp {
 
 // --- Google OAuth (register-or-login) ---
 // Zero-dependency flow (plain HTTPS against Google's endpoints, short-lived
-// state cookie for CSRF), mirroring fondasi Go handler/oauth.go and dulak's
+// state cookie for CSRF), mirroring slugpost Go handler/oauth.go and dulak's
 // google-oauth.routes.ts. Disabled when GOOGLE_CLIENT_ID/SECRET are unset:
 // the button hides and the routes answer 400.
 

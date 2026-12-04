@@ -14,7 +14,7 @@ struct Bucket {
     reset: Instant,
 }
 
-/// Fixed-window per-IP rate limit (mirrors fondasi: anti login brute-force).
+/// Fixed-window per-IP rate limit (mirrors slugpost: anti login brute-force).
 /// In-memory, enough for a single instance.
 /// By default only the peer address is used — proxy headers are spoofable
 /// on direct hits. Set `trust_proxy` (TRUST_PROXY=true) when behind

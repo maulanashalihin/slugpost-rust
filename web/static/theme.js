@@ -31,7 +31,7 @@
   try {
     document.documentElement.style.colorScheme = mode;
   } catch (e) {}
-  window.__fondasiTheme = {
+  window.__slugpostTheme = {
     toggle: function () {
       var dark = !document.documentElement.classList.contains("dark");
       // Cross-fade backgrounds/borders/text (see input.css .theme-anim).

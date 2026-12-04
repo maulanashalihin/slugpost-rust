@@ -53,7 +53,7 @@ pub struct Config {
     /// `ENABLE_JSON_API=true` opts in (default off: HTML-first starter).
     pub enable_json_api: bool,
     /// Tracing verbosity (`error|warn|info|debug|trace`, full EnvFilter
-    /// directives allowed, e.g. `fondasi_rust=debug`). `RUST_LOG`, when set,
+    /// directives allowed, e.g. `slugpost_rust=debug`). `RUST_LOG`, when set,
     /// overrides this — same contract the Go port will read as `LOG_LEVEL`.
     pub log_level: String,
     /// Trust proxy headers (`CF-Connecting-IP`, `X-Forwarded-For`) for IP
@@ -202,7 +202,7 @@ pub struct Problem {
 impl Config {
 
     /// Every boot-blocking misconfiguration at once (fail-all, not
-    /// fail-one-fix-one). Mirrors fondasi Go `Config.Problems()`.
+    /// fail-one-fix-one). Mirrors slugpost Go `Config.Problems()`.
     pub fn problems(&self) -> Vec<Problem> {
         let mut out: Vec<Problem> = Vec::new();
         match self.email_driver.as_str() {
@@ -308,7 +308,7 @@ impl Config {
         b.trim_end().to_string()
     }
 
-    /// Mirror fondasi Go Validate(): refuse to boot in footgun configs.
+    /// Mirror slugpost Go Validate(): refuse to boot in footgun configs.
     pub fn validate(&self) -> Result<(), String> {
         let ps = self.problems();
         if ps.is_empty() {
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn dotenv_parsing_and_real_env_wins() {
         let _guard = lock();
-        let dir = std::env::temp_dir().join(format!("fondasi-dotenv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-dotenv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join(".env");
         std::fs::write(
@@ -629,7 +629,7 @@ mod tests {
         let _guard = lock();
         load_dotenv(
             std::env::temp_dir()
-                .join("fondasi-dotenv-nonexistent")
+                .join("slugpost-dotenv-nonexistent")
                 .to_str()
                 .unwrap(),
         );

@@ -1,12 +1,12 @@
 [package]
-name = "fondasi-rust"
+name = "slugpost-rust"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
 
 [[bin]]
-name = "fondasi-rust"
+name = "slugpost-rust"
 path = "src/main.rs"
 
 [dependencies]

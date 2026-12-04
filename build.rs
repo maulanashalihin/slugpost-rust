@@ -1,10 +1,10 @@
 //! Build script: hash static/* -> hashed copies + manifest.json.
-//! Mirrors fondasi `scripts/dev assets`: plain names in source control,
+//! Mirrors slugpost `scripts/dev assets`: plain names in source control,
 //! hashed names + manifest at build time. Templates call
 //! `crate::assets::path()` so HTML automatically uses hashed URLs.
 use std::collections::HashMap;
 
-/// Mirrors fondasi `scripts/dev assets`: PLAIN names in dev, hashed +
+/// Mirrors slugpost `scripts/dev assets`: PLAIN names in dev, hashed +
 /// manifest ONLY for production builds (cargo build --release).
 /// Dev uses plain names for easy reading/debugging, no stale hashes.
 fn main() {

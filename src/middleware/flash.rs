@@ -10,7 +10,7 @@ use crate::cookies;
 
 const FLASH_COOKIE: &str = "fondasi_flash";
 
-/// Single-read flash (mirrors fondasi flash.Load): read from the cookie,
+/// Single-read flash (mirrors slugpost flash.Load): read from the cookie,
 /// placed into extensions, and cleared on the response.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flash {

@@ -13,7 +13,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (!b || b.dataset.bound) return;
     b.dataset.bound = "1";
     b.addEventListener("click", function () {
-      if (window.__fondasiTheme) window.__fondasiTheme.toggle();
+      if (window.__slugpostTheme) window.__slugpostTheme.toggle();
     });
   }
   if (document.readyState === "loading") {

@@ -53,7 +53,7 @@ fn should_log(mode: AccessLogMode, status: u16) -> bool {
 }
 
 /// Access log: one line per request with the request_id + client IP
-/// (mirrors fondasi). Prod = JSON via the tracing subscriber; dev = text.
+/// (mirrors slugpost). Prod = JSON via the tracing subscriber; dev = text.
 /// Skipped entirely unless the mode says so (skips timing + string work).
 pub async fn access_log(State(cfg): State<AccessLog>, req: Request, next: Next) -> Response {
     let mode = cfg.mode;

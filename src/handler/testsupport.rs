@@ -1,4 +1,4 @@
-//! Shared test harness (mirrors fondasi Go's newTestApp + postForm/get).
+//! Shared test harness (mirrors slugpost Go's newTestApp + postForm/get).
 use std::collections::HashMap;
 
 use axum::{

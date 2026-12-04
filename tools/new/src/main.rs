@@ -1,9 +1,9 @@
-//! Scaffold a fresh app from the fondasi-rust starter:
+//! Scaffold a fresh app from the slugpost-rust starter:
 //!
 //! ```sh
-//! cargo install --git https://github.com/maulanashalihin/fondasi-rust fondasi-new
-//! fondasi-new my-app
-//! fondasi-new my-app --name my-app
+//! cargo install --git https://github.com/maulanashalihin/slugpost-rust slugpost-new
+//! slugpost-new my-app
+//! slugpost-new my-app --name my-app
 //! ```
 //!
 //! Needs git in PATH. Works on Mac/Linux/Windows (pure std, no deps).
@@ -14,8 +14,8 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const TEMPLATE_REPO: &str = "https://github.com/maulanashalihin/fondasi-rust.git";
-const TEMPLATE_CRATE: &str = "fondasi-rust";
+const TEMPLATE_REPO: &str = "https://github.com/maulanashalihin/slugpost-rust.git";
+const TEMPLATE_CRATE: &str = "slugpost-rust";
 
 /// Advanced: point at a mirror with `FONDASI_NEW_REPO`
 /// (e.g. a local path for testing). Defaults to the GitHub template.
@@ -24,7 +24,7 @@ fn template_repo() -> String {
 }
 
 fn fail(msg: &str) -> ! {
-    eprintln!("fondasi-new: {msg}");
+    eprintln!("slugpost-new: {msg}");
     std::process::exit(1);
 }
 
@@ -32,14 +32,14 @@ fn run(dir: &Path, prog: &str, args: &[&str]) -> bool {
     match Command::new(prog).args(args).current_dir(dir).status() {
         Ok(s) => s.success(),
         Err(e) => {
-            eprintln!("fondasi-new: could not run {prog}: {e}");
+            eprintln!("slugpost-new: could not run {prog}: {e}");
             false
         }
     }
 }
 
 /// Directory name: lowercase, spaces/underscores become dashes,
-/// only `a-z 0-9 - . _`. Mirrors `scripts/new` in fondasi Go.
+/// only `a-z 0-9 - . _`. Mirrors `scripts/new` in slugpost Go.
 fn sanitize_dir(raw: &str) -> Option<String> {
     let mut s = raw.trim().to_lowercase().replace([' ', '_'], "-");
     if s.is_empty() || s == "." || s == ".." || s.contains(['/', '\\']) {
@@ -81,7 +81,7 @@ fn dir_is_empty(dir: &Path) -> bool {
 }
 
 fn interactive_input(def_crate: &str) -> Option<(String, String)> {
-    println!("Create a new fondasi-rust app. Press Ctrl+C to cancel.");
+    println!("Create a new slugpost-rust app. Press Ctrl+C to cancel.");
     let mut name = String::new();
     for _ in 0..3 {
         let raw = prompt_line("Project directory (e.g. my-app):")?;
@@ -158,7 +158,7 @@ fn remove_if_exists(path: &Path) {
 fn strip_template_outputs(root: &Path) {
     for rel in [
         ".git",
-        ".fondasi",
+        ".slugpost",
         "data",
         "backups",
         "target",
@@ -183,7 +183,7 @@ fn strip_template_outputs(root: &Path) {
 }
 
 fn print_usage() {
-    eprintln!("usage: fondasi-new [name] [--name <crate-name>]");
+    eprintln!("usage: slugpost-new [name] [--name <crate-name>]");
 }
 
 fn main() {
@@ -253,7 +253,7 @@ fn main() {
     rename_crate(&root, &krate);
 
     let readme = format!(
-        "# {dir}\n\nBuilt with [fondasi-rust](https://github.com/maulanashalihin/fondasi-rust).\n\n```sh\ncp .env.example .env\njust dev\n```\n\nSee `prompts/` in a fondasi-rust checkout for AI-assisted deploy prompts.\n"
+        "# {dir}\n\nBuilt with [slugpost-rust](https://github.com/maulanashalihin/slugpost-rust).\n\n```sh\ncp .env.example .env\njust dev\n```\n\nSee `prompts/` in a slugpost-rust checkout for AI-assisted deploy prompts.\n"
     );
     if fs::write(root.join("README.md"), readme).is_err() {
         fail("could not write README.md");
@@ -277,10 +277,10 @@ fn main() {
     if !run(&root, "git", &["add", "-A"]) {
         fail("git add failed");
     }
-    if !run(&root, "git", &["commit", "-qm", "init from fondasi-rust"]) {
+    if !run(&root, "git", &["commit", "-qm", "init from slugpost-rust"]) {
         println!("note: could not create the initial commit (missing git identity?).");
         println!("run this inside {dir}:");
-        println!("  git config user.email \"you@example.com\" && git config user.name \"Your Name\" && git commit -m \"init from fondasi-rust\"");
+        println!("  git config user.email \"you@example.com\" && git config user.name \"Your Name\" && git commit -m \"init from slugpost-rust\"");
     }
 
     println!("\nDone. Your app is in ./{dir} (crate {krate}).");
@@ -336,27 +336,27 @@ mod tests {
 
     #[test]
     fn rename_rewrites_build_files() {
-        let dir = std::env::temp_dir().join(format!("fondasi-new-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-new-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("Cargo.toml"), "name = \"fondasi-rust\"\n").unwrap();
-        fs::write(dir.join("justfile"), "./target/debug/fondasi-rust\n").unwrap();
-        fs::write(dir.join("keep.txt"), "fondasi-rust stays\n").unwrap();
+        fs::write(dir.join("Cargo.toml"), "name = \"slugpost-rust\"\n").unwrap();
+        fs::write(dir.join("justfile"), "./target/debug/slugpost-rust\n").unwrap();
+        fs::write(dir.join("keep.txt"), "slugpost-rust stays\n").unwrap();
         rename_crate(&dir, "my-app");
         assert!(fs::read_to_string(dir.join("Cargo.toml")).unwrap().contains("my-app"));
         assert!(fs::read_to_string(dir.join("justfile")).unwrap().contains("my-app"));
-        assert!(fs::read_to_string(dir.join("keep.txt")).unwrap().contains("fondasi-rust"));
+        assert!(fs::read_to_string(dir.join("keep.txt")).unwrap().contains("slugpost-rust"));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn rename_drops_installer_member() {
-        let dir = std::env::temp_dir().join(format!("fondasi-new-ws-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-new-ws-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("Cargo.toml"),
-            "[package]\nname = \"fondasi-rust\"\n\n[workspace]\nmembers = [\"tools/new\", \"tools/dev\"]\n",
+            "[package]\nname = \"slugpost-rust\"\n\n[workspace]\nmembers = [\"tools/new\", \"tools/dev\"]\n",
         )
         .unwrap();
         rename_crate(&dir, "my-app");
@@ -372,12 +372,12 @@ mod tests {
         // regression: exact whole-line match silently broke when
         // tools/backup joined members (Batch C) — scaffold kept a
         // stripped member and failed to load the manifest.
-        let dir = std::env::temp_dir().join(format!("fondasi-new-ws3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slugpost-new-ws3-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("Cargo.toml"),
-            "[package]\nname = \"fondasi-rust\"\n\n[workspace]\nmembers = [\"tools/new\", \"tools/dev\", \"tools/backup\"]\n",
+            "[package]\nname = \"slugpost-rust\"\n\n[workspace]\nmembers = [\"tools/new\", \"tools/dev\", \"tools/backup\"]\n",
         )
         .unwrap();
         rename_crate(&dir, "my-app");

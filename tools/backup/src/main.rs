@@ -1,7 +1,7 @@
 //! Consistent SQLite snapshot via VACUUM INTO, gzipped, pruned,
-//! optional S3/R2 upload hint. Mirrors fondasi Go `scripts/backup`.
+//! optional S3/R2 upload hint. Mirrors slugpost Go `scripts/backup`.
 //!
-//! Usage: `just backup` (or `cargo run -p fondasi-backup -- [db-path] [backup-dir]`)
+//! Usage: `just backup` (or `cargo run -p slugpost-backup -- [db-path] [backup-dir]`)
 //!
 //! Env: DB_PATH (default ./data/app.db), BACKUP_DIR (default ./backups),
 //! BACKUP_KEEP (default 7 daily files), S3_ENDPOINT/S3_BUCKET/S3_ACCESS_KEY/
@@ -91,7 +91,7 @@ fn maybe_upload(dst: &Path) {
         println!("For continuous replication see litestream.example.yml.");
         return;
     }
-    let prefix = env_or("S3_PREFIX", "fondasi/");
+    let prefix = env_or("S3_PREFIX", "slugpost/");
     println!(
         "Upload with: aws --endpoint-url {endpoint} s3 cp {} s3://{bucket}/{prefix}{}",
         dst.display(),

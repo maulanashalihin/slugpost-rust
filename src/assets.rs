@@ -1,4 +1,4 @@
-//! Static assets: content-hashed URLs for production (mirrors fondasi).
+//! Static assets: content-hashed URLs for production (mirrors slugpost).
 //! Without manifest.json (dev) plain names are used.
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};

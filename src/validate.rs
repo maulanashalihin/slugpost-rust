@@ -1,4 +1,4 @@
-//! Form validation (mirrors fondasi Go internal/validate).
+//! Form validation (mirrors slugpost Go internal/validate).
 //! Shape checks only — handlers still hit the DB; wrong credentials stay a
 //! top-level error so login never leaks which field failed.
 use std::collections::HashMap;

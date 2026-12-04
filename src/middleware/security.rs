@@ -40,7 +40,7 @@ static MINIMAL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new
     ]
 });
 
-/// Standard security headers (mirrors fondasi middleware/security.go).
+/// Standard security headers (mirrors slugpost middleware/security.go).
 /// unsafe-eval is REQUIRED for hx-on:* + Alpine (expression compilation).
 /// Cache-Control: all pages using this stack render user-specific content
 /// and CSRF forms, so shared caches must not store them and the browser

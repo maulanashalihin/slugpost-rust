@@ -14,7 +14,7 @@ pub const CSRF_COOKIE: &str = "fondasi_csrf";
 #[derive(Clone)]
 pub struct CsrfToken(pub String);
 
-/// One middleware for two modes (mirrors fondasi's nosurf setup):
+/// One middleware for two modes (mirrors slugpost's nosurf setup):
 /// - always: ensure the token cookie exists + put it in extensions.
 /// - when `enforce` (prod): POST/PUT/PATCH/DELETE must carry the matching
 ///   token via the `csrf_token` form field or the `x-csrf-token` header,

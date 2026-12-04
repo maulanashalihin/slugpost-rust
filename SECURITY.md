@@ -1,8 +1,8 @@
 # Security Policy
 
-If you find a security vulnerability in fondasi-rust, please do **not** open a
+If you find a security vulnerability in slugpost-rust, please do **not** open a
 public issue. Instead, open a
-[private security advisory](https://github.com/maulanashalihin/fondasi-rust/security/advisories/new)
+[private security advisory](https://github.com/maulanashalihin/slugpost-rust/security/advisories/new)
 so it can be fixed before disclosure.
 
 Scope notes:

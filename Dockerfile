@@ -1,13 +1,13 @@
-# fondasi-rust on Docker (single container, no compose file needed).
+# slugpost-rust on Docker (single container, no compose file needed).
 # Builder tracks latest stable 1.x (like CI's dtolnay/stable and rustup):
 # pinning an exact version rots as soon as any dependency in Cargo.lock
 # needs a newer rustc. MSRV floor stays declared in Cargo.toml.
 FROM rust:1-bookworm AS build
 WORKDIR /app
 # Manifests + build inputs first, so dependency compilation is cached
-# across code-only rebuilds. askama reads web/templates at compile time and
+# across code-only rebuilds. sailfish reads web/templates at compile time and
 # build.rs reads web/static — both must be present for the cache build.
-COPY Cargo.toml Cargo.lock build.rs askama.toml ./
+COPY Cargo.toml Cargo.lock build.rs sailfish.toml ./
 COPY web ./web
 COPY migrations ./migrations
 RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
@@ -15,7 +15,7 @@ RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
   && rm -rf src
 COPY src ./src
 RUN cargo build --release --locked \
-  && cp target/release/fondasi-rust /server \
+  && cp target/release/slugpost-rust /server \
   && chmod -R a+rX /server /app/web/static
 
 # Debian slim: glibc for the gnu binary + CA certs + libssl for
@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
   && rm -rf /var/lib/apt/lists
 COPY --from=build /server /server
 COPY --from=build /app/web/static /web/static
-# Runs as non-root (mirrors fondasi Go UID 65532, so host data-dir
+# Runs as non-root (mirrors slugpost Go UID 65532, so host data-dir
 # ownership works the same way). Migrations are embedded in the
 # binary — no /migrations dir needed.
 USER 65532:65532

@@ -2,7 +2,7 @@
 !web/static/app.css
 .DS_Store
 .env
-.fondasi/
+.slugpost/
 .tools/
 backups/
 /target/

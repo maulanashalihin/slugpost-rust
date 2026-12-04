@@ -21,16 +21,11 @@ pub async fn page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         .map(|x| templates::AdminUser { email: x.email, role: x.role, verified: x.verified })
         .collect();
     let body = templates::s(templates::AdminT { users: items, total_users: total, queue_depth: depth });
-    Html(templates::page(
-        &templates::Ctx {
-            title: "admin",
-            desc: "Admin overview.",
-            user: ctx.user.clone().map(|uu| {
-                crate::templates::DisplayUser::new(uu.display(), uu.email.clone(), uu.is_admin())
-            }),
-            csrf: ctx.csrf.clone(),
-            flash: ctx.flash.clone(),
-        },
+    Html(templates::slug_page_with_title(
+        &ctx.csrf,
+        "Admin — SlugPost",
+        super::posts::slug_user(&ctx),
+        "",
         body,
     ))
     .into_response()

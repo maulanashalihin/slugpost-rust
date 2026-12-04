@@ -46,7 +46,7 @@ pub fn open(path: &str) -> Pool {
     )
 }
 
-/// Ordered schema migrations, one table per file (mirrors fondasi Go:
+/// Ordered schema migrations, one table per file (mirrors slugpost Go:
 /// `migrations/0000N_name.sql`). Each new migration appends one
 /// `M::up(include_str!(...))` entry here — never edit a shipped file.
 /// History was squashed for the slugpost rewrite: boilerplate todos/notes

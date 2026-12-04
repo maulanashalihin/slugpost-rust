@@ -128,7 +128,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Ctx {
     }
 }
 
-/// Single router (mirrors fondasi routes.go): used by main + tests.
+/// Single router (mirrors slugpost-v2 routes/web.go): used by main + tests.
 /// Two groups: `machine` (health/static/well-known — no HTML, no forms,
 /// no session, minimal security headers) and `html` (everything else,
 /// full stack: flash + session + CSRF + full CSP).
