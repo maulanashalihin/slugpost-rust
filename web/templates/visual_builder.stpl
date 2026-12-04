@@ -1,0 +1,284 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Visual Builder: <%= post.title_or_untitled %> - SlugPost</title>
+<meta name="csrf-token" content="<%= csrf %>"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<script defer src="<%= crate::assets::path("alpine.js") %>"></script>
+<script src="<%= crate::assets::path("app.js") %>"></script>
+<link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
+</head><body class="bg-white text-neutral-900 antialiased">
+<div class="h-screen flex flex-col bg-slate-100 overflow-hidden" x-data="visualBuilder()" data-visual-builder data-post="<%= post_json %>" data-edit-token="<%= edit_token %>" data-assets="<%= assets_json %>" data-has-user="<%= has_user %>">
+<header class="flex-shrink-0 h-14 bg-white border-b border-slate-200 flex items-center gap-3 px-3 sm:px-4 shadow-sm z-20">
+<div class="flex items-center gap-3 min-w-0">
+<a href="<%= edit_url %>" class="flex items-center gap-1.5 px-2 py-1.5 text-sm text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors flex-shrink-0" title="Switch to Code Editor">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+<span class="hidden sm:inline">Code</span>
+</a>
+<div class="h-6 w-px bg-slate-200 hidden lg:block"></div>
+<div class="hidden lg:flex flex-col min-w-0">
+<div class="flex items-center gap-2">
+<h1 class="text-sm font-semibold text-slate-900 truncate max-w-[220px] leading-tight" x-text="post.title || 'Untitled'"></h1>
+<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px] font-medium flex-shrink-0">Visual</span>
+</div>
+<div class="flex items-center gap-1.5 text-[11px] text-slate-500">
+<span class="w-1.5 h-1.5 rounded-full" :class="saveState === 'saved' ? 'bg-emerald-500' : saveState === 'saving' ? 'bg-blue-500 animate-pulse' : 'bg-amber-500'"></span>
+<span x-text="saveState === 'saved' ? 'All changes saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved changes'"></span>
+</div>
+</div>
+</div>
+<div class="flex-1 flex justify-center">
+<div class="hidden md:flex items-center bg-slate-100 rounded-lg p-1 gap-0.5">
+<button type="button" @click="setDevice('desktop')" class="p-1.5 rounded-md transition-colors" :class="device === 'desktop' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'" title="Desktop width">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+</button>
+<button type="button" @click="setDevice('tablet')" class="p-1.5 rounded-md transition-colors" :class="device === 'tablet' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'" title="Tablet width (768px)">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+</button>
+<button type="button" @click="setDevice('mobile')" class="p-1.5 rounded-md transition-colors" :class="device === 'mobile' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-600'" title="Phone width (390px)">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+</button>
+</div>
+</div>
+<div class="flex items-center gap-1.5">
+<div class="flex items-center gap-0.5 mr-1">
+<button type="button" @click="doUndo()" :disabled="!canUndo" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Undo (⌘Z)">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-15-6.7L3 13"></path></svg>
+</button>
+<button type="button" @click="doRedo()" :disabled="!canRedo" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Redo (⇧⌘Z)">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 15-6.7L21 13"></path></svg>
+</button>
+</div>
+<button type="button" @click="toggleAutosave()" class="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors" :class="autosave ? 'text-slugpost-700 bg-slugpost-50' : 'text-slate-500 hover:text-slate-700'" title="Autosave — save automatically 3s after you stop editing" role="switch" :aria-checked="autosave">
+<span class="relative w-7 h-4 rounded-full transition-colors" :class="autosave ? 'bg-slugpost-500' : 'bg-slate-300'">
+<span class="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all" :class="autosave ? 'left-3.5' : 'left-0.5'"></span>
+</span>
+Autosave</button>
+<a href="<%= settings_url %>" class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors" title="Post settings">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+Settings</a>
+<a :href="postUrl" target="_blank" rel="noopener" class="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors" title="Open live page in a new tab">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+<span class="hidden sm:inline">Preview</span>
+</a>
+<button type="button" @click="save(false)" :disabled="saving || !hasUnsaved" class="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-all" :class="hasUnsaved && !saving ? 'bg-slugpost-600 text-white hover:bg-slugpost-700 shadow-sm' : 'bg-slate-100 text-slate-400 cursor-default'" title="Save (⌘S)">
+<svg x-show="saving" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+<svg x-show="!saving && hasUnsaved" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+<svg x-show="!saving && !hasUnsaved" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+<span x-text="saving ? 'Saving…' : hasUnsaved ? 'Save' : 'Saved'"></span>
+</button>
+</div>
+</header>
+<div x-show="draft" x-cloak class="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center gap-3 text-sm z-10">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-600 shrink-0"><path d="m21.73 18-8-8a1 1 0 0 0-1.41 0l-3.32 3.33a1 1 0 0 0 0 1.41l8 8A1 1 0 0 0 18.42 23H21a1 1 0 0 0 1-1v-3.42a1 1 0 0 0-.27-.58z"/><path d="m14.5 12.5 2-2a4.12 4.12 0 0 1 6 6 4.12 4.12 0 0 1-6-6z"/><path d="M5 2v14a2 2 0 0 0 2 2h9"/><path d="M5 2h9l3 3"/></svg>
+<p class="flex-1 text-amber-900">Unsaved draft from <span x-text="draftTime"></span>. <button type="button" @click="restoreDraft()" class="font-semibold underline hover:text-amber-950">Restore</button> or <button type="button" @click="discardDraft()" class="underline hover:text-amber-950">discard</button>.</p>
+</div>
+<div class="flex-1 flex min-h-0">
+<main class="flex-1 flex flex-col min-w-0">
+<div x-show="breadcrumb.length" x-cloak class="flex-shrink-0 h-9 bg-white border-b border-slate-200 flex items-center gap-1 px-3 overflow-x-auto">
+<span class="text-[11px] text-slate-400 mr-1 flex-shrink-0">Selected:</span>
+<template x-for="(crumb, i) in breadcrumb" :key="i"><span class="flex items-center gap-1 flex-shrink-0">
+<button type="button" @click="selectCrumb(crumb.el)" class="px-1.5 py-0.5 rounded text-[11px] font-mono whitespace-nowrap transition-colors" :class="i === breadcrumb.length - 1 ? 'bg-slugpost-100 text-slugpost-700 font-semibold' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'" :title="'Select ' + crumb.label" x-text="crumb.label"></button>
+<span x-show="i < breadcrumb.length - 1" class="text-slate-300 text-[11px] flex-shrink-0">›</span>
+</span></template>
+</div>
+<div class="flex-1 min-h-0 overflow-auto bg-slate-200 p-4">
+<div class="mx-auto h-full transition-all duration-300" :style="'max-width:' + (device === 'tablet' ? '768px' : device === 'mobile' ? '390px' : '100%')">
+<div class="h-full bg-white rounded-lg shadow-lg overflow-hidden" :class="device !== 'desktop' ? 'ring-1 ring-slate-900/10' : ''">
+<iframe id="visual-frame" :srcdoc="frameDoc" @load="handleFrameLoad()" class="w-full h-full border-0" title="Visual Editor"></iframe>
+</div>
+</div>
+</div>
+</main>
+<aside class="w-72 xl:w-80 flex-shrink-0 bg-white border-l border-slate-200 flex flex-col min-h-0 overflow-hidden">
+<div x-show="mode === 'idle'" class="flex-1 overflow-y-auto p-5">
+<div class="flex items-center gap-2 mb-4">
+<div class="w-8 h-8 rounded-lg bg-purple-100 flex items-center justify-center">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-purple-600"><path d="M12 19l7-7 3 3-7 7-3-3z"></path><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path><path d="M2 2l7.586 7.586"></path><circle cx="11" cy="11" r="2"></circle></svg>
+</div>
+<h2 class="text-sm font-semibold text-slate-900">Visual Builder</h2>
+</div>
+<div class="space-y-3">
+<div class="flex gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-500 flex-shrink-0 mt-0.5"><path d="m9 9 5 12 1.8-5.2L21 14Z"></path><path d="M7.2 2.2 8 5.1"></path><path d="m5.1 8-2.9-.8"></path><path d="M14 4.1 12 6"></path><path d="m6 12-1.9 2"></path></svg>
+<div><p class="text-xs font-medium text-slate-800">Click to select</p><p class="text-[11px] text-slate-500 mt-0.5">Click any element on the page to select it and see its options here.</p></div>
+</div>
+<div class="flex gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-emerald-500 flex-shrink-0 mt-0.5"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
+<div><p class="text-xs font-medium text-slate-800">Double-click to edit text</p><p class="text-[11px] text-slate-500 mt-0.5">Double-click any text to type directly on the page, with bold, italic, and link tools.</p></div>
+</div>
+<div class="flex gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-500 flex-shrink-0 mt-0.5"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg>
+<div><p class="text-xs font-medium text-slate-800">Click an image to replace it</p><p class="text-[11px] text-slate-500 mt-0.5">Swap images by URL<span x-show="hasUser">, upload, or your library</span>, and edit alt text.</p></div>
+</div>
+<div class="flex gap-3 p-3 rounded-lg bg-slate-50 border border-slate-100">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400 flex-shrink-0 mt-0.5"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-15-6.7L3 13"></path></svg>
+<div><p class="text-xs font-medium text-slate-800">Made a mistake?</p><p class="text-[11px] text-slate-500 mt-0.5">Undo anything with <kbd class="px-1 py-0.5 bg-white rounded border border-slate-200 text-[10px]">⌘Z</kbd> — every change is reversible.</p></div>
+</div>
+</div>
+<div class="mt-5 pt-4 border-t border-slate-100">
+<p class="text-[11px] text-slate-400 leading-relaxed"><span x-text="elementCount"></span> elements on this page · Last saved <span x-text="lastSavedTime"></span></p>
+</div>
+</div>
+<div x-show="selKind === 'image'" x-cloak class="flex-1 overflow-y-auto">
+<div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+<span class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Image</span>
+<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-mono">img</span>
+</div>
+<div class="p-4 space-y-4">
+<div class="rounded-lg border border-slate-200 overflow-hidden bg-slate-50">
+<img :src="imageSrc" :alt="imageAlt || 'Selected image'" class="w-full h-32 object-contain"/>
+</div>
+<div>
+<label class="block text-xs font-medium text-slate-700 mb-1.5">Alt text</label>
+<input type="text" :value="imageAlt" @input="onAltInput($event.target.value)" @blur="onAltBlur()" placeholder="Describe this image" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slugpost-500 focus:border-slugpost-500 text-sm"/>
+<p class="text-[11px] text-slate-400 mt-1">For accessibility and SEO</p>
+</div>
+<div>
+<label class="block text-xs font-medium text-slate-700 mb-1.5">Replace image</label>
+<div class="flex gap-2">
+<input type="text" x-model="imageUrlInput" placeholder="https://…/image.jpg" class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slugpost-500 focus:border-slugpost-500 text-sm font-mono"/>
+<button type="button" @click="applyImageUrl()" :disabled="!imageUrlInput.trim()" class="px-3 py-2 text-xs font-medium bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">Apply</button>
+</div>
+</div>
+<div x-show="hasUser">
+<label class="relative cursor-pointer block">
+<div class="flex items-center justify-center w-full h-20 border-2 border-dashed border-slate-300 rounded-lg hover:border-slugpost-500 hover:bg-slugpost-50 transition-colors" :class="uploading ? 'opacity-50 pointer-events-none' : ''">
+<div x-show="uploading" class="flex items-center gap-2">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin text-slugpost-600"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+<span class="text-xs text-slate-600">Uploading…</span>
+</div>
+<div x-show="!uploading" class="flex items-center gap-2 text-slate-500">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line></svg>
+<span class="text-xs font-medium">Upload new image</span>
+</div>
+</div>
+<input type="file" id="vb-upload" accept="image/*" class="hidden" :disabled="uploading"/>
+</label>
+<div x-show="userAssets.length > 0" class="mt-3">
+<p class="text-xs font-medium text-slate-700 mb-2">Your library</p>
+<div class="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-0.5" id="vb-assets"></div>
+</div>
+</div>
+<div x-show="!hasUser">
+<p class="text-[11px] text-slate-400 leading-relaxed bg-slate-50 rounded-lg p-2.5 border border-slate-100">Sign in to upload images and use your media library.</p>
+</div>
+</div>
+</div>
+<div x-show="selKind !== 'image' && mode !== 'idle'" x-cloak class="flex-1 overflow-y-auto">
+<div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+<span class="text-xs font-semibold text-slate-900 uppercase tracking-wide">Element</span>
+<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-mono" x-text="selectedTag.toLowerCase()"></span>
+</div>
+<div class="p-4 space-y-5">
+<div x-show="mode === 'editing'">
+<div class="rounded-lg bg-emerald-50 border border-emerald-200 p-3">
+<div class="flex items-center gap-2 mb-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+<p class="text-xs font-semibold text-emerald-800">Editing text</p>
+</div>
+<p class="text-[11px] text-emerald-700 mb-2.5">Type directly on the page. Press <kbd class="px-1 py-0.5 bg-white rounded border border-emerald-200 text-[10px]">Esc</kbd> when done.</p>
+<button type="button" @click="exitTextEdit()" class="w-full px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors">Done editing</button>
+</div>
+<div>
+<p class="text-xs font-medium text-slate-700 mb-2">Formatting</p>
+<div class="flex items-center gap-1">
+<button type="button" @mousedown.prevent @click="formatDoc('bold')" class="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Bold"><span class="text-sm font-bold">B</span></button>
+<button type="button" @mousedown.prevent @click="formatDoc('italic')" class="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Italic"><span class="text-sm italic font-serif">I</span></button>
+<button type="button" @mousedown.prevent @click="formatDoc('underline')" class="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Underline"><span class="text-sm underline">U</span></button>
+<button type="button" @mousedown.prevent @click="formatDoc('strikeThrough')" class="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Strikethrough"><span class="text-sm line-through">S</span></button>
+<div class="w-px h-6 bg-slate-200 mx-1"></div>
+<button type="button" @mousedown.prevent @click="formatDoc('removeFormat')" class="h-9 px-2.5 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Clear formatting">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path><path d="m5 11 9 9"></path></svg>
+</button>
+</div>
+</div>
+<div>
+<p class="text-xs font-medium text-slate-700 mb-1.5">Link selected text</p>
+<div class="flex gap-2">
+<input type="text" x-model="newLinkHref" placeholder="https://example.com" class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slugpost-500 focus:border-slugpost-500 text-sm font-mono"/>
+<button type="button" @click="applyNewLink()" :disabled="!newLinkHref.trim()" class="px-3 py-2 text-xs font-medium bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">Add</button>
+</div>
+<p class="text-[11px] text-slate-400 mt-1">Select text on the page first, then add a URL</p>
+</div>
+</div>
+<div x-show="isTypable && mode !== 'editing'">
+<button type="button" @click="enterTextEdit()" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium bg-slugpost-600 text-white rounded-lg hover:bg-slugpost-700 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
+Edit text
+</button>
+<p class="text-[11px] text-slate-400 mt-1.5 text-center">or double-click the text on the page</p>
+</div>
+<div x-show="tagOptions().indexOf(selectedTag) >= 0">
+<p class="text-xs font-medium text-slate-700 mb-2">Text type</p>
+<div class="grid grid-cols-7 gap-1" id="vb-tags"></div>
+</div>
+<div x-show="anchorPresent">
+<div class="rounded-lg border border-blue-200 bg-blue-50/50 p-3 space-y-3">
+<div class="flex items-center gap-1.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-600"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+<p class="text-xs font-semibold text-blue-900">Link</p>
+</div>
+<div x-show="linkTextEditable">
+<label class="block text-[11px] font-medium text-slate-600 mb-1">Text</label>
+<input type="text" x-model="linkText" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slugpost-500 text-sm bg-white"/>
+</div>
+<div>
+<label class="block text-[11px] font-medium text-slate-600 mb-1">URL</label>
+<input type="text" x-model="linkHref" placeholder="https://example.com" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slugpost-500 text-sm font-mono bg-white"/>
+</div>
+<label class="flex items-center gap-2 cursor-pointer">
+<input type="checkbox" x-model="linkNewTab" class="w-3.5 h-3.5 rounded border-slate-300 text-slugpost-600 focus:ring-slugpost-500"/>
+<span class="text-xs text-slate-700">Open in new tab</span>
+</label>
+<div class="flex gap-2">
+<button type="button" @click="applyLinkEdit()" class="flex-1 px-3 py-1.5 text-xs font-medium bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">Apply</button>
+<button type="button" @click="removeLink()" class="px-3 py-1.5 text-xs font-medium text-red-600 border border-red-200 rounded-md hover:bg-red-50 transition-colors" title="Remove link, keep text">Unlink</button>
+</div>
+</div>
+</div>
+<div>
+<p class="text-xs font-medium text-slate-700 mb-2">Structure</p>
+<div class="grid grid-cols-2 gap-1.5">
+<button type="button" @click="moveSelected('up')" class="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"></path></svg>
+Move up</button>
+<button type="button" @click="moveSelected('down')" class="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+Move down</button>
+<button type="button" @click="duplicateSelected()" class="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+Duplicate</button>
+<button type="button" @click="deleteSelected()" class="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+Delete</button>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+<footer class="flex-shrink-0 h-9 bg-white border-t border-slate-200 flex items-center gap-3 px-3 sm:px-4 text-[11px] text-slate-500">
+<span class="hidden sm:flex items-center gap-1.5">
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><path d="m9 9 5 12 1.8-5.2L21 14Z"></path><path d="M7.2 2.2 8 5.1"></path><path d="m5.1 8-2.9-.8"></path><path d="M14 4.1 12 6"></path><path d="m6 12-1.9 2"></path></svg>
+Click to select · Double-click to edit
+</span>
+<span class="text-slate-300 hidden sm:inline">|</span>
+<span class="hidden md:flex items-center gap-1">
+<kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200 text-[10px]">⌘S</kbd> save
+<kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200 text-[10px] ml-1.5">⌘Z</kbd> undo
+<kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200 text-[10px] ml-1.5">Esc</kbd> deselect
+<kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200 text-[10px] ml-1.5">Del</kbd> remove
+</span>
+<div class="flex-1"></div>
+<span class="whitespace-nowrap" :class="saveState === 'unsaved' ? 'text-amber-600 font-medium' : ''" x-text="saveState === 'saved' ? 'Saved ' + lastSavedTime : saveState === 'saving' ? 'Saving…' : 'Unsaved changes'"></span>
+</footer>
+<div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[90] flex flex-col gap-2 items-center pointer-events-none">
+<template x-for="t in toasts" :key="t.id"><div class="px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg pointer-events-auto" :class="t.kind === 'error' ? 'bg-red-600 text-white' : t.kind === 'info' ? 'bg-slate-800 text-white' : 'bg-emerald-600 text-white'" x-text="t.msg"></div></template>
+</div>
+</div>
+<script src="<%= crate::assets::path("visual_builder.js") %>"></script>
+</body></html>

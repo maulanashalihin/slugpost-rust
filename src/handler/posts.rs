@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/posts/{id}/domain", put(move_domain))
         .route("/{slug}/edit/{token}", get(edit).post(update))
         .route("/{slug}/settings/{token}", get(settings).post(update_settings))
+        .route("/{slug}/visual/{token}", get(visual))
         .route("/{slug}", get(show))
         .route("/{slug}/password", post(prompt_password))
         .merge(authed)
@@ -719,6 +720,46 @@ async fn edit(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(St
         main_domain: main_host(&s.cfg.base_url),
         back_href,
         has_user: ctx.user.is_some(),
+        csrf: ctx.csrf.clone(),
+    });
+    Html(body).into_response()
+}
+
+/// Visual builder (token-gated, HTML posts only). Markdown posts redirect
+/// to the code editor — mirrors v2's VisualBuilder route guard.
+async fn visual(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(String, String)>) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid edit link</h1>".to_string())).into_response(),
+    };
+    if p.format != "html" {
+        let dest = format!("/{slug}/edit/{token}");
+        return redirect(&dest, HeaderMap::new()).into_response();
+    }
+    let payload = edit_payload(&p);
+    let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let assets_json = match ctx.user.as_ref().map(|u| u.id) {
+        Some(uid) => {
+            let pool = s.pool.clone();
+            let rows = db::blocking(&pool, move |c| db::assets::list_by_user(c, uid)).await.unwrap_or_default();
+            let base = s.cfg.base_url.trim_end_matches('/');
+            let items: Vec<serde_json::Value> = rows
+                .iter()
+                .map(|a| serde_json::json!({"id": a.id, "url": format!("{base}/media/{}", a.s3_key.trim_start_matches('/')), "name": a.name}))
+                .collect();
+            serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
+        }
+        None => "[]".to_string(),
+    };
+    let body = templates::s(templates::VisualBuilderT {
+        post: payload,
+        post_json: payload_json,
+        edit_token: token.clone(),
+        edit_url: format!("/{slug}/edit/{token}"),
+        settings_url: format!("/{slug}/settings/{token}"),
+        has_user: ctx.user.is_some(),
+        assets_json,
         csrf: ctx.csrf.clone(),
     });
     Html(body).into_response()
@@ -1641,6 +1682,28 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("deleted"), "{b}");
         let (s, _) = t.get("/claim-me").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn visual_builder_guards() {
+        let mut t = testsupport::T::new(true);
+        // bad token 404s
+        let (s, _) = t.get("/x/visual/nope").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // markdown posts redirect to the code editor
+        let mut t = testsupport::T::login("vb@t.id").await;
+        let (s, _, _) = t.post_json("/publish", &body("vb-md", "")).await;
+        assert_eq!(s, StatusCode::OK);
+        let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='vb-md'").await;
+        let (s, h, _) = t.get_full(&format!("/vb-md/visual/{tok}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get("location").unwrap(), &format!("/vb-md/edit/{tok}"));
+        // html posts render the builder
+        let (s, _, _) = t.post_json("/publish", "{\"content\":\"<h1>Hi</h1>\",\"slug\":\"vb-html\",\"format\":\"html\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='vb-html'").await;
+        let (s, b) = t.get(&format!("/vb-html/visual/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("Visual Builder") && b.contains("visual_builder.js"), "{b}");
     }
 
     #[tokio::test]

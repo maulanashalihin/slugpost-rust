@@ -466,6 +466,19 @@ pub struct ApiKeyT {
 pub struct AiT {}
 
 #[derive(TemplateSimple)]
+#[template(path = "visual_builder.stpl")]
+pub struct VisualBuilderT {
+    pub post: EditPostPayload,
+    pub post_json: String,
+    pub edit_token: String,
+    pub edit_url: String,
+    pub settings_url: String,
+    pub has_user: bool,
+    pub assets_json: String,
+    pub csrf: String,
+}
+
+#[derive(TemplateSimple)]
 #[template(path = "setting_domains.stpl")]
 pub struct SettingDomainsT {
     pub domains: Vec<SettingDomain>,

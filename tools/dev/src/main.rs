@@ -515,7 +515,7 @@ fn cmd_js(root: &Path) -> i32 {
     // Editors are bundled from npm-managed sources (web/assets/package.json
     // + lockfile, node_modules gitignored). esbuild resolves node_modules
     // from web/assets upward — single CodeMirror instance guaranteed.
-    for (src, out) in [("web/assets/editor-md.ts", "web/static/edit.js"), ("web/assets/editor-html.ts", "web/static/html_editor.js")] {
+    for (src, out) in [("web/assets/editor-md.ts", "web/static/edit.js"), ("web/assets/editor-html.ts", "web/static/html_editor.js"), ("web/assets/editor-visual.ts", "web/static/visual_builder.js")] {
         let st = Command::new(&es)
             .args([src, "--bundle", "--minify", "--platform=browser", "--target=es2017", &format!("--outfile={out}")])
             .current_dir(root)
