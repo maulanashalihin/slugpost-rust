@@ -3,16 +3,51 @@
 // first paint (no light/dark flash). Everything else is load-gated.
 // CSP-safe: external file, no inline script needed.
 (function () {
-	// 1. Apply persisted theme before paint.
+	// 1. Theme: single source of truth shared with the shell (theme.js):
+	// localStorage key "slugpost-theme" + `dark` class on <html>.
+	// No OS media queries in CSS — this script owns light/dark fully,
+	// so a stored choice follows the reader across post and app pages.
+	var THEME_KEY = 'slugpost-theme';
+	function osDark() {
+		try {
+			return window.matchMedia('(prefers-color-scheme: dark)').matches;
+		} catch (e) { return false; }
+	}
+	function apply(mode) {
+		document.documentElement.classList.toggle('dark', mode === 'dark');
+		try { document.documentElement.style.colorScheme = mode; } catch (e) {}
+	}
+	// Apply persisted theme before paint (no flash). One-time import
+	// from the boilerplate key "fondasi-theme", then it is forgotten.
+	var mode = null;
 	try {
-		var t = localStorage.getItem('slugpost-theme');
-		if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-	} catch (e) {}
+		mode = localStorage.getItem(THEME_KEY);
+		if (mode !== 'dark' && mode !== 'light') {
+			var legacy = localStorage.getItem('fondasi-theme');
+			if (legacy === 'dark' || legacy === 'light') {
+				mode = legacy;
+				try { localStorage.setItem(THEME_KEY, mode); } catch (e2) {}
+			} else {
+				mode = osDark() ? 'dark' : 'light';
+			}
+		}
+	} catch (e) {
+		mode = osDark() ? 'dark' : 'light';
+	}
+	apply(mode);
 
 	function current() {
-		var t = document.documentElement.getAttribute('data-theme');
-		if (t) return t;
-		return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+		return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+	}
+
+	// Theme flip: delegated at document level so it works the instant
+	// the script runs — never gated on window load (a slow/hung
+	// subresource must not leave the button dead).
+	function toggleTheme() {
+		var next = current() === 'dark' ? 'light' : 'dark';
+		apply(next);
+		try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+		syncIcons();
 	}
 
 	// 2. Reading progress bar.
@@ -73,8 +108,11 @@
 		var mq = window.matchMedia('(prefers-color-scheme: dark)');
 		var onSchemeChange = function () {
 			var manual = null;
-			try { manual = localStorage.getItem('slugpost-theme'); } catch (e) {}
-			if (manual !== 'light' && manual !== 'dark') syncIcons();
+			try { manual = localStorage.getItem(THEME_KEY); } catch (e) {}
+			if (manual !== 'dark' && manual !== 'light') {
+				apply(osDark() ? 'dark' : 'light');
+				syncIcons();
+			}
 		};
 		if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
 		else if (mq.addListener) mq.addListener(onSchemeChange);
@@ -90,22 +128,12 @@
 	});
 	window.addEventListener('load', function () {
 		onScroll();
-		var btn = document.getElementById('theme-toggle');
-		if (btn) {
-			btn.addEventListener('click', function () {
-				var next = current() === 'dark' ? 'light' : 'dark';
-				document.documentElement.setAttribute('data-theme', next);
-				try {
-					localStorage.setItem('slugpost-theme', next);
-				} catch (e) {}
-				setTimeout(syncIcons, 0);
-			});
-		}
 		syncIcons();
 		wrapTables();
 		applyDropcap();
 	});
 	document.addEventListener('click', function (e) {
-		if (e.target.closest('#theme-toggle')) setTimeout(syncIcons, 0);
+		var t = e.target;
+		if (t && t.closest && t.closest('#theme-toggle')) toggleTheme();
 	});
 })();

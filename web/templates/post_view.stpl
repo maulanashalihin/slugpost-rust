@@ -33,22 +33,10 @@
 --mono: "SF Mono", "JetBrains Mono", Monaco, "Cascadia Code", "Roboto Mono", Consolas, monospace;
 --max-w: 720px; --header-h: 64px;
 }
-@media (prefers-color-scheme: dark) {
-:root {
---bg: #0c0a09; --bg-elevated: #16130f; --fg: #ede9e0; --fg-soft: #d6d3d1;
---muted: #a8a29e; --muted-2: #78716c; --border: #292524; --border-strong: #44403c;
---code-bg: #1c1917; --link: #93c5fd; --link-hover: #bfdbfe; --accent: #fb923c;
---selection: #92400e; --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
---shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-}
-html[data-theme="light"] {
---bg: #fbfbfa; --bg-elevated: #ffffff; --fg: #1c1917; --fg-soft: #44403c;
---muted: #78716c; --muted-2: #a8a29e; --border: #e7e5e4; --border-strong: #d6d3d1;
---code-bg: #f5f5f4; --link: #2563eb; --link-hover: #1d4ed8; --accent: #ea580c;
---selection: #fde68a;
-}
-html[data-theme="dark"] {
+/* Manual dark override (unified with the shell: `dark` class on <html>,
+   localStorage key "slugpost-theme"). No OS media queries — post.js owns
+   light/dark fully so a stored choice follows the reader everywhere. */
+html.dark {
 --bg: #0c0a09; --bg-elevated: #16130f; --fg: #ede9e0; --fg-soft: #d6d3d1;
 --muted: #a8a29e; --muted-2: #78716c; --border: #292524; --border-strong: #44403c;
 --code-bg: #1c1917; --link: #93c5fd; --link-hover: #bfdbfe; --accent: #fb923c;
@@ -64,19 +52,11 @@ html[data-site="clean"] {
 --code-bg: #f5f5f5; --accent: #2563eb;
 --selection: #dbeafe;
 }
-@media (prefers-color-scheme: dark) {
-html[data-site="clean"] {
+html.dark[data-site="clean"] {
 --bg: #101010; --bg-elevated: #1a1a1a; --fg: #e5e5e5; --fg-soft: #d4d4d4;
 --muted: #a3a3a3; --muted-2: #737373; --border: #262626; --border-strong: #404040;
 --code-bg: #1a1a1a; --accent: #60a5fa;
---selection: #1e3a8a;
-}
-}
-html[data-theme="dark"][data-site="clean"] {
---bg: #101010; --bg-elevated: #1a1a1a; --fg: #e5e5e5; --fg-soft: #d4d4d4;
---muted: #a3a3a3; --muted-2: #737373; --border: #262626; --border-strong: #404040;
---code-bg: #1a1a1a; --accent: #60a5fa;
---selection: #1e3a8a;
+--selection: #1e3a8b;
 }
 html[data-site="clean"] body { font-size: 16px; }
 html[data-site="clean"] article { padding-top: 40px; }
@@ -108,6 +88,12 @@ img { max-width: 100%; height: auto; }
 .brand .wordmark { font-family: var(--sans); font-weight: 700; font-size: 18px; letter-spacing: -0.025em; line-height: 1; color: var(--fg); }
 .site-footer .brand .wordmark { font-size: 16px; }
 .brand .wordmark .accent { color: #3b82f6; }
+/* Dark: monochrome wordmark — the electric blue clashes with the warm
+   dark palette, so only the document icon keeps brand blue. */
+html.dark .brand .wordmark .accent { color: var(--fg); }
+/* Dark: tame the electric-blue document icon so it sits calm on the warm
+   dark bg. Light mode untouched. Header + footer share .brand. */
+html.dark .brand img { filter: grayscale(1) brightness(1.8); opacity: .92; }
 .header-actions { display: flex; align-items: center; gap: 4px; }
 .icon-btn { width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; transition: all 160ms ease; }
 .icon-btn:hover { color: var(--fg); background: var(--bg-elevated); border-color: var(--border); }
@@ -170,10 +156,7 @@ a.author-chip:hover { color: var(--link); }
 *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 <%= code_css %>
-@media (prefers-color-scheme: dark) {
-<%= code_css_dark %>
-}
-html[data-theme="dark"] {
+html.dark {
 <%= code_css_dark %>
 }
 </style>

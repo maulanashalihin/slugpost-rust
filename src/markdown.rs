@@ -271,7 +271,7 @@ pub fn code_css_light() -> &'static str {
 }
 
 /// Dark token colors (GitHub-dark family), applied under
-/// `prefers-color-scheme: dark` or `html[data-theme="dark"]`.
+/// `html.dark` (see post_view).
 pub fn code_css_dark() -> &'static str {
     ".hlcode .tok-comment{color:#8b949e;font-style:italic}\n\
      .hlcode .tok-keyword,.hlcode .tok-storage{color:#ff7b72}\n\

@@ -1,14 +1,26 @@
 // Sync theme init: runs pre-paint (no defer) so the first paint already
 // matches. Storage key wins; otherwise OS prefers-color-scheme.
+// Single source of truth for the whole app (post pages share it):
+// localStorage key "slugpost-theme" + `dark` class on <html>.
+// "fondasi-theme" is boilerplate legacy: read once as fallback, then forgotten.
 // Plain file (committed, not bundled) so it stays tiny + synchronous.
 // CSP-safe: external file, no inline script needed.
 (function () {
-  var key = "fondasi-theme";
-  var mode = null;
-  try {
-    mode = localStorage.getItem(key);
-  } catch (e) {}
-  if (mode !== "dark" && mode !== "light") {
+  var key = "slugpost-theme";
+  function stored(k) {
+    try {
+      var v = localStorage.getItem(k);
+      return v === "dark" || v === "light" ? v : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  var mode = stored(key) || stored("fondasi-theme");
+  if (mode) {
+    try {
+      localStorage.setItem(key, mode);
+    } catch (e) {}
+  } else {
     mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
   if (mode === "dark") {
