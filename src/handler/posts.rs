@@ -56,7 +56,7 @@ fn json_err(status: StatusCode, msg: &str) -> impl IntoResponse {
     (status, [(header::CONTENT_TYPE, "application/json")], format!("{{\"error\":{msg:?}}}")).into_response()
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
@@ -546,6 +546,13 @@ fn not_found_page(ctx: &Ctx, status: StatusCode, title: &str) -> axum::response:
 }
 
 async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> impl IntoResponse {
+    render_post(&s, &ctx, slug).await
+}
+
+/// Shared post renderer: `show()` (/:slug) and the custom-domain root
+/// (homepage post) both land here — same visibility, password, view-count
+/// and format handling, no code fork.
+pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::response::Response {
     let pool = s.pool.clone();
     let sg = slug.clone();
     let ns = ctx.namespace();
@@ -553,23 +560,23 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         .await
         .unwrap_or(None);
     let Some(p) = row else {
-        return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
+        return not_found_page(ctx, StatusCode::NOT_FOUND, "Post not found.");
     };
     if !p.is_visible(now_secs()) {
-        return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
+        return not_found_page(ctx, StatusCode::NOT_FOUND, "Post not found.");
     }
     let viewer = ctx.user.as_ref().map(|u| u.id);
     match p.visibility.as_str() {
         "private" => {
             if viewer.is_none_or(|id| Some(id) != p.author_id) {
-                return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
+                return not_found_page(ctx, StatusCode::NOT_FOUND, "Post not found.");
             }
         }
         "password" => {
             let cookie = crate::cookies::get(&ctx.headers, &format!("post_pw_{slug}")).unwrap_or_default();
             if !pw_cookie_ok(&p.password_hash, &cookie) {
                 let body = templates::s(templates::PasswordT { slug: slug.clone(), csrf: ctx.csrf.clone() });
-                return Html(templates::slug_page(&ctx.csrf, slug_user(&ctx), "", body)).into_response();
+                return Html(templates::slug_page(&ctx.csrf, slug_user(ctx), "", body)).into_response();
             }
         }
         _ => {}

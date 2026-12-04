@@ -344,6 +344,27 @@ pub struct DomainPostsT {
     pub homepage_post_id: String,
 }
 
+/// Public index for a custom-domain root with no homepage set: newest
+/// public posts, no edit links (unlike the management DomainPostsT).
+#[derive(TemplateSimple)]
+#[template(path = "domain_index.stpl")]
+pub struct DomainIndexT {
+    pub host: String,
+    pub items: Vec<DomainIndexItem>,
+    pub has_posts: bool,
+    pub total_posts: usize,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct DomainIndexItem {
+    pub slug: String,
+    pub title: String,
+    pub title_or_untitled: String,
+    pub description: String,
+    pub created_fmt: String,
+    pub view_count: i64,
+}
+
 #[derive(Clone, serde::Serialize)]
 pub struct SettingDomain {
     pub host: String,

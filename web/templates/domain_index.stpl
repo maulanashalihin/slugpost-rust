@@ -1,0 +1,25 @@
+<div class="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12">
+<div class="mb-8">
+<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 text-xs font-medium mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+<%= host %>
+</div>
+<h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">Latest posts</h1>
+<% if has_posts { %><p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400"><%= total_posts %> post<% if total_posts != 1 { %>s<% } %></p><% } %>
+</div>
+<% if has_posts { %>
+<div class="flex flex-col gap-3">
+<% for item in items { %>
+<a href="/<%= item.slug %>" class="group block p-4 sm:p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-neutral-300 dark:hover:border-neutral-700 hover:shadow-md transition-all no-underline">
+<div class="font-semibold text-neutral-900 dark:text-white group-hover:underline underline-offset-2"><%= item.title_or_untitled %></div>
+<% if item.description != "" { %><p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400 line-clamp-2"><%= item.description %></p><% } %>
+<div class="mt-2 text-xs text-neutral-400 dark:text-neutral-500"><%= item.created_fmt %> · <%= item.view_count %> views</div>
+</a>
+<% } %>
+</div>
+<% } else { %>
+<div class="p-8 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-center">
+<p class="text-sm text-neutral-500 dark:text-neutral-400">Nothing published here yet.</p>
+</div>
+<% } %>
+</div>

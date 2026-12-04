@@ -259,8 +259,60 @@ async fn favicon(State(s): State<AppState>) -> impl IntoResponse {
     }
 }
 
-async fn home() -> impl IntoResponse {
-    Html(templates::s(templates::LandingT))
+async fn home(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    let Some(dom) = ctx.domain.clone() else {
+        // Main app: the landing page.
+        return Html(templates::s(templates::LandingT)).into_response();
+    };
+    // Custom domain: homepage post when one is selected, else the
+    // domain's public post index (never the main-app landing page).
+    let pool = s.pool.clone();
+    let host = dom.host.clone();
+    let row = db::blocking(&pool, move |c| db::domains::by_host(c, &host))
+        .await
+        .unwrap_or(None);
+    let Some(d) = row else {
+        // The gate 404s unknown hosts before we get here; belt-and-braces.
+        return (StatusCode::NOT_FOUND, "Unknown domain").into_response();
+    };
+    if !d.homepage_slug.is_empty() {
+        return posts::render_post(&s, &ctx, d.homepage_slug).await;
+    }
+    let pool = s.pool.clone();
+    let host = d.host.clone();
+    let items = db::blocking(&pool, move |c| {
+        Ok::<_, rusqlite::Error>(
+            db::posts::list_by_domain(c, &host)?
+                .into_iter()
+                .filter(|p| p.is_visible(posts::now_secs()) && p.visibility == "public")
+                .map(|p| {
+                    let mut desc = p.description.clone();
+                    if desc.trim().is_empty() {
+                        desc = crate::markdown::preview(&p.content, 160);
+                    }
+                    let title = if p.title.trim().is_empty() { "Untitled".to_string() } else { p.title.clone() };
+                    templates::DomainIndexItem {
+                        slug: p.slug,
+                        title_or_untitled: title.clone(),
+                        title,
+                        description: desc,
+                        created_fmt: templates::fmt_date(&p.created_at),
+                        view_count: p.view_count,
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )
+    })
+    .await
+    .unwrap_or_default();
+    let total = items.len();
+    let body = templates::s(templates::DomainIndexT {
+        host: d.host,
+        has_posts: !items.is_empty(),
+        total_posts: total,
+        items,
+    });
+    Html(templates::slug_page(&ctx.csrf, posts::slug_user(&ctx), "", body)).into_response()
 }
 
 async fn healthz(axum::extract::State(s): axum::extract::State<AppState>, req: Request) -> impl IntoResponse {

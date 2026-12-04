@@ -6,7 +6,7 @@
 
 use axum::{
     extract::{Request, State},
-    http::{StatusCode, Uri},
+    http::StatusCode,
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -164,22 +164,10 @@ pub async fn gate(State(s): State<AppState>, mut req: Request, next: Next) -> Re
         host: d.host.clone(),
     });
 
-    // Domain root with a homepage set → rewrite to /<slug> so the
-    // /:slug handler renders it (never the landing page).
-    if path == "/" && !d.homepage_slug.is_empty() {
-        let mut parts = req.uri().clone().into_parts();
-        let pq = match req.uri().query() {
-            Some(q) => format!("/{}?{q}", d.homepage_slug),
-            None => format!("/{}", d.homepage_slug),
-        };
-        if let Ok(pq) = pq.parse() {
-            parts.path_and_query = Some(pq);
-            if let Ok(uri) = Uri::from_parts(parts) {
-                *req.uri_mut() = uri;
-                return next.run(req).await;
-            }
-        }
-    }
+    // Domain root is handled by the `/` handler (homepage post or public
+    // index) — the gate only scopes + whitelists. URI rewriting in
+    // middleware does NOT re-route in axum 0.8 (verified), so dispatch
+    // lives in handlers, not here.
 
     // Whitelist: read-only surface serves on the domain.
     let allowed = path == "/"

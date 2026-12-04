@@ -779,13 +779,47 @@ mod tests {
         assert_eq!(s, StatusCode::NOT_FOUND);
         // …but the custom domain does
         let (s, _, b) = t.get_host("/hello", "scope.example.com").await;
-        assert!(s == StatusCode::OK && b.contains("body"), "{s}");
+        assert!(s == StatusCode::OK && b.contains(">body<"), "{s}");
         // set homepage → domain root renders the post
         let (s, _, _) = t.post_json("/api/domains/homepage",
-            &format!("{{\"host\":\"scope.example.com\",\"post_id\":\"{}\"}}", post_id(&t, "hello", "").await)).await;
+            &format!("{{\"host\":\"scope.example.com\",\"post_id\":\"{}\"}}", post_id(&t, "hello", "scope.example.com").await)).await;
         assert_eq!(s, StatusCode::OK);
         let (s, _, b) = t.get_host("/", "scope.example.com").await;
-        assert!(s == StatusCode::OK && b.contains("body"), "{s}");
+        assert!(s == StatusCode::OK && b.contains(">body<"), "{s}");
+    }
+
+    #[tokio::test]
+    async fn custom_domain_root_homepage_and_index() {
+        // Migrator-shaped rows (explicit TEXT datetimes, FK order
+        // posts-before-domains): homepage renders the post IN PLACE at /,
+        // and clearing it falls back to the domain's public post index —
+        // never the main-app landing page.
+        use crate::handler::testsupport;
+        let mut t = testsupport::T::login("root@t.id").await;
+        let pool = t.state.pool.clone();
+        crate::db::blocking(&pool, move |c| {
+            c.execute("INSERT INTO users(email,name,password_hash) VALUES('o@x.id','o','h')", [])?;
+            let uid: i64 = c.query_row("SELECT id FROM users WHERE email='o@x.id'", [], |r| r.get(0))?;
+            c.execute("INSERT INTO posts(id,slug,domain,content,title,format,edit_token_hash,edit_token,author_id,status,visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                rusqlite::params!["01TESTPOSTID00000000000001", "welcome", "idx.example.com", "Hello index body", "Welcome", "markdown", "hhh", "ttt", uid, "published", "public"])?;
+            c.execute("INSERT INTO domains(host,user_id,homepage_post_id,homepage_slug,verified_at,created_at) VALUES(?,?,?,?,?,?)",
+                rusqlite::params!["idx.example.com", uid, "01TESTPOSTID00000000000001", "welcome", "2026-01-01 00:00:00", "2026-01-01 00:00:00"])?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .await
+        .unwrap();
+        // Homepage set → root renders the post itself.
+        let (s, _, b) = t.get_host("/", "idx.example.com").await;
+        assert!(s == StatusCode::OK && b.contains("Hello index body"), "{s}");
+        assert!(!b.contains("Publish") || b.contains("Hello index body"), "{s}");
+        // Homepage cleared → root renders the domain's public index.
+        let pool = t.state.pool.clone();
+        crate::db::blocking(&pool, move |c| crate::db::domains::set_homepage(c, "idx.example.com", None, ""))
+            .await
+            .unwrap();
+        let (s, _, b) = t.get_host("/", "idx.example.com").await;
+        assert!(s == StatusCode::OK && b.contains("/welcome") && b.contains("Latest posts"), "{s} {b:.300}");
+        assert!(!b.contains("Publish <span"), "{s}");
     }
 
     async fn post_id(t: &testsupport::T, slug: &str, domain: &str) -> String {
