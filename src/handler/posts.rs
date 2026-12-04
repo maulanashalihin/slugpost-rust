@@ -2129,6 +2129,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn builder_my_posts_badge() {
+        let mut t = testsupport::T::login("bm@t.id").await;
+        let (s, _, _) = t.post_json("/api/elementor/publish", &builder_publish_body("Badge Post")).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, b) = t.get("/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("Builder format"), "{b}");
+        assert!(b.contains("/badge-post/builder/"), "{b}");
+    }
+
+    #[tokio::test]
     async fn builder_edit_save_publish_guards() {
         // Bad token 404s on all three endpoints.
         let mut t = testsupport::T::new(true);

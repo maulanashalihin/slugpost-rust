@@ -17,8 +17,11 @@ New Post</a>
 </div>
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" id="posts-grid">
 <% for item in items { %><article class="post-card group relative flex flex-col bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 overflow-hidden hover:border-neutral-300 dark:hover:border-neutral-700 hover:shadow-md dark:hover:shadow-black/20 transition-all" data-search="<%= item.search_text %>">
-<a href="/<%= item.slug %>/edit/<%= item.edit_token %>" class="block relative aspect-[16/9] bg-neutral-100 dark:bg-neutral-800 overflow-hidden no-underline" aria-label="Edit <%= item.title_attr %>">
+<a href="/<%= item.slug %>/<% if item.format == "builder" { %>builder<% } else { %>edit<% } %>/<%= item.edit_token %>" class="block relative aspect-[16/9] bg-neutral-100 dark:bg-neutral-800 overflow-hidden no-underline" aria-label="Edit <%= item.title_attr %>">
 <% if item.thumbnail != "" { %><img src="<%= item.thumbnail %>" alt="" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"/>
+<% } else if item.format == "builder" { %><div class="w-full h-full flex items-center justify-center bg-violet-50 dark:bg-violet-500/10 text-violet-300 dark:text-violet-500/30">
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+</div>
 <% } else if item.format == "html" { %><div class="w-full h-full flex items-center justify-center bg-orange-50 dark:bg-orange-500/10 text-orange-300 dark:text-orange-500/30">
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
 </div>
@@ -34,8 +37,9 @@ Draft</span>
 <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
 <%= item.domain %></span>
 <% } %></div>
-<span class="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide backdrop-blur-sm<% if item.format == "html" { %> bg-orange-500/90 text-white<% } else { %> bg-slugpost-500/90 text-white<% } %>" title="<% if item.format == "html" { %>HTML format<% } else { %>Markdown format<% } %>">
-<% if item.format == "html" { %><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+<span class="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide backdrop-blur-sm<% if item.format == "builder" { %> bg-violet-500/90 text-white<% } else if item.format == "html" { %> bg-orange-500/90 text-white<% } else { %> bg-slugpost-500/90 text-white<% } %>" title="<% if item.format == "builder" { %>Builder format<% } else if item.format == "html" { %>HTML format<% } else { %>Markdown format<% } %>">
+<% if item.format == "builder" { %><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+Builder<% } else if item.format == "html" { %><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
 HTML<% } else { %><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
 MD<% } %></span>
 </a>
