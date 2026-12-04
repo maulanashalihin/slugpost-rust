@@ -152,6 +152,8 @@ async fn v1_create(
         domain: str_of(&body, "domain"),
         builder_doc: str_of(&body, "builder_doc"),
         builder_fonts: str_of(&body, "builder_fonts"),
+        description: str_of(&body, "description"),
+        visibility: str_of(&body, "visibility"),
         scheduled_at: i64_of(&body, "scheduled_at"),
         expires_at: i64_of(&body, "expires_at"),
     };
@@ -268,7 +270,7 @@ async fn v1_update(
         db::posts::update_content(
             c,
             &pid,
-            &db::posts::ContentUpdate { content: &c_content, title: &c_title, format: &c_format, status: &c_status, scheduled_at, expires_at, builder_doc: &c_doc, builder_fonts: &c_fonts },
+            &db::posts::ContentUpdate { content: &c_content, title: &c_title, format: &c_format, slug: &p.slug, status: &c_status, scheduled_at, expires_at, builder_doc: &c_doc, builder_fonts: &c_fonts },
         )
     })
     .await;

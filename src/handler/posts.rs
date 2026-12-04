@@ -161,6 +161,11 @@ pub(crate) struct PublishRequest {
     #[serde(default)]
     pub builder_fonts: String,
     #[serde(default)]
+    pub description: String,
+    /// public/unlisted/password/private. Empty = keep default.
+    #[serde(default)]
+    pub visibility: String,
+    #[serde(default)]
     pub scheduled_at: i64,
     #[serde(default)]
     pub expires_at: i64,
@@ -261,6 +266,18 @@ pub(crate) async fn do_publish(
         return Err(err(StatusCode::BAD_REQUEST, "invalid status"));
     }
 
+    let mut description = req.description.trim().to_string();
+    if description.len() > 500 {
+        description.truncate(500);
+    }
+    let visibility = if req.visibility.is_empty() {
+        "public".to_string()
+    } else {
+        if !crate::validate::visibility(&req.visibility).is_empty() {
+            return Err(err(StatusCode::BAD_REQUEST, "invalid visibility; must be public, unlisted, password, or private"));
+        }
+        req.visibility.clone()
+    };
     let id = slug_uid();
     let (raw_token, token_hash) = edit_token();
     let author_id = user_id;
@@ -280,6 +297,8 @@ pub(crate) async fn do_publish(
         expires_at,
         builder_doc: req.builder_doc,
         builder_fonts: req.builder_fonts,
+        description,
+        visibility,
     };
     db::blocking(&pool, move |c| db::posts::create(c, &p))
         .await
@@ -929,10 +948,47 @@ async fn builder_editor(State(s): State<AppState>, ctx: Ctx, Path((slug, token))
     })
 }
 
+/// Page title/description cleanup shared by builder save + publish.
+/// Empty title falls back; overlong values truncate (same caps as Settings).
+fn builder_meta(page: &serde_json::Value, fallback_title: &str) -> (String, String) {
+    let mut title = page.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+    if title.is_empty() {
+        title = fallback_title.to_string();
+    }
+    if title.len() > 200 {
+        title.truncate(200);
+    }
+    let mut desc = page.get("description").and_then(|d| d.as_str()).unwrap_or("").trim().to_string();
+    if desc.len() > 500 {
+        desc.truncate(500);
+    }
+    (title, desc)
+}
+
+/// indexable toggle → visibility, but never clobbers password/private
+/// (those are managed on the Settings page, not in Page settings).
+/// Missing toggle (older snapshots) leaves the stored value alone.
+fn apply_indexable(current: &str, page: &serde_json::Value) -> String {
+    match (current, page.get("indexable").and_then(|v| v.as_bool())) {
+        ("password", _) | ("private", _) => current.to_string(),
+        (_, Some(false)) => "unlisted".to_string(),
+        (_, Some(true)) => "public".to_string(),
+        (c, None) => {
+            if c.is_empty() {
+                "public".to_string()
+            } else {
+                c.to_string()
+            }
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct BuilderSaveRequest {
     #[serde(default)]
     doc: serde_json::Value,
+    #[serde(default)]
+    page: serde_json::Value,
 }
 
 /// Autosave: refresh the editable source only (snapshot on publish).
@@ -952,9 +1008,21 @@ async fn builder_save(
     if !valid_builder_doc(&req.doc) {
         return json_err(StatusCode::BAD_REQUEST, "invalid builder document").into_response();
     }
+    let (title, desc) = builder_meta(&req.page, &p.title);
+    let vis = apply_indexable(&p.visibility, &req.page);
     let pool = s.pool.clone();
     let (id, doc) = (p.id.clone(), req.doc.to_string());
-    match db::blocking(&pool, move |c| db::posts::update_builder_doc(c, &id, &doc)).await {
+    // Slug intentionally untouched: renames happen explicitly at publish
+    // (URLs stay stable while drafting).
+    match db::blocking(&pool, move |c| {
+        db::posts::update_builder_doc(c, &id, &doc, &title, &desc)?;
+        if vis != p.visibility {
+            db::posts::update_visibility(c, &id, &vis)?;
+        }
+        Ok::<_, rusqlite::Error>(())
+    })
+    .await
+    {
         Ok(()) => json_ok(serde_json::json!({"success": true})).into_response(),
         Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
     }
@@ -994,20 +1062,33 @@ async fn builder_publish(
     if req.html.trim().is_empty() {
         return json_err(StatusCode::BAD_REQUEST, "snapshot html is required").into_response();
     }
-    let mut title = req.page.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
-    if title.is_empty() {
-        title = markdown::extract_title(&req.html, "html");
+    let (title, desc) = builder_meta(&req.page, &p.title);
+    // Explicit slug rename (Page settings Address). Validated + collision
+    // checked like the Settings page; the editor session ends at publish
+    // (redirect), so no stale-URL problem.
+    let mut new_slug = p.slug.clone();
+    if let Some(want) = req.page.get("slug").and_then(|v| v.as_str()).map(str::trim) {
+        if !want.is_empty() && want != p.slug {
+            if !crate::validate::slug_format(want).is_empty() {
+                return json_err(StatusCode::BAD_REQUEST, "slug must contain only lowercase letters, numbers, and hyphens").into_response();
+            }
+            let pool = s.pool.clone();
+            let (sg, dm) = (want.to_string(), p.domain.clone());
+            let taken: bool = db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm))
+                .await
+                .unwrap_or(true);
+            if taken {
+                return json_err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one.").into_response();
+            }
+            new_slug = want.to_string();
+        }
     }
-    if title.is_empty() {
-        title = p.title.clone();
-    }
-    if title.len() > 200 {
-        title.truncate(200);
-    }
+    let vis = apply_indexable(&p.visibility, &req.page);
     let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
     let snapshot = builder_snapshot(&req.css, &req.html);
     let pool = s.pool.clone();
     let id = p.id.clone();
+    let slug_in_tx = new_slug.clone();
     let res = db::blocking(&pool, move |c| {
         db::posts::update_content(
             c,
@@ -1016,17 +1097,20 @@ async fn builder_publish(
                 content: &snapshot,
                 title: &title,
                 format: "builder",
+                slug: &slug_in_tx,
                 status: &p.status,
                 scheduled_at: p.scheduled_at,
                 expires_at: p.expires_at,
                 builder_doc: &req.doc.to_string(),
                 builder_fonts: &fonts,
             },
-        )
+        )?;
+        db::posts::update_settings_visibility_desc(c, &id, &vis, &desc)?;
+        Ok::<_, rusqlite::Error>(())
     })
     .await;
     match res {
-        Ok(()) => json_ok(serde_json::json!({"success": true, "redirect": public_url(&p.domain, &p.slug)})).into_response(),
+        Ok(()) => json_ok(serde_json::json!({"success": true, "redirect": public_url(&p.domain, &new_slug), "slug": new_slug})).into_response(),
         Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
     }
 }
@@ -1083,6 +1167,16 @@ async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req):
     }
     let auto = slug.is_empty();
     let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
+    // Description + indexable come from Page settings (new posts default to
+    // public; the toggle maps to unlisted, mirroring apply_indexable).
+    let mut description = req.page.get("description").and_then(|d| d.as_str()).unwrap_or("").trim().to_string();
+    if description.len() > 500 {
+        description.truncate(500);
+    }
+    let visibility = match req.page.get("indexable").and_then(|v| v.as_bool()) {
+        Some(false) => "unlisted".to_string(),
+        _ => "public".to_string(),
+    };
     let uid = ctx.user.as_ref().map(|u| u.id);
     match do_publish(
         &s,
@@ -1095,6 +1189,8 @@ async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req):
             domain: String::new(),
             builder_doc: req.doc.to_string(),
             builder_fonts: fonts,
+            description,
+            visibility,
             scheduled_at: 0,
             expires_at: 0,
         },
@@ -1169,7 +1265,7 @@ async fn update(
         db::posts::update_content(
             c,
             &id,
-            &db::posts::ContentUpdate { content: &req.content, title: &title, format: &format, status: &status, scheduled_at, expires_at, builder_doc: &p.builder_doc, builder_fonts: &p.builder_fonts },
+            &db::posts::ContentUpdate { content: &req.content, title: &title, format: &format, slug: &p.slug, status: &status, scheduled_at, expires_at, builder_doc: &p.builder_doc, builder_fonts: &p.builder_fonts },
         )
     })
     .await;
@@ -1883,7 +1979,7 @@ mod tests {
             db::posts::update_content(
                 c,
                 &id,
-                &db::posts::ContentUpdate { content: "<h1>H</h1>", title: "H", format: "html", status: "published", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
+                &db::posts::ContentUpdate { content: "<h1>H</h1>", title: "H", format: "html", slug: "html-one", status: "published", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
             )
         })
         .await
@@ -2183,13 +2279,23 @@ mod tests {
         // Draft save refreshes the doc without touching the snapshot.
         let before: String = testsupport::q(&t.state, &format!("SELECT content FROM posts WHERE slug='{slug}'")).await;
         let (s, _, _) = t
-            .post_json(&format!("/{slug}/builder/{tok}/save"), &builder_doc_only("{\"sections\": [1]}"))
+            .post_json(
+                &format!("/{slug}/builder/{tok}/save"),
+                "{\"doc\":{\"sections\":[1]},\"page\":{\"title\":\"Draft Title\",\"description\":\"Draft desc\",\"indexable\":false}}",
+            )
             .await;
         assert_eq!(s, StatusCode::OK);
         let doc: String = testsupport::q(&t.state, &format!("SELECT builder_doc FROM posts WHERE slug='{slug}'")).await;
         let content: String = testsupport::q(&t.state, &format!("SELECT content FROM posts WHERE slug='{slug}'")).await;
         assert_eq!(doc, "{\"sections\":[1]}");
         assert_eq!(content, before);
+        // Page meta persists on save (title, description, indexable->unlisted).
+        let (mtitle, mdesc, mvis): (String, String, String) = (
+            testsupport::q(&t.state, &format!("SELECT title FROM posts WHERE slug='{slug}'")).await,
+            testsupport::q(&t.state, &format!("SELECT description FROM posts WHERE slug='{slug}'")).await,
+            testsupport::q(&t.state, &format!("SELECT visibility FROM posts WHERE slug='{slug}'")).await,
+        );
+        assert_eq!((mtitle.as_str(), mdesc.as_str(), mvis.as_str()), ("Draft Title", "Draft desc", "unlisted"));
         // Publish writes snapshot + doc + title.
         let (s, _, v) = t
             .post_json(&format!("/{slug}/builder/{tok}/publish"), &builder_publish_body("Renamed"))
@@ -2201,6 +2307,36 @@ mod tests {
         assert_eq!(title, "Renamed");
         let (s, b) = t.get(&format!("/{slug}")).await;
         assert!(s == StatusCode::OK && b.contains("Hi</h1>"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn builder_publish_rename_and_meta() {
+        let mut t = testsupport::T::login("brn@t.id").await;
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Rename Me")).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let slug = v["slug"].as_str().unwrap().to_string();
+        let tok: String = testsupport::q(&t.state, &format!("SELECT edit_token FROM posts WHERE slug='{slug}'")).await;
+        // Rename + description via Page settings at publish.
+        let mut body: serde_json::Value = serde_json::from_str(&builder_publish_body("Renamed")).unwrap();
+        body["page"] = serde_json::json!({"title": "Renamed", "slug": "renamed-ok", "description": "New desc", "indexable": true});
+        let (s, _, v) = t.post_json(&format!("/{slug}/builder/{tok}/publish"), &body.to_string()).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&v).unwrap()["slug"], "renamed-ok");
+        let row: String = testsupport::q(&t.state, "SELECT slug || '|' || title || '|' || description || '|' || visibility FROM posts WHERE id=(SELECT id FROM posts WHERE slug='renamed-ok')").await;
+        assert_eq!(row, "renamed-ok|Renamed|New desc|public");
+        // Old address is gone; new one serves.
+        let (s, _) = t.get(&format!("/{slug}")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, b) = t.get("/renamed-ok").await;
+        assert!(s == StatusCode::OK && b.contains("data-wb-page"), "{s}");
+        // Collision renames abort with a clear 409.
+        let (s, _, _) = t.post_json("/api/elementor/publish", &builder_publish_body_slug("Other", "taken-slug")).await;
+        assert_eq!(s, StatusCode::OK);
+        let mut clash: serde_json::Value = serde_json::from_str(&builder_publish_body("X")).unwrap();
+        clash["page"] = serde_json::json!({"title": "X", "slug": "taken-slug"});
+        let (s, _, v) = t.post_json("/renamed-ok/builder/{tok}/publish".replace("{tok}", &tok).as_str(), &clash.to_string()).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
     }
 
     #[tokio::test]

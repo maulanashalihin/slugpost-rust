@@ -119,12 +119,14 @@ pub struct NewPost {
     pub expires_at: Option<i64>,
     pub builder_doc: String,
     pub builder_fonts: String,
+    pub description: String,
+    pub visibility: String,
 }
 
 pub fn create(conn: &Connection, p: &NewPost) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO posts(id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, status, scheduled_at, expires_at, builder_doc, builder_fonts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![p.id, p.slug, p.domain, p.content, p.title, p.format, p.edit_token_hash, p.edit_token, p.author_id, p.status, p.scheduled_at, p.expires_at, p.builder_doc, p.builder_fonts],
+        "INSERT INTO posts(id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, status, scheduled_at, expires_at, builder_doc, builder_fonts, description, visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![p.id, p.slug, p.domain, p.content, p.title, p.format, p.edit_token_hash, p.edit_token, p.author_id, p.status, p.scheduled_at, p.expires_at, p.builder_doc, p.builder_fonts, p.description, p.visibility],
     )?;
     Ok(())
 }
@@ -194,6 +196,7 @@ pub struct ContentUpdate<'a> {
     pub content: &'a str,
     pub title: &'a str,
     pub format: &'a str,
+    pub slug: &'a str,
     pub status: &'a str,
     pub scheduled_at: Option<i64>,
     pub expires_at: Option<i64>,
@@ -203,18 +206,20 @@ pub struct ContentUpdate<'a> {
 
 pub fn update_content(conn: &Connection, id: &str, u: &ContentUpdate) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE posts SET content=?, title=?, format=?, status=?, scheduled_at=?, expires_at=?, builder_doc=?, builder_fonts=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        params![u.content, u.title, u.format, u.status, u.scheduled_at, u.expires_at, u.builder_doc, u.builder_fonts, id],
+        "UPDATE posts SET content=?, title=?, format=?, slug=?, status=?, scheduled_at=?, expires_at=?, builder_doc=?, builder_fonts=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![u.content, u.title, u.format, u.slug, u.status, u.scheduled_at, u.expires_at, u.builder_doc, u.builder_fonts, id],
     )?;
     Ok(())
 }
 
-/// Cheap autosave: refresh the editable builder source without touching the
-/// published snapshot (publish writes both via update_content).
-pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str) -> rusqlite::Result<()> {
+/// Cheap autosave: refresh the editable builder source + page meta without
+/// touching the published snapshot or the slug (URLs stay stable mid-edit;
+/// renames happen explicitly at publish). Publish writes both via
+/// update_content.
+pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str, title: &str, description: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE posts SET builder_doc=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        params![doc, id],
+        "UPDATE posts SET builder_doc=?, title=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![doc, title, description, id],
     )?;
     Ok(())
 }
@@ -233,6 +238,26 @@ pub fn update_settings(conn: &Connection, id: &str, u: &SettingsUpdate) -> rusql
     conn.execute(
         "UPDATE posts SET slug=?, title=?, description=?, thumbnail=?, body_font=?, visibility=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![u.slug, u.title, u.description, u.thumbnail, u.body_font, u.visibility, u.password_hash, id],
+    )?;
+    Ok(())
+}
+
+/// Visibility-only update (builder indexable toggle). Password/private
+/// transitions stay on the Settings page (they need password handling).
+pub fn update_visibility(conn: &Connection, id: &str, visibility: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE posts SET visibility=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![visibility, id],
+    )?;
+    Ok(())
+}
+
+/// Visibility + description update (builder publish path; slug and password
+/// handling stay in their dedicated flows).
+pub fn update_settings_visibility_desc(conn: &Connection, id: &str, visibility: &str, description: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE posts SET visibility=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![visibility, description, id],
     )?;
     Ok(())
 }
@@ -338,6 +363,8 @@ mod tests {
             expires_at: None,
             builder_doc: String::new(),
             builder_fonts: String::new(),
+            description: String::new(),
+            visibility: "public".to_string(),
         }
     }
 
@@ -386,7 +413,7 @@ mod tests {
         super::update_content(
             &c,
             &id,
-            &ContentUpdate { content: "new", title: "NT", format: "html", status: "draft", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
+            &ContentUpdate { content: "new", title: "NT", format: "html", slug: "u1", status: "draft", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
         )
         .unwrap();
         let got = super::by_id(&c, &id).unwrap().unwrap();
