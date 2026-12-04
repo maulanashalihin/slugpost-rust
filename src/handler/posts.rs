@@ -507,6 +507,14 @@ async fn success(State(s): State<AppState>, ctx: Ctx, Query(q): Query<HashMap<St
 
 // --- public post view ---
 
+/// Styled error page in the SlugPost shell (replaces bare `<h1>` fallbacks
+/// so mistyped slugs or bad links look like the 404 page, not a broken render).
+fn not_found_page(ctx: &Ctx, status: StatusCode, title: &str) -> axum::response::Response {
+    let body = templates::s(templates::ErrorT { code: status.as_u16(), title: title.into() });
+    let html = templates::slug_page_with_title(&ctx.csrf, title, slug_user(ctx), "", body);
+    (status, Html(html)).into_response()
+}
+
 async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> impl IntoResponse {
     let pool = s.pool.clone();
     let sg = slug.clone();
@@ -515,16 +523,16 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         .await
         .unwrap_or(None);
     let Some(p) = row else {
-        return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+        return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
     };
     if !p.is_visible(now_secs()) {
-        return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+        return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
     }
     let viewer = ctx.user.as_ref().map(|u| u.id);
     match p.visibility.as_str() {
         "private" => {
             if viewer.is_none_or(|id| Some(id) != p.author_id) {
-                return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+                return not_found_page(&ctx, StatusCode::NOT_FOUND, "Post not found.");
             }
         }
         "password" => {
@@ -693,7 +701,7 @@ async fn edit(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(St
     let pool = s.pool.clone();
     let p = match post_by_slug_token(&pool, &slug, &token).await {
         Ok(p) => p,
-        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid edit link</h1>".to_string())).into_response(),
+        Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid edit link."),
     };
     let payload = edit_payload(&p);
     let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
@@ -731,7 +739,7 @@ async fn visual(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(
     let pool = s.pool.clone();
     let p = match post_by_slug_token(&pool, &slug, &token).await {
         Ok(p) => p,
-        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid edit link</h1>".to_string())).into_response(),
+        Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid edit link."),
     };
     if p.format != "html" {
         let dest = format!("/{slug}/edit/{token}");
@@ -829,7 +837,7 @@ async fn settings(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path
     let pool = s.pool.clone();
     let p = match post_by_slug_token(&pool, &slug, &token).await {
         Ok(p) => p,
-        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid settings link</h1>".to_string())).into_response(),
+        Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid settings link."),
     };
     let uid = ctx.user.as_ref().map(|u| u.id);
     let is_claimed = p.author_id.is_some();
@@ -1001,12 +1009,12 @@ async fn update_settings(
 async fn claim(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
     let token = q.get("token").cloned().unwrap_or_default();
     if token.is_empty() {
-        return (StatusCode::BAD_REQUEST, Html("<h1>Invalid claim link</h1>".to_string())).into_response();
+        return not_found_page(&ctx, StatusCode::BAD_REQUEST, "Invalid claim link.");
     }
     let pool = s.pool.clone();
     let p = match post_by_slug_token(&pool, &slug, &token).await {
         Ok(p) => p,
-        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid claim link</h1>".to_string())).into_response(),
+        Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid claim link."),
     };
     let Some(uid) = ctx.user.as_ref().map(|u| u.id) else {
         let dest = format!("/register?next=/claim/{slug}?token={token}");
