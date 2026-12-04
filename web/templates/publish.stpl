@@ -3,6 +3,19 @@
 <h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">New Post</h1>
 <p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">Write or paste your content. You'll get a secure edit link after publishing.</p>
 </div>
+<a href="/elementor" class="mb-6 flex items-center gap-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-violet-600 to-blue-600 text-white hover:from-violet-700 hover:to-blue-700 transition-all shadow-lg shadow-violet-600/25 group">
+<div class="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+</div>
+<div class="flex-1 min-w-0">
+<div class="font-semibold text-sm sm:text-base">Building a landing page? Skip the code.</div>
+<div class="text-xs sm:text-sm text-white/80">Design it drag-and-drop in the visual studio, then publish to a URL.</div>
+</div>
+<div class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-violet-700 text-sm font-semibold group-hover:gap-2.5 transition-all">
+Open studio
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+</div>
+</a>
 <div x-show="error" x-cloak class="mb-6 flex items-start gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-700 dark:text-red-400">
 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
 <p class="text-sm flex-1" x-text="error"></p>

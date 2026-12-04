@@ -31,7 +31,7 @@
 	var el = document.getElementById('dynamic-format');
 	if (el) {
 		if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-		var formats = ['markdown', 'HTML'];
+		var formats = ['markdown', 'HTML', 'builder'];
 		var i = 0;
 		setInterval(function () {
 			i = (i + 1) % formats.length;

@@ -113,11 +113,15 @@ export const slugpostHost: BuilderHost = {
       siteUrl: boot.siteUrl,
     })
     const page = { ...input.page, title: input.page.title || boot.title || 'Untitled' }
-    const out = await postJson(boot.publishUrl, { doc: input.doc, page, html: render.html, css: render.css })
-    const dest = (out['redirect'] as string) || (out['edit_url'] as string) || ''
-    if (typeof dest === 'string' && dest) {
-      window.location.href = dest
-      return { message: 'Published — opening your post…' }
+    const out = await postJson(boot.publishUrl, { doc: input.doc, page, html: render.html, css: render.css, fonts: render.fonts })
+    // Studio is a creation flow: hand off to the success page. The token
+    // editor persists in place instead (Preview shows the result).
+    if (boot.mode === 'studio') {
+      const dest = (out['redirect'] as string) || (out['edit_url'] as string) || ''
+      if (typeof dest === 'string' && dest) {
+        window.location.href = dest
+        return { message: 'Published — opening your post…' }
+      }
     }
     return { message: 'Published' }
   },
