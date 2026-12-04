@@ -82,6 +82,21 @@ impl T {
         self.call("GET", uri, None, false, false).await
     }
 
+    /// GET with an explicit Host header (custom-domain gate tests).
+    pub async fn get_host(&mut self, uri: &str, host: &str) -> (StatusCode, HeaderMap, String) {
+        let mut b = Request::builder().uri(uri).method("GET");
+        if let Some(h) = self.jar_header() {
+            b = b.header(header::COOKIE, h);
+        }
+        b = b.header(header::HOST, host);
+        let resp = self.app.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        set_cookies(&mut self.jar, &headers);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     pub async fn post(&mut self, uri: &str, form: &str) -> (StatusCode, HeaderMap, String) {
         self.call("POST", uri, Some(form), false, false).await
     }
@@ -105,13 +120,56 @@ impl T {
         let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
         (status, headers, String::from_utf8_lossy(&bytes).into_owned())
     }
-    pub async fn post_json(&mut self, uri: &str, body: &str) -> (StatusCode, HeaderMap, String) {
-        let mut b = Request::builder().uri(uri).method("POST");
+    pub async fn post_json(&mut self, uri: &str, body: &str) -> (StatusCode, HeaderMap, String) {        let mut b = Request::builder().uri(uri).method("POST");
         if let Some(h) = self.jar_header() {
             b = b.header(header::COOKIE, h);
         }
         b = b.header(header::CONTENT_TYPE, "application/json");
         let resp = self.app.clone().oneshot(b.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        set_cookies(&mut self.jar, &headers);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Raw multipart file upload (single `file` field).
+    pub async fn post_multipart(
+        &mut self,
+        uri: &str,
+        filename: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> (StatusCode, HeaderMap, String) {
+        let boundary = "TESTBOUNDARY42";
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let mut b = Request::builder().uri(uri).method("POST");
+        if let Some(h) = self.jar_header() {
+            b = b.header(header::COOKIE, h);
+        }
+        b = b.header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"));
+        let resp = self.app.clone().oneshot(b.body(Body::from(body)).unwrap()).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        set_cookies(&mut self.jar, &headers);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    pub async fn delete(&mut self, uri: &str) -> (StatusCode, HeaderMap, String) {
+        let mut b = Request::builder().uri(uri).method("DELETE");
+        if let Some(h) = self.jar_header() {
+            b = b.header(header::COOKIE, h);
+        }
+        let resp = self.app.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
         let status = resp.status();
         let headers = resp.headers().clone();
         set_cookies(&mut self.jar, &headers);

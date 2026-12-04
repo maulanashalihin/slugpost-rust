@@ -37,6 +37,7 @@ window.settingsPage = function () {
 		showDelete: false,
 		deleteConfirm: '',
 		copied: null,
+		thumb: { open: false, tab: 'assets', assets: [], selected: '', q: '', uploading: false, url: '' },
 		checking: false,
 		slugAvailable: post.slug ? true : null,
 		slugMessage: '',
@@ -112,9 +113,106 @@ window.settingsPage = function () {
 			}
 		},
 		pickThumbnail: function () {
-			var url = prompt('Thumbnail image URL:', this.form.thumbnail || 'https://');
-			if (url === null) return;
-			this.form.thumbnail = url.trim() === 'https://' ? '' : url.trim();
+			this.thumb.open = true;
+			this.thumb.tab = 'assets';
+			this.thumb.selected = '';
+			this.thumb.url = this.form.thumbnail || '';
+			this.loadThumbAssets();
+			var self = this;
+			setTimeout(function () {
+				var fi = document.getElementById('thumb-file');
+				if (fi && !fi.dataset.wired) {
+					fi.dataset.wired = '1';
+					fi.addEventListener('change', function () {
+						if (fi.files && fi.files[0]) self.uploadThumbFile(fi.files[0]);
+						fi.value = '';
+					});
+				}
+			}, 0);
+		},
+		closePicker: function () {
+			this.thumb.open = false;
+			this.thumb.selected = '';
+		},
+		loadThumbAssets: function () {
+			var self = this;
+			fetch('/api/assets')
+				.then(function (r) {
+					return r.json();
+				})
+				.then(function (data) {
+					self.thumb.assets = (data && data.assets) || [];
+					self.renderThumbGrid();
+				})
+				.catch(function () {});
+		},
+		renderThumbGrid: function () {
+			var self = this;
+			var grid = document.getElementById('thumb-grid');
+			if (!grid) return;
+			var q = this.thumb.q.trim().toLowerCase();
+			var html = '';
+			this.thumb.assets.forEach(function (a) {
+				if (q && (a.name + ' ' + a.mime_type).toLowerCase().indexOf(q) === -1) return;
+				var sel = self.thumb.selected === a.url;
+				html +=
+					'<button type="button" data-thumb-url="' +
+					a.url.replace(/&/g, '&amp;').replace(/"/g, '&quot;') +
+					'" class="relative aspect-square rounded-xl overflow-hidden border-2 transition-all ' +
+					(sel
+						? 'border-slugpost-500 ring-2 ring-slugpost-500/30'
+						: 'border-transparent hover:border-neutral-300 dark:hover:border-neutral-600') +
+					'"><img src="' +
+					a.url.replace(/&/g, '&amp;').replace(/"/g, '&quot;') +
+					'" alt="" loading="lazy" class="w-full h-full object-cover"/></button>';
+			});
+			grid.innerHTML = html;
+			grid.querySelectorAll('[data-thumb-url]').forEach(function (btn) {
+				btn.onclick = function () {
+					self.thumb.selected = btn.getAttribute('data-thumb-url') || '';
+					self.renderThumbGrid();
+				};
+			});
+		},
+		useThumbUrl: function () {
+			var u = this.thumb.url.trim();
+			if (!u) return;
+			this.form.thumbnail = u;
+			this.closePicker();
+		},
+		confirmThumb: function () {
+			if (!this.thumb.selected) return;
+			this.form.thumbnail = this.thumb.selected;
+			this.closePicker();
+		},
+		uploadThumbFile: function (file) {
+			var self = this;
+			if (!file.type || file.type.indexOf('image/') !== 0) return;
+			if (file.size > 10 * 1024 * 1024) return;
+			if (this.thumb.uploading) return;
+			this.thumb.uploading = true;
+			var fd = new FormData();
+			fd.append('file', file, file.name);
+			fetch('/api/upload-thumbnail', {
+				method: 'POST',
+				headers: { 'x-csrf-token': this.csrfToken },
+				body: fd,
+			})
+				.then(function (r) {
+					return r.json().then(function (d) {
+						return { ok: r.ok, data: d };
+					});
+				})
+				.then(function (res) {
+					self.thumb.uploading = false;
+					if (res.ok && res.data.success) {
+						self.form.thumbnail = res.data.url;
+						self.closePicker();
+					}
+				})
+				.catch(function () {
+					self.thumb.uploading = false;
+				});
 		},
 		slugInput: function () {
 			this.form.slug = this.form.slug

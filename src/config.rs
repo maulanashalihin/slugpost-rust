@@ -61,6 +61,18 @@ pub struct Config {
     /// or Caddy on the same host. Default false: headers are spoofable on
     /// direct hits, so only the peer address is used.
     pub trust_proxy: bool,
+    /// S3-compatible object storage (Wasabi) for media uploads.
+    /// Empty = uploads disabled (503, mirrors v2 `WASABI_*` unset).
+    pub wasabi_access_key: String,
+    pub wasabi_secret_key: String,
+    pub wasabi_bucket: String,
+    pub wasabi_region: String,
+    pub wasabi_endpoint: String,
+    /// Service-to-service token for /api/v1/moderation/* (never user-based).
+    /// Empty = moderation API disabled (503, mirrors v2).
+    pub moderation_api_token: String,
+    /// CNAME target shown in the domain setup UI (e.g. cname.slugpost.com).
+    pub cname_target: String,
 }
 
 fn get(k: &str, def: &str) -> String {
@@ -140,7 +152,30 @@ impl Config {
             enable_json_api: get_bool("ENABLE_JSON_API", false),
             log_level: get("LOG_LEVEL", "info"),
             trust_proxy: get_bool("TRUST_PROXY", false),
+            wasabi_access_key: get("WASABI_ACCESS_KEY", ""),
+            wasabi_secret_key: get("WASABI_SECRET_KEY", ""),
+            wasabi_bucket: get("WASABI_BUCKET", ""),
+            wasabi_region: get("WASABI_REGION", "ap-southeast-1"),
+            wasabi_endpoint: get("WASABI_ENDPOINT", ""),
+            moderation_api_token: get("MODERATION_API_TOKEN", ""),
+            cname_target: get("CNAME_TARGET", "cname.slugpost.com"),
         }
+    }
+
+    /// S3-compatible storage configured (all WASABI_* present).
+    /// Uploads 503 otherwise (mirrors v2).
+    #[allow(dead_code)]
+    pub fn s3_enabled(&self) -> bool {
+        !self.wasabi_access_key.is_empty()
+            && !self.wasabi_secret_key.is_empty()
+            && !self.wasabi_bucket.is_empty()
+            && !self.wasabi_endpoint.is_empty()
+    }
+
+    /// Moderation API configured (service token present).
+    #[allow(dead_code)]
+    pub fn moderation_enabled(&self) -> bool {
+        !self.moderation_api_token.is_empty()
     }
 
     pub fn is_dev(&self) -> bool {
@@ -322,6 +357,13 @@ mod tests {
             cf_account_id: "acc".into(),
             google_client_id: "".into(),
             google_client_secret: "".into(),
+            wasabi_access_key: "".into(),
+            wasabi_secret_key: "".into(),
+            wasabi_bucket: "".into(),
+            wasabi_region: "ap-southeast-1".into(),
+            wasabi_endpoint: "".into(),
+            moderation_api_token: "".into(),
+            cname_target: "cname.slugpost.com".into(),
             require_email_verification: true,
             access_log: AccessLogMode::On,
             slow_query_ms: 0,

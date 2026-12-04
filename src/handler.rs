@@ -1,6 +1,9 @@
 pub mod admin;
 pub mod auth;
+pub mod domains;
 pub mod errors;
+pub mod media;
+pub mod pages;
 pub mod posts;
 #[cfg(test)]
 pub mod testsupport;
@@ -78,11 +81,13 @@ fn new_log_sender() -> Arc<dyn mail::Sender> {
 
 /// Ctx: per-request summary for handlers (no body — safe to combine with Form).
 /// User/CSRF/flash come from middleware; headers are for cookies + TLS detection.
+/// `domain` is the verified custom-domain host when the gate scoped the request.
 pub struct Ctx {
     pub user: Option<mw::session::User>,
     pub csrf: String,
     pub flash: Option<mw::flash::Flash>,
     pub headers: axum::http::HeaderMap,
+    pub domain: Option<mw::domain::CustomDomain>,
 }
 
 impl Ctx {
@@ -92,7 +97,13 @@ impl Ctx {
             csrf: mw::csrf::current(req),
             flash: mw::flash::current(req),
             headers: req.headers().clone(),
+            domain: req.extensions().get::<mw::domain::CustomDomain>().cloned(),
         }
+    }
+
+    /// Active slug namespace: verified custom-domain host or "" (main app).
+    pub fn namespace(&self) -> String {
+        self.domain.as_ref().map(|d| d.host.clone()).unwrap_or_default()
     }
 }
 
@@ -108,6 +119,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Ctx {
                 .unwrap_or_default(),
             flash: parts.extensions.get::<mw::flash::Flash>().cloned(),
             headers: parts.headers.clone(),
+            domain: parts.extensions.get::<mw::domain::CustomDomain>().cloned(),
         })
     }
 }
@@ -144,12 +156,24 @@ pub fn router(state: AppState) -> Router {
         )))
         .merge(admin_router)
         .merge(errors::routes())
+        .merge(pages::routes())
+        .merge(domains::routes())
+        .merge(media::routes())
         .merge(posts::routes())
         .layer(middleware::from_fn(mw::flash::load_flash))
         .layer(middleware::from_fn_with_state(state.pool.clone(), mw::session::load_user))
         .layer(middleware::from_fn_with_state(enforce_csrf, mw::csrf::csrf))
         .layer(middleware::from_fn(mw::security::security));
-    Router::new().merge(machine).merge(html).with_state(state)
+    // Custom-domain gate runs outermost (single top-level layer, so it
+    // executes before every inner route_layer): main-app hosts pass
+    // through, verified domains get scoped + homepage rewrite, unknown
+    // hosts 404.
+    let gate_state = state.clone();
+    Router::new()
+        .merge(machine)
+        .merge(html)
+        .layer(middleware::from_fn_with_state(gate_state, mw::domain::gate))
+        .with_state(state)
 }
 
 async fn auth_limit(
@@ -353,7 +377,8 @@ mod tests {
         // Native browser bubbles would shadow our designed server-side
         // per-field errors — forms must opt out (novalidate).
         let mut t = testsupport::T::new(true);
-        for uri in ["/register", "/login", "/forgot", "/reset?token=x", "/verify-resend"] {
+        // login/register are Google-only standalone pages (no forms).
+        for uri in ["/forgot", "/reset?token=x", "/verify-resend"] {
             let (s, b) = t.get(uri).await;
             assert!(s == StatusCode::OK && b.contains("novalidate"), "{uri}: {b}");
         }

@@ -1,0 +1,492 @@
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>About — SlugPost</title>
+			<meta name="description" content="SlugPost is a no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, Inertia.js, and Badger KV."/>
+			<meta name="robots" content="index, follow"/>
+			<meta name="theme-color" content="#3b82f6"/>
+			<meta property="og:title" content="About SlugPost"/>
+			<meta property="og:description" content="A no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, and Badger KV."/>
+			<meta property="og:type" content="website"/>
+			<meta property="og:image" content="/public/og-image.webp"/>
+			<meta property="og:image:type" content="image/webp"/>
+			<meta property="og:image:width" content="1200"/>
+			<meta property="og:image:height" content="630"/>
+			<meta name="twitter:card" content="summary_large_image"/>
+			<meta name="twitter:title" content="About SlugPost"/>
+			<meta name="twitter:description" content="A no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, and Badger KV."/>
+			<meta name="twitter:image" content="/public/og-image.webp"/>
+			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+			<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+			<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+			<style>
+				/* ─── Reset + base ─────────────────────────────────── */
+				*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+				html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+				body {
+					font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+					font-size: 16px;
+					line-height: 1.65;
+					color: #0f172a;
+					background: #ffffff;
+					-webkit-font-smoothing: antialiased;
+				}
+				a { color: #2563eb; text-decoration: none; }
+				a:hover { text-decoration: underline; }
+				* { scrollbar-color: #cbd5e1 transparent; scrollbar-width: thin; }
+				::-webkit-scrollbar { width: 10px; height: 10px; }
+				::-webkit-scrollbar-track { background: transparent; }
+				::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 2px solid #ffffff; }
+				::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+				code, .mono {
+					font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+					font-size: 0.875em;
+				}
+
+				/* ─── Layout ──────────────────────────────────────── */
+				.container { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+				section { padding: 56px 0; border-top: 1px solid #e2e8f0; }
+				section:first-of-type { border-top: none; }
+				@media (max-width: 640px) {
+					.container { padding: 0 20px; }
+					section { padding: 40px 0; }
+				}
+
+				/* ─── Header ──────────────────────────────────────── */
+				header {
+					padding: 16px 0;
+					border-bottom: 1px solid #e2e8f0;
+					position: sticky; top: 0;
+					background: rgba(255, 255, 255, 0.85);
+					backdrop-filter: blur(12px);
+					-webkit-backdrop-filter: blur(12px);
+					z-index: 10;
+				}
+				header .container { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+				header .brand { display: flex; align-items: center; gap: 8px; color: #0f172a; line-height: 1; }
+				header .brand img { height: 22px; width: auto; display: block; }
+				header .brand-name { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; }
+				header .brand-name .accent { color: #3b82f6; }
+				header nav { display: flex; gap: 20px; font-size: 14px; align-items: center; }
+				header nav a { color: #475569; white-space: nowrap; }
+				header nav a:hover { color: #0f172a; }
+				header nav .nav-cta {
+					padding: 6px 14px; border-radius: 8px;
+					background: #3b82f6; color: #ffffff; font-weight: 600;
+				}
+				header nav .nav-cta:hover { background: #2563eb; color: #ffffff; text-decoration: none; }
+				@media (max-width: 640px) {
+					header nav .nav-secondary { display: none; }
+					header .container { gap: 12px; }
+				}
+
+				/* ─── Hero ────────────────────────────────────────── */
+				.hero { padding: 80px 0 56px; }
+				.hero h1 {
+					font-size: clamp(32px, 5vw, 48px);
+					font-weight: 800;
+					letter-spacing: -0.02em;
+					line-height: 1.1;
+					color: #0f172a;
+					margin-bottom: 16px;
+				}
+				.hero .tagline { font-size: 18px; color: #475569; max-width: 640px; }
+				.hero .badges { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+				.hero .badge {
+					display: inline-flex; align-items: center; gap: 6px;
+					padding: 6px 12px; border-radius: 999px;
+					background: #eff6ff; color: #1d4ed8;
+					font-size: 13px; font-weight: 500;
+					border: 1px solid #dbeafe;
+				}
+				.hero .badge.brand { background: #eff6ff; color: #1d4ed8; border-color: #dbeafe; }
+				.hero .badge.stack { background: #f0fdf4; color: #166534; border-color: #dcfce7; }
+				@media (max-width: 640px) {
+					.hero { padding: 48px 0 40px; }
+					.hero .tagline { font-size: 16px; }
+				}
+
+				/* ─── Section headings ────────────────────────────── */
+				h2 {
+					font-size: 26px; font-weight: 700;
+					letter-spacing: -0.01em;
+					color: #0f172a;
+					margin-bottom: 12px;
+					scroll-margin-top: 80px;
+				}
+				h3 {
+					font-size: 18px; font-weight: 600;
+					color: #0f172a;
+					margin-top: 32px; margin-bottom: 10px;
+				}
+				p { margin-bottom: 14px; color: #334155; }
+				ul, ol { margin: 0 0 16px 24px; color: #334155; }
+				li { margin-bottom: 6px; }
+				strong { color: #0f172a; font-weight: 600; }
+				code { background: #f1f5f9; color: #0f172a; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; }
+
+				/* ─── Callouts ────────────────────────────────────── */
+				.callout {
+					padding: 14px 18px; border-radius: 12px;
+					margin: 16px 0; font-size: 14px;
+					border: 1px solid;
+				}
+				.callout .title { font-weight: 700; margin-bottom: 6px; display: block; }
+				.callout p { margin: 4px 0; color: inherit; }
+				.callout strong { font-weight: 700; }
+				.callout-info { background: #eff6ff; border-color: #dbeafe; color: #1d4ed8; }
+				.callout-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+
+				/* ─── Tech stack grid ─────────────────────────────── */
+				.stack-grid {
+					display: grid;
+					grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+					gap: 14px;
+					margin: 24px 0;
+				}
+				.stack-card {
+					padding: 18px 20px;
+					border: 1px solid #e2e8f0;
+					border-radius: 12px;
+					background: #ffffff;
+					transition: border-color 0.15s, box-shadow 0.15s;
+				}
+				.stack-card:hover { border-color: #cbd5e1; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04); }
+				.stack-card .name {
+					font-weight: 700; color: #0f172a; font-size: 15px;
+					display: flex; align-items: center; gap: 8px;
+				}
+				.stack-card .name .dot {
+					width: 8px; height: 8px; border-radius: 999px; background: #3b82f6;
+				}
+				.stack-card .role { font-size: 13px; color: #64748b; margin-top: 4px; }
+				.stack-card .why { font-size: 14px; color: #334155; margin-top: 10px; line-height: 1.55; }
+
+				/* ─── Stats row ───────────────────────────────────── */
+				.stats {
+					display: grid;
+					grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+					gap: 16px;
+					margin: 28px 0;
+					padding: 24px;
+					background: #f8fafc;
+					border: 1px solid #e2e8f0;
+					border-radius: 16px;
+				}
+				.stat .num {
+					font-size: 28px; font-weight: 800; color: #0f172a;
+					letter-spacing: -0.02em; line-height: 1;
+				}
+				.stat .label { font-size: 13px; color: #64748b; margin-top: 6px; }
+
+				/* ─── Next-steps links ────────────────────────────── */
+				.next-links {
+					display: grid;
+					grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+					gap: 12px;
+					margin: 20px 0;
+				}
+				.next-link {
+					display: flex; align-items: center; justify-content: space-between;
+					padding: 14px 18px;
+					border: 1px solid #e2e8f0; border-radius: 12px;
+					background: #ffffff;
+					color: #0f172a; font-weight: 600; font-size: 15px;
+					transition: border-color 0.15s, background 0.15s;
+				}
+				.next-link:hover {
+					border-color: #3b82f6; background: #eff6ff;
+					text-decoration: none;
+				}
+				.next-link .arrow { color: #94a3b8; transition: color 0.15s; }
+				.next-link:hover .arrow { color: #3b82f6; }
+
+				/* ─── Footer ──────────────────────────────────────── */
+				footer {
+					padding: 40px 0;
+					border-top: 1px solid #e2e8f0;
+					color: #64748b;
+					font-size: 14px;
+				}
+				footer .container { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+				footer .links { display: flex; gap: 16px; flex-wrap: wrap; }
+				footer .links a { color: #64748b; }
+				footer .links a:hover { color: #0f172a; }
+
+				/* ─── Dark mode ───────────────────────────────────── */
+				@media (prefers-color-scheme: dark) {
+					body { color: #e2e8f0; background: #0a0a0a; }
+					a { color: #60a5fa; }
+					header { background: rgba(10, 10, 10, 0.85); border-color: #1e293b; }
+					header .brand { color: #f1f5f9; }
+					header nav a { color: #94a3b8; }
+					header nav a:hover { color: #f1f5f9; }
+					.hero h1, h2, h3, strong { color: #f1f5f9; }
+					.hero .tagline { color: #94a3b8; }
+					p, ul, ol, li { color: #cbd5e1; }
+					section { border-color: #1e293b; }
+					code { background: #1e293b; color: #f1f5f9; }
+					.callout-info { background: rgba(59, 130, 246, 0.08); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd; }
+					.callout-warn { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+					.stack-card { background: #0f172a; border-color: #1e293b; }
+					.stack-card:hover { border-color: #334155; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+					.stack-card .name { color: #f1f5f9; }
+					.stack-card .role { color: #94a3b8; }
+					.stack-card .why { color: #cbd5e1; }
+					.stats { background: #0f172a; border-color: #1e293b; }
+					.stat .num { color: #f1f5f9; }
+					.stat .label { color: #94a3b8; }
+					.next-link { background: #0f172a; border-color: #1e293b; color: #f1f5f9; }
+					.next-link:hover { border-color: #3b82f6; background: rgba(59, 130, 246, 0.08); }
+					.next-link .arrow { color: #64748b; }
+					.next-link:hover .arrow { color: #60a5fa; }
+					.hero .badge { background: rgba(59, 130, 246, 0.1); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+					.hero .badge.stack { background: rgba(34, 197, 94, 0.1); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+					footer { border-color: #1e293b; color: #64748b; }
+					footer .links a { color: #94a3b8; }
+					footer .links a:hover { color: #f1f5f9; }
+					* { scrollbar-color: #44403c transparent; }
+					::-webkit-scrollbar-thumb { background: #44403c; border-color: #0a0a0a; }
+					::-webkit-scrollbar-thumb:hover { background: #78716c; }
+				}
+			</style>
+		</head>
+		<body>
+			<!-- ─── Header ─────────────────────────────────────── -->
+			<header>
+				<div class="container">
+					<a href="/" class="brand">
+						<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22"/>
+						<span class="brand-name">Slug<span class="accent">Post</span></span>
+					</a>
+					<nav>
+						<a href="/about" class="nav-secondary">About</a>
+						<a href="/docs" class="nav-secondary">API Docs</a>
+						<a href="/terms" class="nav-secondary">Terms</a>
+						<a href="/publish" class="nav-cta">Publish</a>
+					</nav>
+				</div>
+			</header>
+
+			<!-- ─── Hero ───────────────────────────────────────── -->
+			<section class="hero">
+				<div class="container">
+					<h1>Publish without friction.</h1>
+					<p class="tagline">
+						SlugPost is a no-signup publishing platform for markdown and HTML.
+						Paste, pick a slug, hit publish — your post is live in under a second.
+						No accounts, no waiting, no tracking.
+					</p>
+					<div class="badges">
+						<span class="badge brand">No signup required</span>
+						<span class="badge stack">Open stack</span>
+						<span class="badge">Markdown + HTML</span>
+						<span class="badge">Custom domains</span>
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Story ──────────────────────────────────────── -->
+			<section id="story">
+				<div class="container">
+					<h2>Why SlugPost exists</h2>
+					<p>
+						I write a lot with AI. Drafts, notes, long-form posts, technical write-ups —
+						most of what I produce starts as a conversation with a model. The writing
+						part is fast. The sharing part is not.
+					</p>
+					<p>
+						Here's what happens every time I want someone to read something I just wrote:
+						open a CMS, log in, create a post, paste the markdown, fight with the
+						formatting, wait for a build, publish, copy the URL, send it. Or worse —
+						dump it in a Google Doc, set sharing permissions, fight with "request access"
+						emails. By the time the other person can actually read it, the moment has
+						passed. The thread moved on. The context is cold.
+					</p>
+					<p>
+						The thing I actually wanted was simple: <strong>let the other person see
+						what I wrote, right now, by just clicking a link.</strong> No login wall.
+						No "request access". No deploy step. No account for them, no account
+						for me. Just the words, on the internet, instantly.
+					</p>
+					<p>
+						The friction isn't accidental. Most publishing platforms optimize for
+						retention — they want you to create an account, build a profile, grow an
+						audience, engage with a feed. The act of putting words on the internet
+						gets buried under onboarding flows and algorithmic incentives. SlugPost
+						is the opposite of that. You land on the page, you write, you publish,
+						you get a link. That's it.
+					</p>
+					<p>
+						SlugPost is the tool I built to solve that for myself — and then kept
+						using because it turned out a lot of other people wanted the same thing.
+						Dropping a quick note for a teammate. Sharing a code snippet without
+						a Medium account. Putting up a landing page without a deploy pipeline.
+						Writing a long-form post without a CMS. All of those become one step.
+					</p>
+
+					<div class="callout callout-info">
+						<strong class="title">The shape of the problem.</strong>
+						<p>AI made writing fast. Publishing stayed slow. SlugPost closes that gap — paste, slug, publish, share. The link works the instant you hit the button.</p>
+					</div>
+
+					<div class="stats">
+						<div class="stat">
+							<div class="num">0s</div>
+							<div class="label">Setup time</div>
+						</div>
+						<div class="stat">
+							<div class="num">∞</div>
+							<div class="label">Free posts</div>
+						</div>
+						<div class="stat">
+							<div class="num">MD+HTML</div>
+							<div class="label">Formats</div>
+						</div>
+						<div class="stat">
+							<div class="num">No</div>
+							<div class="label">Trackers</div>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Tech stack ─────────────────────────────────── -->
+			<section id="stack">
+				<div class="container">
+					<h2>What it's built with</h2>
+					<p>
+						SlugPost runs on a small, boring, fast stack. No framework-of-the-week,
+						no microservices, no Kubernetes. One Go binary, one embedded database,
+						one frontend bundle.
+					</p>
+
+					<div class="stack-grid">
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>Go Fiber</div>
+							<div class="role">HTTP server</div>
+							<div class="why">Express-style ergonomics on top of fasthttp. Single binary, no runtime deps, sub-millisecond routing.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>Svelte 5</div>
+							<div class="role">Frontend UI</div>
+							<div class="why">Runes-based reactivity, compiled to vanilla JS. Tiny bundle, no virtual DOM overhead.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>Inertia.js</div>
+							<div class="role">SPA wiring</div>
+							<div class="why">No separate API client. Go handlers render Inertia payloads directly — single-source-of-truth routing.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>Badger v4</div>
+							<div class="role">Database</div>
+							<div class="why">Pure-Go LSM-tree KV store. Embedded — no separate DB process, no migrations, no connection pool.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>templ</div>
+							<div class="role">SSR templates</div>
+							<div class="why">Type-safe Go templating for public pages (landing, docs, legal, this one). Compiles to Go, no runtime parser.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>libjpeg-turbo</div>
+							<div class="role">Image pipeline</div>
+							<div class="why">5x faster than stdlib <code>image/jpeg</code> for decode + resize. CGO-bound, SIMD-accelerated.</div>
+						</div>
+					</div>
+
+					<div class="callout callout-info">
+						<strong class="title">Architecture in one line.</strong>
+						<code>routes/web.go → app/handlers/ → app/services/ → app/repositories/ → Badger KV</code>
+						<p>Three-tier: handlers parse requests, services hold business logic, repositories are the only layer that touches Badger. No layer skips.</p>
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Philosophy ─────────────────────────────────── -->
+			<section id="philosophy">
+				<div class="container">
+					<h2>How we think about content</h2>
+
+					<h3>Anonymous publishing is a feature, not a bug</h3>
+					<p>
+						Asking for an email before letting someone publish a markdown file is a
+						tax on the internet. SlugPost keeps anonymous publishing as a core
+						differentiator — you get an edit token back, and that's your credential.
+						If you want to claim ownership later, sign in with Google and the post
+						moves to your account. If you don't, it stays anonymous forever.
+					</p>
+
+					<h3>Content is the author's responsibility</h3>
+					<div class="callout callout-warn">
+						<strong class="title">SlugPost is a neutral host.</strong>
+						<p>We don't review, endorse, or curate user content before it goes live. What you publish is your responsibility — legally, ethically, and factually. See the <a href="/terms">Terms of Service</a> for the full version.</p>
+					</div>
+
+					<h3>AI moderation keeps the surface clean</h3>
+					<p>
+						Anonymous publishing without moderation is a spam firehose. SlugPost runs
+						an automated AI moderation agent that reviews every published post and
+						removes content that violates the Terms — gambling, adult, backlink spam,
+						phishing, malware, illegal drugs. Removal happens without prior notice;
+						false positives can be disputed by republishing once.
+					</p>
+					<p>
+						This is the tradeoff: anonymous + auto-moderated, vs. gated + human-reviewed.
+						We picked the first one. The <a href="/terms#moderation">moderation policy</a>
+						is public, and so is the <a href="/terms#prohibited">prohibited content list</a>.
+					</p>
+
+					<h3>No trackers, no ad networks</h3>
+					<p>
+						SlugPost does not embed third-party analytics, advertising, or social-media
+						trackers on its pages. The only data collected is what's needed to run the
+						service — audit logs for abuse response, optional account data if you sign
+						in, and AI provider credentials if you use the rewrite feature. The
+						<a href="/privacy">Privacy Policy</a> is short on purpose.
+					</p>
+				</div>
+			</section>
+
+			<!-- ─── Next steps ─────────────────────────────────── -->
+			<section id="next">
+				<div class="container">
+					<h2>Where to go next</h2>
+					<div class="next-links">
+						<a href="/publish" class="next-link">
+							<span>Publish a post</span>
+							<span class="arrow">→</span>
+						</a>
+						<a href="/docs" class="next-link">
+							<span>Read the API docs</span>
+							<span class="arrow">→</span>
+						</a>
+						<a href="/terms" class="next-link">
+							<span>Terms of Service</span>
+							<span class="arrow">→</span>
+						</a>
+						<a href="/privacy" class="next-link">
+							<span>Privacy Policy</span>
+							<span class="arrow">→</span>
+						</a>
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Footer ─────────────────────────────────────── -->
+			<footer>
+				<div class="container">
+					<div class="links">
+						<a href="/about">About</a>
+						<a href="/docs">API Docs</a>
+						<a href="/terms">Terms</a>
+						<a href="/privacy">Privacy</a>
+						<a href="/publish">Publish</a>
+					</div>
+					<p>© SlugPost. All rights reserved.</p>
+				</div>
+			</footer>
+		</body>
+	</html>

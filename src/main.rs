@@ -9,6 +9,7 @@ mod jobs;
 mod mail;
 mod markdown;
 mod middleware;
+mod s3;
 mod templates;
 mod validate;
 
@@ -53,6 +54,12 @@ async fn main() {
                 tracing::info!("purge: removed sessions={s} resets={r} verifications={v}")
             }
             Err(e) => tracing::warn!("purge failed: {e}"),
+            _ => {}
+        }
+        let p2 = pool.clone();
+        match db::blocking(&p2, |c| db::domains::purge_expired(c)).await {
+            Ok(n) if n > 0 => tracing::info!("purge: removed pending_domains={n}"),
+            Err(e) => tracing::warn!("pending domain purge failed: {e}"),
             _ => {}
         }
         let now = std::time::SystemTime::now()

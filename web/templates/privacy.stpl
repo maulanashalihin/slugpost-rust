@@ -1,0 +1,390 @@
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>Privacy Policy — SlugPost</title>
+			<meta name="description" content="What SlugPost collects, what it doesn't, and how your data is handled."/>
+			<meta name="robots" content="index, follow"/>
+			<meta name="theme-color" content="#3b82f6"/>
+			<meta property="og:title" content=Privacy Policy — SlugPost/>
+			<meta property="og:description" content="What SlugPost collects, what it doesn't, and how your data is handled."/>
+			<meta property="og:type" content="article"/>
+			<meta property="og:image" content="/public/og-image.webp"/>
+			<meta name="twitter:card" content="summary_large_image"/>
+			<meta name="twitter:title" content=Privacy Policy — SlugPost/>
+			<meta name="twitter:description" content="What SlugPost collects, what it doesn't, and how your data is handled."/>
+			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+			<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+			<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+			<style>
+				/* ─── Reset + base ─────────────────────────────────── */
+				*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+				html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+				body {
+					font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+					font-size: 16px;
+					line-height: 1.65;
+					color: #0f172a;
+					background: #ffffff;
+					-webkit-font-smoothing: antialiased;
+				}
+				a { color: #2563eb; text-decoration: none; }
+				a:hover { text-decoration: underline; }
+				/* Scrollbars — adapt to light/dark mode */
+				* { scrollbar-color: #cbd5e1 transparent; scrollbar-width: thin; }
+				::-webkit-scrollbar { width: 10px; height: 10px; }
+				::-webkit-scrollbar-track { background: transparent; }
+				::-webkit-scrollbar-thumb {
+					background: #cbd5e1; border-radius: 999px;
+					border: 2px solid #ffffff;
+				}
+				::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+				code, .mono {
+					font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+					font-size: 0.875em;
+				}
+
+				/* ─── Layout ──────────────────────────────────────── */
+				.container { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+				section { padding: 56px 0; border-top: 1px solid #e2e8f0; }
+				section:first-of-type { border-top: none; }
+				/* Legal body — single column, auto-centered (no per-section container needed) */
+				main { max-width: 880px; margin: 0 auto; padding: 0 24px 80px; }
+				@media (max-width: 640px) {
+					.container, main { padding-left: 20px; padding-right: 20px; }
+					section { padding: 40px 0; }
+				}
+
+				/* ─── Header ──────────────────────────────────────── */
+				header {
+					padding: 16px 0;
+					border-bottom: 1px solid #e2e8f0;
+					position: sticky; top: 0;
+					background: rgba(255, 255, 255, 0.85);
+					backdrop-filter: blur(12px);
+					-webkit-backdrop-filter: blur(12px);
+					z-index: 10;
+				}
+				header .container { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+				header .brand { display: flex; align-items: center; gap: 8px; color: #0f172a; line-height: 1; }
+				header .brand img { height: 22px; width: auto; display: block; }
+				header .brand-name { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; }
+				header .brand-name .accent { color: #3b82f6; }
+				header nav { display: flex; gap: 20px; font-size: 14px; align-items: center; }
+				header nav a { color: #475569; white-space: nowrap; }
+				header nav a:hover { color: #0f172a; }
+				header nav .nav-cta {
+					padding: 6px 14px; border-radius: 8px;
+					background: #3b82f6; color: #ffffff;
+					font-weight: 600;
+				}
+				header nav .nav-cta:hover { background: #2563eb; color: #ffffff; text-decoration: none; }
+				@media (max-width: 640px) {
+					header nav .nav-secondary { display: none; }
+					header .container { gap: 12px; }
+				}
+
+				/* ─── Hero ────────────────────────────────────────── */
+				.hero { padding: 80px 0 56px; }
+				.hero h1 {
+					font-size: clamp(32px, 5vw, 48px);
+					font-weight: 800;
+					letter-spacing: -0.02em;
+					line-height: 1.1;
+					color: #0f172a;
+					margin-bottom: 16px;
+				}
+				.hero .tagline { font-size: 18px; color: #475569; max-width: 640px; }
+				.hero .badges { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+				.hero .badge {
+					display: inline-flex; align-items: center; gap: 6px;
+					padding: 6px 12px; border-radius: 999px;
+					background: #eff6ff; color: #1d4ed8;
+					font-size: 13px; font-weight: 500;
+					border: 1px solid #dbeafe;
+				}
+				.hero .badge.legal {
+					background: #f0fdf4; color: #166534; border-color: #dcfce7;
+				}
+				.hero .updated {
+					margin-top: 20px; font-size: 13px; color: #94a3b8;
+					font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				}
+				@media (max-width: 640px) {
+					.hero { padding: 48px 0 40px; }
+					.hero .tagline { font-size: 16px; }
+				}
+
+				/* ─── Section headings ────────────────────────────── */
+				h2 {
+					font-size: 26px; font-weight: 700;
+					letter-spacing: -0.01em;
+					color: #0f172a;
+					margin-bottom: 12px;
+					scroll-margin-top: 80px;
+				}
+				h2 .anchor { margin-left: 8px; color: #cbd5e1; text-decoration: none; font-weight: 400; }
+				h2:hover .anchor { color: #2563eb; }
+				h3 {
+					font-size: 18px; font-weight: 600;
+					color: #0f172a;
+					margin-top: 32px; margin-bottom: 10px;
+				}
+				p { margin-bottom: 14px; color: #334155; }
+				ul, ol { margin: 0 0 16px 24px; color: #334155; }
+				li { margin-bottom: 6px; }
+				strong { color: #0f172a; font-weight: 600; }
+				code { background: #f1f5f9; color: #0f172a; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; }
+
+				/* ─── Callouts ────────────────────────────────────── */
+				.callout {
+					padding: 14px 18px; border-radius: 12px;
+					margin: 16px 0; font-size: 14px;
+					border: 1px solid;
+				}
+				.callout .title { font-weight: 700; margin-bottom: 6px; display: block; }
+				.callout p { margin: 4px 0; color: inherit; }
+				.callout strong { font-weight: 700; }
+				.callout-info { background: #eff6ff; border-color: #dbeafe; color: #1d4ed8; }
+				.callout-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+				.callout-danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+				/* ─── Banned list — prohibited content grid ────────── */
+				.banned { display: grid; gap: 12px; margin: 20px 0; }
+				.banned-item {
+					padding: 16px 18px; border-radius: 12px;
+					border: 1px solid #fecaca; background: #fef2f2;
+				}
+				.banned-item .head {
+					display: flex; align-items: center; gap: 8px;
+					font-weight: 700; color: #991b1b; font-size: 15px;
+				}
+				.banned-item .head .icon { font-size: 16px; }
+				.banned-item p { margin: 8px 0 0; font-size: 14px; color: #7f1d1d; }
+				.banned-item .examples {
+					margin-top: 8px; font-size: 13px; color: #b91c1c;
+					font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				}
+
+				/* ─── Footer ──────────────────────────────────────── */
+				footer {
+					padding: 40px 0;
+					border-top: 1px solid #e2e8f0;
+					color: #64748b;
+					font-size: 14px;
+				}
+				footer .container { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+				footer .links { display: flex; gap: 16px; flex-wrap: wrap; }
+				footer .links a { color: #64748b; }
+				footer .links a:hover { color: #0f172a; }
+
+				/* ─── Dark mode ───────────────────────────────────── */
+				@media (prefers-color-scheme: dark) {
+					body { color: #e2e8f0; background: #0a0a0a; }
+					a { color: #60a5fa; }
+					header { background: rgba(10, 10, 10, 0.85); border-color: #1e293b; }
+					header .brand { color: #f1f5f9; }
+					header nav a { color: #94a3b8; }
+					header nav a:hover { color: #f1f5f9; }
+					.hero h1, h2, h3, strong { color: #f1f5f9; }
+					.hero .tagline { color: #94a3b8; }
+					p, ul, ol, li { color: #cbd5e1; }
+					section { border-color: #1e293b; }
+					code { background: #1e293b; color: #f1f5f9; }
+					.callout-info { background: rgba(59, 130, 246, 0.08); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd; }
+					.callout-warn { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+					.callout-danger { background: rgba(239, 68, 68, 0.08); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
+					.banned-item { background: rgba(127, 29, 29, 0.15); border-color: rgba(239, 68, 68, 0.3); }
+					.banned-item .head { color: #fca5a5; }
+					.banned-item p { color: #fecaca; }
+					.banned-item .examples { color: #fca5a5; }
+					.hero .badge { background: rgba(59, 130, 246, 0.1); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+					.hero .badge.legal { background: rgba(34, 197, 94, 0.1); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+					footer { border-color: #1e293b; color: #64748b; }
+					footer .links a { color: #94a3b8; }
+					footer .links a:hover { color: #f1f5f9; }
+					/* Scrollbar — dark mode */
+					* { scrollbar-color: #44403c transparent; }
+					::-webkit-scrollbar-thumb { background: #44403c; border-color: #0a0a0a; }
+					::-webkit-scrollbar-thumb:hover { background: #78716c; }
+				}
+			</style>
+		</head>
+		<body>
+			<!-- ─── Header ─────────────────────────────────────── -->
+			<header>
+				<div class="container">
+					<a href="/" class="brand">
+						<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22"/>
+						<span class="brand-name">Slug<span class="accent">Post</span></span>
+					</a>
+					<nav>
+						<a href="/about" class="nav-secondary">About</a>
+						<a href="/terms" class="nav-secondary">Terms</a>
+						<a href="/privacy" class="nav-secondary">Privacy</a>
+						<a href="/docs" class="nav-secondary">API Docs</a>
+						<a href="/publish" class="nav-cta">Publish</a>
+					</nav>
+				</div>
+			</header>
+
+			<!-- ─── Hero ───────────────────────────────────────── -->
+			<section class="hero">
+				<div class="container">
+					<h1>Privacy Policy</h1>
+					<p class="tagline">What SlugPost collects, what it doesn't, and how your data is handled.</p>
+					<div class="badges">
+						<span class="badge legal">Legal</span>
+						<span class="badge">SlugPost</span>
+					</div>
+					<p class="updated">Last updated: <%= updated %></p>
+				</div>
+			</section>
+
+			<main>
+		<section id="overview">
+			<h2>1. Overview <a href="#overview" class="anchor">#</a></h2>
+			<p>SlugPost is designed to collect as little data as possible. Anonymous publishing is a core feature — you can publish markdown and HTML without creating an account, and we do not require an email address to do so. This policy describes what we do collect, why, and how long we keep it.</p>
+			<div class="callout callout-info">
+				<strong class="title">The short version</strong>
+				<p>No ad trackers. No third-party analytics. No selling your data. We keep audit logs for abuse response and, if you opt in to an account, the minimum needed to make the account work.</p>
+			</div>
+		</section>
+
+		<section id="anonymous">
+			<h2>2. Anonymous Publishing <a href="#anonymous" class="anchor">#</a></h2>
+			<p>When you publish without signing in, we do not ask for your name, email, or any identifier. The only data automatically associated with your post is:</p>
+			<ul>
+				<li><strong>The post content itself</strong> (markdown/HTML, slug, visibility, password hash if set, scheduling dates if set).</li>
+				<li><strong>An audit log entry</strong> — see <a href="#audit">§4</a>.</li>
+				<li><strong>An edit token</strong> — a random secret returned to you once, used to edit or delete the post later. We store only its hash; if you lose the token, we cannot recover it.</li>
+			</ul>
+			<p>Anonymous posts are not tied to any account. If you later sign in and claim a post, the post becomes associated with your account.</p>
+		</section>
+
+		<section id="account">
+			<h2>3. Account Data <a href="#account" class="anchor">#</a></h2>
+			<p>If you choose to sign in via Google OAuth, we store the minimum returned by the OAuth flow:</p>
+			<ul>
+				<li>Your Google user ID (a stable opaque identifier — we do not store your Google password or tokens beyond the OAuth handshake).</li>
+				<li>Your email address (used as a unique account handle and for password-reset / account-recovery flows if you also set a password).</li>
+				<li>Your display name and avatar URL (as returned by Google, used in your profile).</li>
+				<li>A session cookie so you stay logged in across requests. The cookie is scoped to the SlugPost domain and is removed when you log out.</li>
+			</ul>
+			<p>If you set a password on your account, we store only a bcrypt hash of it — never the plaintext.</p>
+		</section>
+
+		<section id="audit">
+			<h2>4. Audit Logs <a href="#audit" class="anchor">#</a></h2>
+			<div class="callout callout-warn">
+				<strong class="title">Audit logs are kept for abuse response.</strong>
+				<p>Every publish event (anonymous and authenticated) is written to an append-only audit log. This is best-effort and survives database resets.</p>
+			</div>
+			<p>Each audit entry contains:</p>
+			<ul>
+				<li><code>ts</code> — timestamp of the publish event.</li>
+				<li><code>event</code> — the event type (e.g. <code>publish</code>).</li>
+				<li><code>slug</code> — the slug of the published post.</li>
+				<li><code>user_id</code> — the author's user ID if authenticated, empty if anonymous.</li>
+				<li><code>ip</code> — the request IP address (used for rate-limiting and abuse response).</li>
+				<li><code>user_agent</code> — the request's User-Agent string.</li>
+			</ul>
+			<p>Audit logs are used to operate the rate limiter, to investigate abuse, and to feed the moderation agent. They are not shared with third parties and are not used for advertising.</p>
+		</section>
+
+		<section id="ai-providers">
+			<h2>5. AI Provider Credentials <a href="#ai-providers" class="anchor">#</a></h2>
+			<p>If you connect an AI provider (OpenAI, Anthropic, Groq, OpenRouter, or any OpenAI-compatible API) for the in-editor rewrite feature, your provider API key is stored server-side as part of your user record and is only read when proxying a rewrite request from your browser. The key is never sent to the browser, never logged, and never shared.</p>
+			<p>When you use the rewrite feature, your selected text is sent from your browser to SlugPost, then forwarded to your configured AI provider. SlugPost does not train on, store, or retain the rewritten output beyond the duration needed to stream the response back to you.</p>
+		</section>
+
+		<section id="moderation-data">
+			<h2>6. Moderation <a href="#moderation-data" class="anchor">#</a></h2>
+			<p>SlugPost runs an automated AI moderation agent that reviews published posts to detect prohibited content (see the <a href="/terms#prohibited">Terms §4</a>). To do this, the moderation agent reads the post's title and content. The agent does not read your account credentials, your AI provider keys, or your session cookie.</p>
+			<p>Posts flagged as violating the Terms are deleted. The audit log entry for the original publish event is retained even after the post is deleted.</p>
+		</section>
+
+		<section id="cookies">
+			<h2>7. Cookies &amp; Local Storage <a href="#cookies" class="anchor">#</a></h2>
+			<p>SlugPost uses the following cookies / local storage:</p>
+			<ul>
+				<li><strong>Session cookie</strong> — if you are signed in. Removed on logout.</li>
+				<li><strong>CSRF cookie</strong> — paired with a token in forms to prevent cross-site request forgery. Required for authenticated actions.</li>
+				<li><strong>Post password cookie</strong> — if you enter a password to view a password-protected post, so you don't have to re-enter on every visit.</li>
+				<li><strong>Theme preference</strong> — if you toggle dark mode, stored in local storage on your device only.</li>
+			</ul>
+			<p>SlugPost does not use third-party tracking cookies, advertising cookies, or analytics cookies.</p>
+		</section>
+
+		<section id="third-party">
+			<h2>8. Third-Party Services <a href="#third-party" class="anchor">#</a></h2>
+			<p>SlugPost integrates with the following third-party services, each governed by their own privacy policy:</p>
+			<ul>
+				<li><strong>Google OAuth</strong> — for optional sign-in. Google's privacy policy applies to the OAuth handshake.</li>
+				<li><strong>Your configured AI provider</strong> — when you use the rewrite feature. The provider's privacy policy applies to the text you send through it.</li>
+				<li><strong>S3-compatible object storage</strong> — for image assets you upload. The storage provider has access to the bytes you upload but not to your account data.</li>
+			</ul>
+			<p>SlugPost does not embed third-party analytics, advertising, or social-media trackers on its pages.</p>
+		</section>
+
+		<section id="retention">
+			<h2>9. Data Retention <a href="#retention" class="anchor">#</a></h2>
+			<ul>
+				<li><strong>Published posts</strong> — retained until you delete them or until they are removed by moderation.</li>
+				<li><strong>Audit logs</strong> — retained indefinitely for abuse response. You can request deletion of audit entries tied to your account; entries tied to anonymous posts cannot be reliably attributed to you and may be retained.</li>
+				<li><strong>Account data</strong> — retained until you delete your account. Deleting your account removes your profile, credentials, and session.</li>
+				<li><strong>Image assets</strong> — retained until you delete them.</li>
+			</ul>
+		</section>
+
+		<section id="rights">
+			<h2>10. Your Rights <a href="#rights" class="anchor">#</a></h2>
+			<p>Depending on your jurisdiction, you may have the right to:</p>
+			<ul>
+				<li>Access the personal data we hold about you.</li>
+				<li>Request correction or deletion of your personal data.</li>
+				<li>Object to or restrict certain processing.</li>
+				<li>Withdraw consent for processing that relies on consent.</li>
+			</ul>
+			<p>To exercise these rights, contact the SlugPost operator. We will respond within a reasonable timeframe. Note that anonymous posts without an account cannot be reliably attributed to you, so we may not be able to process requests tied to anonymous content.</p>
+		</section>
+
+		<section id="security">
+			<h2>11. Security <a href="#security" class="anchor">#</a></h2>
+			<p>SlugPost stores data in an embedded key-value database on the server and in S3-compatible object storage for image assets. Passwords are bcrypt-hashed. AI provider keys are stored server-side and never exposed to the browser. Session cookies are scoped to the SlugPost domain.</p>
+			<p>No system is perfectly secure. We will notify affected users if we become aware of a breach that materially affects their data, where we have a way to reach them (e.g. account email).</p>
+		</section>
+
+		<section id="children">
+			<h2>12. Children <a href="#children" class="anchor">#</a></h2>
+			<p>SlugPost is not directed at children under 13 (or the minimum age of digital consent in your jurisdiction). We do not knowingly collect personal data from children. If you believe a child has provided us with personal data, contact us and we will delete it.</p>
+		</section>
+
+		<section id="changes">
+			<h2>13. Changes to This Policy <a href="#changes" class="anchor">#</a></h2>
+			<p>We may update this Privacy Policy from time to time. The "Last updated" date at the top of this page reflects the most recent revision. Continued use of the Service after changes take effect constitutes acceptance of the updated policy.</p>
+		</section>
+
+		<section id="contact">
+			<h2>14. Contact <a href="#contact" class="anchor">#</a></h2>
+			<p>Privacy questions or data requests can be directed to the SlugPost operator. For account-related requests, include the email associated with your account so we can verify ownership.</p>
+		</section>
+			</main>
+
+			<!-- ─── Footer ─────────────────────────────────────── -->
+			<footer>
+				<div class="container">
+					<div class="links">
+						<a href="/about">About</a>
+						<a href="/terms">Terms of Service</a>
+						<a href="/privacy">Privacy Policy</a>
+						<a href="/docs">API Docs</a>
+						<a href="/publish">Publish</a>
+					</div>
+					<p>© SlugPost. All rights reserved.</p>
+				</div>
+			</footer>
+		</body>
+	</html>

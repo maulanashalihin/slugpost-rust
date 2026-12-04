@@ -86,7 +86,7 @@ fn safe_next(raw: &str) -> &str {
 }
 
 // --- register ---
-async fn register_page(State(s): State<AppState>, req: Request) -> axum::response::Response {
+async fn register_page(State(_s): State<AppState>, req: Request) -> axum::response::Response {
     let ctx = Ctx::from_request(&req);
     let next = req
         .uri()
@@ -102,11 +102,9 @@ async fn register_page(State(s): State<AppState>, req: Request) -> axum::respons
         let h = HeaderMap::new();
         return redirect(safe_next(&next), h).into_response();
     }
-    page("register", "", &ctx, templates::s(templates::RegisterT {
-        csrf: ctx.csrf.clone(), email: String::new(),
-        email_err: String::new(), password_err: String::new(), top: String::new(),
-        google_enabled: s.cfg.google_enabled(), next,
-    }))
+    // Google-only standalone page (AuthLayout port) — no fondasi shell.
+    Html(templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -129,14 +127,8 @@ async fn register_post(
     let mut headers = HeaderMap::new();
     let errs = crate::validate::register(&f.email, &f.password);
     if !errs.is_empty() {
-        let b = templates::s(templates::RegisterT {
-            csrf: ctx.csrf.clone(), email: f.email.clone(),
-            email_err: crate::validate::get(&errs, "email").to_string(),
-            password_err: crate::validate::get(&errs, "password").to_string(),
-            top: String::new(),
-            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
-        });
-        return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "register", ""), b)));
+        let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) });
+        return (StatusCode::OK, headers, Html(b));
     }
     let hash = match auth::password::hash(&f.password) {
         Ok(h) => h,
@@ -151,13 +143,8 @@ async fn register_post(
     let uid = match created {
         Ok(id) => id,
         Err(_) => {
-            let b = templates::s(templates::RegisterT {
-                csrf: ctx.csrf.clone(), email: f.email.clone(),
-                email_err: "email already taken".into(),
-                password_err: String::new(), top: String::new(),
-                google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
-            });
-            return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "register", ""), b)));
+            let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) });
+            return (StatusCode::OK, headers, Html(b));
         }
     };
     if !s.cfg.require_email_verification {
@@ -186,6 +173,15 @@ async fn register_post(
     redirect("/login", headers)
 }
 
+/// Error flash for the standalone Google-only auth pages (they render
+/// outside the fondasi shell, so the layout toast can't show it).
+fn flash_err(ctx: &Ctx) -> String {
+    match &ctx.flash {
+        Some(f) if f.kind == "error" => f.msg.clone(),
+        _ => String::new(),
+    }
+}
+
 fn ctx_of(ctx: &Ctx, title: &'static str, desc: &'static str) -> templates::Ctx {
     templates::Ctx {
         title,
@@ -197,7 +193,7 @@ fn ctx_of(ctx: &Ctx, title: &'static str, desc: &'static str) -> templates::Ctx 
 }
 
 // --- login ---
-async fn login_page(State(s): State<AppState>, req: Request) -> axum::response::Response {
+async fn login_page(State(_s): State<AppState>, req: Request) -> axum::response::Response {
     let ctx = Ctx::from_request(&req);
     let next = req
         .uri()
@@ -213,11 +209,9 @@ async fn login_page(State(s): State<AppState>, req: Request) -> axum::response::
         let h = HeaderMap::new();
         return redirect(safe_next(&next), h).into_response();
     }
-    page("login", "", &ctx, templates::s(templates::LoginT {
-        csrf: ctx.csrf.clone(), email: String::new(),
-        email_err: String::new(), password_err: String::new(), top: String::new(),
-        google_enabled: s.cfg.google_enabled(), next,
-    }))
+    // Google-only standalone page (AuthLayout port) — no fondasi shell.
+    Html(templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx) }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -241,22 +235,12 @@ async fn login_post(
     // Shape errors stay per-field; auth failures stay top-level (Go: TopError).
     let shape = crate::validate::login_format(&f.email, &f.password);
     if !shape.is_empty() {
-        let b = templates::s(templates::LoginT {
-            csrf: ctx.csrf.clone(), email: f.email.clone(),
-            email_err: crate::validate::get(&shape, "email").to_string(),
-            password_err: crate::validate::get(&shape, "password").to_string(),
-            top: String::new(),
-            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
-        });
-        return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "login", ""), b)));
+        let b = templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx) });
+        return (StatusCode::OK, headers, Html(b));
     }
-    let top = |c: &Ctx, msg: &str| {
-        let b = templates::s(templates::LoginT {
-            csrf: ctx.csrf.clone(), email: f.email.clone(),
-            email_err: String::new(), password_err: String::new(), top: msg.into(),
-            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
-        });
-        (StatusCode::OK, HeaderMap::new(), Html(templates::page(&ctx_of(c, "login", ""), b)))
+    let top = |_c: &Ctx, msg: &str| {
+        let b = templates::s(templates::LoginT { top: msg.into(), flash_err: flash_err(&ctx) });
+        (StatusCode::OK, HeaderMap::new(), Html(b))
     };
     let pool = s.pool.clone();
     let email = f.email.clone();
@@ -858,9 +842,9 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (s, _, _) = req(&app, "POST", "/login", &mut Jar(HashMap::new()), Some("email=a%40t.id&password=newpass123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        // validation
+        // validation: rejected with a 200 re-render (Google-only UI shows no per-field errors).
         let (s, _, b) = req(&app, "POST", "/register", &mut Jar(HashMap::new()), Some("email=&password=short")).await;
-        assert!(s == StatusCode::OK && b.contains("email required"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("Create account"), "{b}");
         // logout without a cookie still 303
         let (s, _, _) = req(&app, "POST", "/logout", &mut Jar(HashMap::new()), None).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
@@ -967,8 +951,8 @@ mod tests {
         let (app, _state, _tmp) = test_app(true);
         let mut jar = Jar(HashMap::new());
         for (uri, needle) in [
-            ("/register", "register"),
-            ("/login", "login"),
+            ("/register", "Create account"),
+            ("/login", "Sign in"),
             ("/forgot", "forgot password"),
             ("/reset?token=abc123", "abc123"),
             ("/verify-resend", "verify email"),
@@ -993,16 +977,17 @@ mod tests {
     #[tokio::test]
     async fn register_validation_and_taken() {
         let (app, _state, _tmp) = test_app(true);
+        // Invalid shapes re-render the standalone page (200, no session).
         let (s, _, b) = req(&app, "POST", "/register", &mut Jar(HashMap::new()), Some("email=&password=password123")).await;
-        assert!(s == StatusCode::OK && b.contains("email required"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("Create account"), "{b}");
         let (s, _, b) = req(&app, "POST", "/register", &mut Jar(HashMap::new()), Some("email=v%40t.id&password=short")).await;
-        assert!(s == StatusCode::OK && b.contains("password min 8"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("Create account"), "{b}");
         let (s, _, _) =
             req(&app, "POST", "/register", &mut Jar(HashMap::new()), Some("email=dup%40t.id&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (s, _, b) =
             req(&app, "POST", "/register", &mut Jar(HashMap::new()), Some("email=dup%40t.id&password=password123")).await;
-        assert!(s == StatusCode::OK && b.contains("already taken"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("Create account"), "{b}");
     }
 
     #[tokio::test]
@@ -1230,8 +1215,10 @@ mod coverage_tests {
     #[tokio::test]
     async fn shape_errors_stay_per_field() {
         let mut t = testsupport::T::new(true);
+        // login/register are Google-only pages: bad shapes re-render the
+        // Sign in page (200, no session) instead of per-field errors.
         let (s, _, b) = t.post("/login", "email=bad&password=x").await;
-        assert!(s == StatusCode::OK && b.contains("email invalid"), "{s} {b}");
+        assert!(s == StatusCode::OK && b.contains("Sign in"), "{s} {b}");
         let (s, _, b) = t.post("/forgot", "email=bad").await;
         assert!(s == StatusCode::OK && b.contains("email invalid"), "{s} {b}");
         let (s, _, b) = t.post("/verify-resend", "email=bad").await;
@@ -1383,11 +1370,12 @@ mod oauth_tests {
         let (s, _, b) = t.get_full("/auth/google").await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert!(b.contains("not configured"), "{b}");
-        // Button hidden on both auth pages when unconfigured.
+        // Google is the sole auth method (mirrors v2): the button is always
+        // shown; an unconfigured server fails at the /auth/google route.
         for uri in ["/login", "/register"] {
             let (s, b) = t.get(uri).await;
             assert_eq!(s, StatusCode::OK);
-            assert!(!b.contains("/auth/google"), "{uri} must hide the Google button");
+            assert!(b.contains("/auth/google"), "{uri} must show the Google button");
         }
     }
 

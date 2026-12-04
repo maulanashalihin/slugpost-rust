@@ -31,7 +31,7 @@ function normalizeTs(s: string): string {
 	const post = JSON.parse((root && root.getAttribute("data-post")) || "{}") as Post;
 	const editToken = (root && root.getAttribute("data-edit-token")) || "";
 	const mainDomain = (root && root.getAttribute("data-main-domain")) || window.location.host;
-	const backHref = (root && root.getAttribute("data-back-href")) || "/" + post.slug;
+	const backHref = (root && root.getAttribute("data-back-href")) || "/";
 	const hasUser = (root && root.getAttribute("data-has-user")) === "1";
 	const userInitial = (root && root.getAttribute("data-user-initial")) || "";
 	const showClaim = (root && root.getAttribute("data-show-claim")) === "1";

@@ -150,6 +150,13 @@ mod tests {
             enable_json_api: false,
             log_level: "info".into(),
             trust_proxy: false,
+            wasabi_access_key: "".into(),
+            wasabi_secret_key: "".into(),
+            wasabi_bucket: "".into(),
+            wasabi_region: "ap-southeast-1".into(),
+            wasabi_endpoint: "".into(),
+            moderation_api_token: "".into(),
+            cname_target: "cname.slugpost.com".into(),
         }
     }
 

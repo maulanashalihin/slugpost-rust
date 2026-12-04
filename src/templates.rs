@@ -75,13 +75,8 @@ pub fn page(ctx: &Ctx, body: String) -> String {    Layout {
 #[derive(TemplateSimple)]
 #[template(path = "register.stpl")]
 pub struct RegisterT {
-    pub csrf: String,
-    pub email: String,
-    pub email_err: String,
-    pub password_err: String,
     pub top: String,
-    pub google_enabled: bool,
-    pub next: String,
+    pub flash_err: String,
 }
 
 #[derive(TemplateSimple)]
@@ -95,13 +90,8 @@ pub struct AdminT {
 #[derive(TemplateSimple)]
 #[template(path = "login.stpl")]
 pub struct LoginT {
-    pub csrf: String,
-    pub email: String,
-    pub email_err: String,
-    pub password_err: String,
     pub top: String,
-    pub google_enabled: bool,
-    pub next: String,
+    pub flash_err: String,
 }
 
 #[derive(TemplateSimple)]
@@ -188,6 +178,31 @@ pub fn slug_page_with_title(csrf: &str, title: &str, user: Option<SlugUser>, act
 #[derive(TemplateSimple)]
 #[template(path = "landing.stpl")]
 pub struct LandingT;
+
+/// Public essential pages — self-contained SSR ports of v2 templates/*.templ
+/// (inline CSS, no shell). About is fully static; legal pages take the
+/// "Last updated" date; docs takes the app base URL for curl examples.
+#[derive(TemplateSimple)]
+#[template(path = "about.stpl")]
+pub struct AboutT;
+
+#[derive(TemplateSimple)]
+#[template(path = "terms.stpl")]
+pub struct TermsT {
+    pub updated: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "privacy.stpl")]
+pub struct PrivacyT {
+    pub updated: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "docs.stpl")]
+pub struct DocsT {
+    pub base_url: String,
+}
 
 #[derive(TemplateSimple)]
 #[template(path = "post_view.stpl")]
@@ -357,6 +372,82 @@ pub struct MyPostsT {
     pub total_posts: usize,
     pub total_suffix: String,
     pub total_views: i64,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct DomainCard {
+    pub host: String,
+    pub verified_fmt: String,
+    pub is_default: bool,
+    pub post_count: usize,
+    pub post_suffix: String,
+    pub homepage_title: String,
+    pub has_homepage: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "domains.stpl")]
+pub struct DomainsT {
+    pub cards: Vec<DomainCard>,
+    pub has_domains: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "domain_posts.stpl")]
+pub struct DomainPostsT {
+    pub host: String,
+    pub items: Vec<MyPostItem>,
+    pub has_posts: bool,
+    pub total_posts: usize,
+    pub total_views: i64,
+    pub homepage_post_id: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct SettingDomain {
+    pub host: String,
+    pub verified_fmt: String,
+    pub is_default: bool,
+    pub homepage_post_id: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct SettingPending {
+    pub host: String,
+    pub token: String,
+    pub verify_url: String,
+    pub expires_fmt: String,
+    pub cname_name: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct AssetItem {
+    pub id: String,
+    pub url: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size_fmt: String,
+    pub created_fmt: String,
+    pub search_text: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "assets.stpl")]
+pub struct AssetsT {
+    pub items: Vec<AssetItem>,
+    pub has_assets: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "setting_domains.stpl")]
+pub struct SettingDomainsT {
+    pub domains: Vec<SettingDomain>,
+    pub pending: Vec<SettingPending>,
+    pub default_domain: String,
+    pub has_default: bool,
+    pub has_domains: bool,
+    pub has_pending: bool,
+    pub cname_target: String,
 }
 
 const MONTHS: [&str; 12] =

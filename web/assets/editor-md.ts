@@ -77,7 +77,7 @@ function injectHljs() {
 	const post = JSON.parse((root && root.getAttribute("data-post")) || "{}") as Post;
 	const editToken = (root && root.getAttribute("data-edit-token")) || "";
 	const mainDomain = (root && root.getAttribute("data-main-domain")) || window.location.host;
-	const backHref = (root && root.getAttribute("data-back-href")) || "/" + post.slug;
+	const backHref = (root && root.getAttribute("data-back-href")) || "/";
 	const hasUser = (root && root.getAttribute("data-has-user")) === "true";
 	const csrfToken = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content || "";
 	const PREFS_KEY = "mdeditor:prefs";

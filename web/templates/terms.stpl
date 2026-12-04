@@ -1,0 +1,371 @@
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>Terms of Service — SlugPost</title>
+			<meta name="description" content="The rules for using SlugPost — what you can publish, what is prohibited, and how we enforce it."/>
+			<meta name="robots" content="index, follow"/>
+			<meta name="theme-color" content="#3b82f6"/>
+			<meta property="og:title" content=Terms of Service — SlugPost/>
+			<meta property="og:description" content="The rules for using SlugPost — what you can publish, what is prohibited, and how we enforce it."/>
+			<meta property="og:type" content="article"/>
+			<meta property="og:image" content="/public/og-image.webp"/>
+			<meta name="twitter:card" content="summary_large_image"/>
+			<meta name="twitter:title" content=Terms of Service — SlugPost/>
+			<meta name="twitter:description" content="The rules for using SlugPost — what you can publish, what is prohibited, and how we enforce it."/>
+			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+			<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+			<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+			<style>
+				/* ─── Reset + base ─────────────────────────────────── */
+				*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+				html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+				body {
+					font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+					font-size: 16px;
+					line-height: 1.65;
+					color: #0f172a;
+					background: #ffffff;
+					-webkit-font-smoothing: antialiased;
+				}
+				a { color: #2563eb; text-decoration: none; }
+				a:hover { text-decoration: underline; }
+				/* Scrollbars — adapt to light/dark mode */
+				* { scrollbar-color: #cbd5e1 transparent; scrollbar-width: thin; }
+				::-webkit-scrollbar { width: 10px; height: 10px; }
+				::-webkit-scrollbar-track { background: transparent; }
+				::-webkit-scrollbar-thumb {
+					background: #cbd5e1; border-radius: 999px;
+					border: 2px solid #ffffff;
+				}
+				::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+				code, .mono {
+					font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+					font-size: 0.875em;
+				}
+
+				/* ─── Layout ──────────────────────────────────────── */
+				.container { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+				section { padding: 56px 0; border-top: 1px solid #e2e8f0; }
+				section:first-of-type { border-top: none; }
+				/* Legal body — single column, auto-centered (no per-section container needed) */
+				main { max-width: 880px; margin: 0 auto; padding: 0 24px 80px; }
+				@media (max-width: 640px) {
+					.container, main { padding-left: 20px; padding-right: 20px; }
+					section { padding: 40px 0; }
+				}
+
+				/* ─── Header ──────────────────────────────────────── */
+				header {
+					padding: 16px 0;
+					border-bottom: 1px solid #e2e8f0;
+					position: sticky; top: 0;
+					background: rgba(255, 255, 255, 0.85);
+					backdrop-filter: blur(12px);
+					-webkit-backdrop-filter: blur(12px);
+					z-index: 10;
+				}
+				header .container { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+				header .brand { display: flex; align-items: center; gap: 8px; color: #0f172a; line-height: 1; }
+				header .brand img { height: 22px; width: auto; display: block; }
+				header .brand-name { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; }
+				header .brand-name .accent { color: #3b82f6; }
+				header nav { display: flex; gap: 20px; font-size: 14px; align-items: center; }
+				header nav a { color: #475569; white-space: nowrap; }
+				header nav a:hover { color: #0f172a; }
+				header nav .nav-cta {
+					padding: 6px 14px; border-radius: 8px;
+					background: #3b82f6; color: #ffffff;
+					font-weight: 600;
+				}
+				header nav .nav-cta:hover { background: #2563eb; color: #ffffff; text-decoration: none; }
+				@media (max-width: 640px) {
+					header nav .nav-secondary { display: none; }
+					header .container { gap: 12px; }
+				}
+
+				/* ─── Hero ────────────────────────────────────────── */
+				.hero { padding: 80px 0 56px; }
+				.hero h1 {
+					font-size: clamp(32px, 5vw, 48px);
+					font-weight: 800;
+					letter-spacing: -0.02em;
+					line-height: 1.1;
+					color: #0f172a;
+					margin-bottom: 16px;
+				}
+				.hero .tagline { font-size: 18px; color: #475569; max-width: 640px; }
+				.hero .badges { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+				.hero .badge {
+					display: inline-flex; align-items: center; gap: 6px;
+					padding: 6px 12px; border-radius: 999px;
+					background: #eff6ff; color: #1d4ed8;
+					font-size: 13px; font-weight: 500;
+					border: 1px solid #dbeafe;
+				}
+				.hero .badge.legal {
+					background: #f0fdf4; color: #166534; border-color: #dcfce7;
+				}
+				.hero .updated {
+					margin-top: 20px; font-size: 13px; color: #94a3b8;
+					font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				}
+				@media (max-width: 640px) {
+					.hero { padding: 48px 0 40px; }
+					.hero .tagline { font-size: 16px; }
+				}
+
+				/* ─── Section headings ────────────────────────────── */
+				h2 {
+					font-size: 26px; font-weight: 700;
+					letter-spacing: -0.01em;
+					color: #0f172a;
+					margin-bottom: 12px;
+					scroll-margin-top: 80px;
+				}
+				h2 .anchor { margin-left: 8px; color: #cbd5e1; text-decoration: none; font-weight: 400; }
+				h2:hover .anchor { color: #2563eb; }
+				h3 {
+					font-size: 18px; font-weight: 600;
+					color: #0f172a;
+					margin-top: 32px; margin-bottom: 10px;
+				}
+				p { margin-bottom: 14px; color: #334155; }
+				ul, ol { margin: 0 0 16px 24px; color: #334155; }
+				li { margin-bottom: 6px; }
+				strong { color: #0f172a; font-weight: 600; }
+				code { background: #f1f5f9; color: #0f172a; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; }
+
+				/* ─── Callouts ────────────────────────────────────── */
+				.callout {
+					padding: 14px 18px; border-radius: 12px;
+					margin: 16px 0; font-size: 14px;
+					border: 1px solid;
+				}
+				.callout .title { font-weight: 700; margin-bottom: 6px; display: block; }
+				.callout p { margin: 4px 0; color: inherit; }
+				.callout strong { font-weight: 700; }
+				.callout-info { background: #eff6ff; border-color: #dbeafe; color: #1d4ed8; }
+				.callout-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+				.callout-danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+				/* ─── Banned list — prohibited content grid ────────── */
+				.banned { display: grid; gap: 12px; margin: 20px 0; }
+				.banned-item {
+					padding: 16px 18px; border-radius: 12px;
+					border: 1px solid #fecaca; background: #fef2f2;
+				}
+				.banned-item .head {
+					display: flex; align-items: center; gap: 8px;
+					font-weight: 700; color: #991b1b; font-size: 15px;
+				}
+				.banned-item .head .icon { font-size: 16px; }
+				.banned-item p { margin: 8px 0 0; font-size: 14px; color: #7f1d1d; }
+				.banned-item .examples {
+					margin-top: 8px; font-size: 13px; color: #b91c1c;
+					font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				}
+
+				/* ─── Footer ──────────────────────────────────────── */
+				footer {
+					padding: 40px 0;
+					border-top: 1px solid #e2e8f0;
+					color: #64748b;
+					font-size: 14px;
+				}
+				footer .container { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+				footer .links { display: flex; gap: 16px; flex-wrap: wrap; }
+				footer .links a { color: #64748b; }
+				footer .links a:hover { color: #0f172a; }
+
+				/* ─── Dark mode ───────────────────────────────────── */
+				@media (prefers-color-scheme: dark) {
+					body { color: #e2e8f0; background: #0a0a0a; }
+					a { color: #60a5fa; }
+					header { background: rgba(10, 10, 10, 0.85); border-color: #1e293b; }
+					header .brand { color: #f1f5f9; }
+					header nav a { color: #94a3b8; }
+					header nav a:hover { color: #f1f5f9; }
+					.hero h1, h2, h3, strong { color: #f1f5f9; }
+					.hero .tagline { color: #94a3b8; }
+					p, ul, ol, li { color: #cbd5e1; }
+					section { border-color: #1e293b; }
+					code { background: #1e293b; color: #f1f5f9; }
+					.callout-info { background: rgba(59, 130, 246, 0.08); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd; }
+					.callout-warn { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+					.callout-danger { background: rgba(239, 68, 68, 0.08); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
+					.banned-item { background: rgba(127, 29, 29, 0.15); border-color: rgba(239, 68, 68, 0.3); }
+					.banned-item .head { color: #fca5a5; }
+					.banned-item p { color: #fecaca; }
+					.banned-item .examples { color: #fca5a5; }
+					.hero .badge { background: rgba(59, 130, 246, 0.1); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+					.hero .badge.legal { background: rgba(34, 197, 94, 0.1); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+					footer { border-color: #1e293b; color: #64748b; }
+					footer .links a { color: #94a3b8; }
+					footer .links a:hover { color: #f1f5f9; }
+					/* Scrollbar — dark mode */
+					* { scrollbar-color: #44403c transparent; }
+					::-webkit-scrollbar-thumb { background: #44403c; border-color: #0a0a0a; }
+					::-webkit-scrollbar-thumb:hover { background: #78716c; }
+				}
+			</style>
+		</head>
+		<body>
+			<!-- ─── Header ─────────────────────────────────────── -->
+			<header>
+				<div class="container">
+					<a href="/" class="brand">
+						<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22"/>
+						<span class="brand-name">Slug<span class="accent">Post</span></span>
+					</a>
+					<nav>
+						<a href="/about" class="nav-secondary">About</a>
+						<a href="/terms" class="nav-secondary">Terms</a>
+						<a href="/privacy" class="nav-secondary">Privacy</a>
+						<a href="/docs" class="nav-secondary">API Docs</a>
+						<a href="/publish" class="nav-cta">Publish</a>
+					</nav>
+				</div>
+			</header>
+
+			<!-- ─── Hero ───────────────────────────────────────── -->
+			<section class="hero">
+				<div class="container">
+					<h1>Terms of Service</h1>
+					<p class="tagline">The rules for using SlugPost — what you can publish, what is prohibited, and how we enforce it.</p>
+					<div class="badges">
+						<span class="badge legal">Legal</span>
+						<span class="badge">SlugPost</span>
+					</div>
+					<p class="updated">Last updated: <%= updated %></p>
+				</div>
+			</section>
+
+			<main>
+		<section id="acceptance">
+			<h2>1. Acceptance of Terms <a href="#acceptance" class="anchor">#</a></h2>
+			<p>By accessing or publishing content on SlugPost (the "Service"), you agree to be bound by these Terms of Service. If you do not agree, do not use the Service. You confirm that you are at least 13 years old (or the minimum age of digital consent in your jurisdiction) and that you have the legal capacity to enter into these Terms.</p>
+		</section>
+
+		<section id="service">
+			<h2>2. The Service <a href="#service" class="anchor">#</a></h2>
+			<p>SlugPost is a publishing platform that lets you publish markdown and HTML content instantly under a slug-based URL, optionally under a custom domain, without requiring an account. The Service is provided "as is" and "as available". We may change, suspend, or discontinue any part of the Service at any time without notice.</p>
+		</section>
+
+		<section id="content-responsibility">
+			<h2>3. Content Responsibility <a href="#content-responsibility" class="anchor">#</a></h2>
+			<div class="callout callout-warn">
+				<strong class="title">You are solely responsible for what you publish.</strong>
+				<p>SlugPost is a neutral hosting surface. We do not write, review, or endorse user content before it is published. All content posted to SlugPost — including text, images, links, and metadata — is the sole responsibility of the author/user who published it. SlugPost is not responsible for the content posted by its users.</p>
+			</div>
+			<p>By publishing content on SlugPost, you represent and warrant that:</p>
+			<ul>
+				<li>You own or have the necessary rights to publish the content, and it does not infringe the intellectual property, privacy, or other rights of any third party.</li>
+				<li>The content complies with these Terms and all applicable laws and regulations.</li>
+				<li>You have obtained any consent required to publish personally identifying information about others.</li>
+			</ul>
+			<p>You, not SlugPost, remain solely liable for any content you publish and for the consequences of publishing it.</p>
+		</section>
+
+		<section id="prohibited">
+			<h2>4. Prohibited Content <a href="#prohibited" class="anchor">#</a></h2>
+			<p>You may not use SlugPost to publish any of the following categories of content. This list is non-exhaustive and may be updated at any time.</p>
+
+			<div class="banned">
+				<div class="banned-item">
+					<div class="head"><span class="icon">🚫</span><span>Gambling / Judi Online</span></div>
+					<p>Promotion of online gambling sites — casinos, slots, poker, togel, sportsbooks, and any affiliate/referral links to such services. This includes all Asian gambling brands.</p>
+					<p class="examples">Examples: YO88, ON68, hitclub, sunwin, and similar brands.</p>
+				</div>
+				<div class="banned-item">
+					<div class="head"><span class="icon">🚫</span><span>Adult / Pornography</span></div>
+					<p>Explicit sexual content, escort services, adult dating spam, and links to adult shops or pornographic sites.</p>
+					<p class="examples">Examples: Japanese adult shop listings, Bait Bus, and similar content.</p>
+				</div>
+				<div class="banned-item">
+					<div class="head"><span class="icon">🚫</span><span>Backlink Spam</span></div>
+					<p>Posts that exist solely to inject backlinks to external commercial sites — including keyword-stuffed filler, copy-pasted nonsense with embedded spam links, and SEO spam targeting gambling, pharma, adult, or scam destinations.</p>
+				</div>
+			</div>
+
+			<p>Also prohibited (non-exhaustive):</p>
+			<ul>
+				<li><strong>Phishing &amp; scams</strong> — fake login pages, credential harvesting, Ponzi/pyramid schemes, fake investment platforms, "get rich quick" scams.</li>
+				<li><strong>Malware &amp; piracy</strong> — links to malware downloads, "free crack", "nulled", or "warez" distribution.</li>
+				<li><strong>Illegal drugs</strong> — selling or promoting illegal substances, online pharmacy spam without prescription context.</li>
+				<li><strong>Hate, harassment, or threats</strong> — content that targets individuals or groups with harassment, threats, or incitement to violence.</li>
+				<li><strong>Doxxing</strong> — publishing others' private information without consent.</li>
+			</ul>
+		</section>
+
+		<section id="moderation">
+			<h2>5. Moderation &amp; Enforcement <a href="#moderation" class="anchor">#</a></h2>
+			<div class="callout callout-danger">
+				<strong class="title">AI moderation — content may be removed without prior notice.</strong>
+				<p>SlugPost operates an automated AI moderation agent that continuously reviews published posts. Any post that violates these Terms — including the prohibited content categories above — may be <strong>deleted without prior notification</strong> to the author. We are not obligated to warn you before removal, and we are not liable for any loss of content resulting from enforcement action.</p>
+			</div>
+			<p>Because SlugPost allows anonymous publishing, automated enforcement is how we keep the surface clean. By publishing, you accept that:</p>
+			<ul>
+				<li>Your post may be reviewed by an automated classifier at any time after publication.</li>
+				<li>If the classifier determines the post violates these Terms, the post will be deleted. No backup copy is provided.</li>
+				<li>Repeat violations may result in your account (if any) being suspended and your IP being blocked from further publishing.</li>
+				<li>False positives are possible. If you believe your post was removed in error, you may republish it; if it is removed again, do not republish — contact us instead.</li>
+			</ul>
+			<p>We reserve the right to remove any content, suspend any account, or block any user at our sole discretion, with or without cause and with or without notice.</p>
+		</section>
+
+		<section id="privacy-short">
+			<h2>6. Privacy <a href="#privacy-short" class="anchor">#</a></h2>
+			<p>Your use of the Service is also governed by our <a href="/privacy">Privacy Policy</a>, which describes what limited data we collect (e.g. audit logs, optional account data) and how we use it. By using SlugPost you agree to the data practices described there.</p>
+		</section>
+
+		<section id="accounts">
+			<h2>7. Accounts <a href="#accounts" class="anchor">#</a></h2>
+			<p>Account creation is optional — you can publish without one. If you choose to sign in (e.g. via Google OAuth) to claim ownership of your posts, you agree to provide accurate information and to keep your account credentials secure. You are responsible for all activity under your account.</p>
+		</section>
+
+		<section id="custom-domains">
+			<h2>8. Custom Domains <a href="#custom-domains" class="anchor">#</a></h2>
+			<p>If you connect a custom domain to SlugPost, you are responsible for the domain's DNS configuration and for ensuring that the content served under it complies with these Terms. SlugPost may refuse to serve content under a domain that is used to host prohibited content, and may disconnect the domain at any time.</p>
+		</section>
+
+		<section id="ip">
+			<h2>9. Intellectual Property <a href="#ip" class="anchor">#</a></h2>
+			<p>You retain ownership of content you publish. By publishing on SlugPost, you grant SlugPost a worldwide, non-exclusive, royalty-free license to host, store, reproduce, and display your content solely for the purpose of operating the Service (including serving it to visitors, generating RSS/sitemap feeds, and running moderation).</p>
+			<p>If you believe content on SlugPost infringes your intellectual property, contact us with the URL and a description of the infringement. We will review and remove infringing content where appropriate.</p>
+		</section>
+
+		<section id="disclaimer">
+			<h2>10. Disclaimer &amp; Limitation of Liability <a href="#disclaimer" class="anchor">#</a></h2>
+			<p>The Service is provided "as is" without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose, or non-infringement. SlugPost does not warrant that the Service will be uninterrupted, secure, or error-free.</p>
+			<p>To the maximum extent permitted by law, SlugPost and its operators shall not be liable for any indirect, incidental, special, consequential, or punitive damages — including loss of content, loss of data, loss of revenue, or business interruption — arising out of or related to your use of, or inability to use, the Service. Because SlugPost does not control user content, SlugPost is not liable for any user-published content or for any harm resulting from it.</p>
+		</section>
+
+		<section id="changes">
+			<h2>11. Changes to These Terms <a href="#changes" class="anchor">#</a></h2>
+			<p>We may update these Terms from time to time. The "Last updated" date at the top of this page reflects the most recent revision. Continued use of the Service after changes take effect constitutes acceptance of the updated Terms. If you do not agree with the changes, stop using the Service.</p>
+		</section>
+
+		<section id="contact">
+			<h2>12. Contact <a href="#contact" class="anchor">#</a></h2>
+			<p>Questions about these Terms can be directed to the SlugPost operator. For moderation disputes, include the slug of the removed post and a short explanation of why you believe the removal was in error.</p>
+		</section>
+			</main>
+
+			<!-- ─── Footer ─────────────────────────────────────── -->
+			<footer>
+				<div class="container">
+					<div class="links">
+						<a href="/about">About</a>
+						<a href="/terms">Terms of Service</a>
+						<a href="/privacy">Privacy Policy</a>
+						<a href="/docs">API Docs</a>
+						<a href="/publish">Publish</a>
+					</div>
+					<p>© SlugPost. All rights reserved.</p>
+				</div>
+			</footer>
+		</body>
+	</html>

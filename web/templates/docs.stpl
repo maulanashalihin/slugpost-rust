@@ -1,0 +1,611 @@
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>API Documentation — SlugPost</title>
+			<meta name="description" content="SlugPost API v1 — publish, list, update, and delete posts programmatically via a personal API key."/>
+			<meta name="robots" content="index, follow"/>
+			<meta name="theme-color" content="#3b82f6"/>
+			<meta property="og:title" content="SlugPost API Documentation"/>
+			<meta property="og:description" content="Publish and manage posts programmatically via the SlugPost REST API."/>
+			<meta property="og:type" content="website"/>
+			<meta property="og:image" content="/public/og-image.webp"/>
+			<meta property="og:image:type" content="image/webp"/>
+			<meta property="og:image:width" content="1200"/>
+			<meta property="og:image:height" content="630"/>
+			<meta name="twitter:card" content="summary_large_image"/>
+			<meta name="twitter:title" content="SlugPost API Documentation"/>
+			<meta name="twitter:description" content="Publish and manage posts programmatically via the SlugPost REST API."/>
+			<meta name="twitter:image" content="/public/og-image.webp"/>
+			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+			<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+			<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+			<style>
+				/* ─── Reset + base ─────────────────────────────────── */
+				*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+				html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+				body {
+					font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+					font-size: 16px;
+					line-height: 1.65;
+					color: #0f172a;
+					background: #ffffff;
+					-webkit-font-smoothing: antialiased;
+				}
+				a { color: #2563eb; text-decoration: none; }
+				a:hover { text-decoration: underline; }
+				/* Scrollbars — adapt to light/dark mode */
+				* { scrollbar-color: #cbd5e1 transparent; scrollbar-width: thin; }
+				::-webkit-scrollbar { width: 10px; height: 10px; }
+				::-webkit-scrollbar-track { background: transparent; }
+				::-webkit-scrollbar-thumb {
+					background: #cbd5e1; border-radius: 999px;
+					border: 2px solid #ffffff;
+				}
+				::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+				code, pre, .mono {
+					font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+					font-size: 0.875em;
+				}
+
+				/* ─── Layout ──────────────────────────────────────── */
+				.container { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+				section { padding: 56px 0; border-top: 1px solid #e2e8f0; }
+				section:first-of-type { border-top: none; }
+				@media (max-width: 640px) {
+					.container { padding: 0 20px; }
+					section { padding: 40px 0; }
+				}
+
+				/* ─── Header ──────────────────────────────────────── */
+				header {
+					padding: 16px 0;
+					border-bottom: 1px solid #e2e8f0;
+					position: sticky; top: 0;
+					background: rgba(255, 255, 255, 0.85);
+					backdrop-filter: blur(12px);
+					-webkit-backdrop-filter: blur(12px);
+					z-index: 10;
+				}
+				header .container { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+				header .brand { display: flex; align-items: center; gap: 8px; color: #0f172a; line-height: 1; }
+				header .brand img { height: 22px; width: auto; display: block; }
+				header .brand-name { font-weight: 700; letter-spacing: -0.02em; font-size: 18px; }
+				header .brand-name .accent { color: #3b82f6; }
+				header nav { display: flex; gap: 20px; font-size: 14px; align-items: center; }
+				header nav a { color: #475569; white-space: nowrap; }
+				header nav a:hover { color: #0f172a; }
+				header nav .nav-cta {
+					padding: 6px 14px; border-radius: 8px;
+					background: #3b82f6; color: #ffffff;
+					font-weight: 600;
+				}
+				header nav .nav-cta:hover { background: #2563eb; color: #ffffff; text-decoration: none; }
+				/* Mobile: collapse secondary nav links, keep only the CTA */
+				@media (max-width: 640px) {
+					header nav .nav-secondary { display: none; }
+					header .container { gap: 12px; }
+				}
+
+				/* ─── Hero ────────────────────────────────────────── */
+				.hero { padding: 80px 0 56px; }
+				.hero h1 {
+					font-size: clamp(32px, 5vw, 48px);
+					font-weight: 800;
+					letter-spacing: -0.02em;
+					line-height: 1.1;
+					color: #0f172a;
+					margin-bottom: 16px;
+				}
+				.hero .tagline { font-size: 18px; color: #475569; max-width: 640px; }
+				.hero .badges { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+				@media (max-width: 640px) {
+					.hero { padding: 48px 0 40px; }
+					.hero .tagline { font-size: 16px; }
+					.hero .cta { margin-top: 24px; }
+				}
+				.hero .badge {
+					display: inline-flex; align-items: center; gap: 6px;
+					padding: 6px 12px; border-radius: 999px;
+					background: #eff6ff; color: #1d4ed8;
+					font-size: 13px; font-weight: 500;
+					border: 1px solid #dbeafe;
+				}
+				.hero .cta {
+					display: inline-flex; align-items: center; gap: 8px;
+					margin-top: 32px;
+					padding: 12px 22px; border-radius: 12px;
+					background: #3b82f6; color: #ffffff;
+					font-weight: 600; font-size: 15px;
+					transition: background 0.15s;
+				}
+				.hero .cta:hover { background: #2563eb; text-decoration: none; }
+
+				/* ─── Section headings ────────────────────────────── */
+				h2 {
+					font-size: 26px; font-weight: 700;
+					letter-spacing: -0.01em;
+					color: #0f172a;
+					margin-bottom: 12px;
+				}
+				h3 {
+					font-size: 18px; font-weight: 600;
+					color: #0f172a;
+					margin-top: 32px; margin-bottom: 10px;
+				}
+				p { margin-bottom: 14px; color: #334155; }
+				ul, ol { margin: 0 0 16px 24px; color: #334155; }
+				li { margin-bottom: 6px; }
+
+				/* ─── Code blocks ─────────────────────────────────── */
+				pre {
+					background: #0f172a;
+					color: #e2e8f0;
+					padding: 18px 20px;
+					border-radius: 12px;
+					overflow-x: auto;
+					margin: 14px 0;
+					line-height: 1.55;
+					border: 1px solid #1e293b;
+				}
+				pre code { color: inherit; background: none; padding: 0; }
+				code:not(pre code) {
+					background: #f1f5f9;
+					color: #0f172a;
+					padding: 2px 6px;
+					border-radius: 4px;
+					font-size: 0.85em;
+				}
+				.code-comment { color: #64748b; }
+				.code-key { color: #93c5fd; }
+				.code-str { color: #fde68a; }
+				.code-num { color: #fca5a5; }
+
+				/* ─── Tables ──────────────────────────────────────── */
+				.table-wrap { overflow-x: auto; margin: 16px 0; }
+				table { width: 100%; border-collapse: collapse; font-size: 14px; }
+				th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+				th { background: #f8fafc; font-weight: 600; color: #0f172a; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
+				td code { font-size: 12px; }
+				.method {
+					display: inline-block; padding: 2px 8px; border-radius: 4px;
+					font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+					font-family: ui-monospace, monospace;
+				}
+				.method-get { background: #dcfce7; color: #166534; }
+				.method-post { background: #dbeafe; color: #1e40af; }
+				.method-put { background: #fef3c7; color: #92400e; }
+				.method-delete { background: #fee2e2; color: #991b1b; }
+
+				/* ─── Callouts ────────────────────────────────────── */
+				.callout {
+					padding: 14px 18px; border-radius: 12px;
+					margin: 16px 0; font-size: 14px;
+					border: 1px solid;
+				}
+				.callout-info { background: #eff6ff; border-color: #dbeafe; color: #1d4ed8; }
+				.callout-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+				.callout strong { font-weight: 700; }
+
+				/* ─── Footer ──────────────────────────────────────── */
+				footer {
+					padding: 40px 0;
+					border-top: 1px solid #e2e8f0;
+					color: #64748b;
+					font-size: 14px;
+				}
+				footer .container { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+				/* ─── Dark mode ───────────────────────────────────── */
+				@media (prefers-color-scheme: dark) {
+					body { color: #e2e8f0; background: #0a0a0a; }
+					a { color: #60a5fa; }
+					header { background: rgba(10, 10, 10, 0.85); border-color: #1e293b; }
+					header .brand { color: #f1f5f9; }
+					header nav a { color: #94a3b8; }
+					header nav a:hover { color: #f1f5f9; }
+					.hero h1, h2, h3 { color: #f1f5f9; }
+					p, ul, ol, li { color: #cbd5e1; }
+					section { border-color: #1e293b; }
+					pre { background: #020617; border-color: #1e293b; }
+					code:not(pre code) { background: #1e293b; color: #f1f5f9; }
+					th { background: #111827; color: #f1f5f9; border-color: #1e293b; }
+					td { border-color: #1e293b; }
+					.callout-info { background: rgba(59, 130, 246, 0.08); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd; }
+					.callout-warn { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+					footer { border-color: #1e293b; color: #64748b; }
+					.hero .badge { background: rgba(59, 130, 246, 0.1); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+					/* Scrollbar — dark mode */
+					* { scrollbar-color: #44403c transparent; }
+					::-webkit-scrollbar-thumb { background: #44403c; border-color: #0a0a0a; }
+					::-webkit-scrollbar-thumb:hover { background: #78716c; }
+				}
+			</style>
+		</head>
+		<body>
+			<!-- ─── Header ─────────────────────────────────────── -->
+			<header>
+				<div class="container">
+					<a href="/" class="brand">
+						<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22"/>
+						<span class="brand-name">Slug<span class="accent">Post</span></span>
+					</a>
+					<nav>
+						<a href="#authentication" class="nav-secondary">Auth</a>
+						<a href="#endpoints" class="nav-secondary">Endpoints</a>
+						<a href="#examples" class="nav-secondary">Examples</a>
+						<a href="#errors" class="nav-secondary">Errors</a>
+						<a href="/setting/api-key" class="nav-cta">Get API key</a>
+					</nav>
+				</div>
+			</header>
+
+			<!-- ─── Hero ───────────────────────────────────────── -->
+			<section class="hero">
+				<div class="container">
+					<h1>SlugPost API v1</h1>
+					<p class="tagline">
+						A REST API for publishing and managing posts programmatically.
+						Authenticate with a personal API key, then create, list, update, and
+						delete posts from CLI tools, automation scripts, or third-party integrations.
+					</p>
+					<div class="badges">
+						<span class="badge">REST</span>
+						<span class="badge">Bearer token auth</span>
+						<span class="badge">JSON in / JSON out</span>
+						<span class="badge">Base URL: <%= base_url %></span>
+					</div>
+					<br/>
+					<a href="/setting/api-key" class="cta">
+						Generate your API key →
+					</a>
+				</div>
+			</section>
+
+			<!-- ─── Authentication ─────────────────────────────── -->
+			<section id="authentication">
+				<div class="container">
+					<h2>Authentication</h2>
+					<p>
+						All API requests must include a personal API key in the
+						<code>Authorization</code> header as a Bearer token:
+					</p>
+					<pre><code><span class="code-comment"># Header format</span>
+Authorization: Bearer slugpost_<span class="code-key">your_key_here</span></code></pre>
+
+					<div class="callout callout-info">
+						<strong>Get your API key:</strong>
+						Sign in via Google, then visit
+						<a href="/setting/api-key">Account Settings → API Key</a>
+						and click "Generate API key". The key is shown <em>once</em> — save it
+						to a password manager or environment variable immediately.
+					</div>
+
+					<div class="callout callout-warn">
+						<strong>Treat your key like a password.</strong>
+						Anyone with this key can publish, edit, and delete all of your posts.
+						If it leaks, revoke it immediately from the API Key settings and generate a new one.
+					</div>
+
+					<h3>Key format</h3>
+					<ul>
+						<li>Prefix: <code>slugpost_</code></li>
+						<li>Random portion: 48 hex characters (192 bits of entropy)</li>
+						<li>Total length: 57 characters</li>
+						<li>Example: <code class="mono">slugpost_a1b2c3d4e5f6…</code></li>
+					</ul>
+				</div>
+			</section>
+
+			<!-- ─── Endpoints ──────────────────────────────────── -->
+			<section id="endpoints">
+				<div class="container">
+					<h2>Endpoints</h2>
+					<p>All endpoints are prefixed with <code>/api/v1</code>. Base URL: <code><%= base_url %></code></p>
+
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr>
+									<th>Method</th>
+									<th>Path</th>
+									<th>Description</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td><span class="method method-get">GET</span></td>
+									<td><code>/api/v1/posts</code></td>
+									<td>List all posts owned by the API key holder (newest first, across all domains)</td>
+								</tr>
+								<tr>
+									<td><span class="method method-get">GET</span></td>
+									<td><code>/api/v1/posts/:slug</code></td>
+									<td>Fetch a single post by slug. Optional <code>?domain=</code> scopes to a custom domain</td>
+								</tr>
+								<tr>
+									<td><span class="method method-post">POST</span></td>
+									<td><code>/api/v1/posts</code></td>
+									<td>Create a new post (auto-claimed to your account). Optional <code>domain</code> body field publishes to a custom domain</td>
+								</tr>
+								<tr>
+									<td><span class="method method-put">PUT</span></td>
+									<td><code>/api/v1/posts/:slug</code></td>
+									<td>Update a post's content, title, format, status, or move it to another domain</td>
+								</tr>
+								<tr>
+									<td><span class="method method-delete">DELETE</span></td>
+									<td><code>/api/v1/posts/:slug</code></td>
+									<td>Permanently delete a post. Optional <code>?domain=</code> scopes to a custom domain</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+
+					<div class="callout callout-info">
+						<strong>Authorization model:</strong>
+						The API key identifies your user account. You can only manage posts
+						you own (where <code>author_id</code> matches your user ID). Anonymous
+						posts created via the web UI must be claimed in the browser first
+						before they can be edited via the API.
+					</div>
+
+					<h3>Custom domains</h3>
+					<p>
+						Posts can be published to your verified custom domains (e.g.
+						<code>blog.example.com</code>) instead of the main app. Slug
+						uniqueness is per-domain — the same slug can exist on both the main
+						app and a custom domain, owned by different (or the same) users.
+					</p>
+					<ul>
+						<li><strong>Publish</strong>: send a <code>domain</code> field in the <code>POST /api/v1/posts</code> body. You must own the verified domain.</li>
+						<li><strong>Get / Update / Delete</strong>: append <code>?domain=blog.example.com</code> to scope the slug lookup to that domain's namespace. Omit it (or pass <code>slugpost.com</code>) for main-app posts.</li>
+						<li><strong>Move</strong>: send a <code>domain</code> field in the <code>PUT /api/v1/posts/:slug</code> body to move the post to another domain. Use <code>""</code> or <code>"slugpost.com"</code> to move back to the main app. Omit the field to leave the post on its current domain.</li>
+						<li><strong>List</strong>: <code>GET /api/v1/posts</code> returns posts across <em>all</em> your domains; each post object includes its <code>domain</code>.</li>
+					</ul>
+					<div class="callout callout-warn">
+						<strong>Domain must be verified first.</strong>
+						Add and verify the domain in
+						<a href="/setting/domains">Account Settings → Domains</a>
+						before referencing it in API calls. Requests targeting an unverified
+						domain return <code>404</code>; requests to a domain owned by another
+						user return <code>403</code>.
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Examples ───────────────────────────────────── -->
+			<section id="examples">
+				<div class="container">
+					<h2>Examples</h2>
+					<p>Replace <code class="mono">$SLUGPOST_API_KEY</code> with your actual key.</p>
+
+					<h3>Publish a post</h3>
+					<pre><code>curl -X POST <%= base_url %>/api/v1/posts \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span> \
+  -H <span class="code-str">"Content-Type: application/json"</span> \
+  -d <span class="code-str">{ `{
+		"title": "My first API post",
+		"content": "# Hello world\n\nThis post was published via the API.",
+		"format": "markdown",
+		"status": "published"
+	}` }</span></code></pre>
+
+					<p>
+						If you omit <code>slug</code>, one is auto-generated from the title.
+						If you omit <code>title</code>, it's extracted from the first heading
+						in the content (or falls back to the slug).
+					</p>
+
+					<h3>Publish to a custom domain</h3>
+					<pre><code>curl -X POST <%= base_url %>/api/v1/posts \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span> \
+  -H <span class="code-str">"Content-Type: application/json"</span> \
+  -d <span class="code-str">{ `{
+		"title": "Cross-posted to my blog",
+		"content": "# Hello from the API\n\nPublished to my custom domain.",
+		"domain": "blog.example.com"
+	}` }</span></code></pre>
+					<p>
+						The <code>domain</code> must be a domain you've verified in
+						Account Settings → Domains. The post is served at
+						<code>https://blog.example.com/cross-posted-to-my-blog</code>.
+					</p>
+
+					<h3>List your posts</h3>
+					<pre><code>curl <%= base_url %>/api/v1/posts \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span></code></pre>
+
+					<h3>Get a single post</h3>
+					<pre><code><span class="code-comment"># Main-app post</span>
+curl <%= base_url %>/api/v1/posts/my-first-api-post \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span>
+
+<span class="code-comment"># Custom-domain post</span>
+curl <%= base_url %>/api/v1/posts/my-first-api-post?domain=blog.example.com \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span></code></pre>
+
+					<h3>Update a post</h3>
+					<pre><code>curl -X PUT <%= base_url %>/api/v1/posts/my-first-api-post \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span> \
+  -H <span class="code-str">"Content-Type: application/json"</span> \
+  -d <span class="code-str">{ `{
+		"content": "# Updated title\n\nNew content here.",
+		"status": "published"
+	}` }</span></code></pre>
+
+					<h3>Move a post to another domain</h3>
+					<pre><code><span class="code-comment"># Move to a custom domain (look up via ?domain= of the CURRENT location)</span>
+curl -X PUT <%= base_url %>/api/v1/posts/my-first-api-post \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span> \
+  -H <span class="code-str">"Content-Type: application/json"</span> \
+  -d <span class="code-str">{ `{
+		"content": "# Same content, new home\n\nMoved to my blog.",
+		"domain": "blog.example.com"
+	}` }</span></code></pre>
+					<p>
+						Send <code>"domain": ""</code> (or <code>"slugpost.com"</code>) to move
+						the post back to the main app. Omit the <code>domain</code> field
+						entirely to leave the post on its current domain. If the slug is
+						already taken in the destination namespace, the response is
+						<code>409</code> — rename the post slug first.
+					</p>
+
+					<h3>Delete a post</h3>
+					<pre><code>curl -X DELETE <%= base_url %>/api/v1/posts/my-first-api-post \
+  -H <span class="code-str">"Authorization: Bearer $SLUGPOST_API_KEY"</span></code></pre>
+				</div>
+			</section>
+
+			<!-- ─── Post object ────────────────────────────────── -->
+			<section id="post-object">
+				<div class="container">
+					<h2>The Post object</h2>
+					<p>All endpoints that return a post use this JSON shape:</p>
+					<pre><code>{ `{
+		"id":           "01HZQK4X7F9J5N2M8V3C6B1D0E",
+		"slug":         "my-first-api-post",
+		"title":        "My first API post",
+		"content":      "# Hello world\n\nThis post was published via the API.",
+		"format":       "markdown",
+		"status":       "published",
+		"visibility":   "public",
+		"description":  "",
+		"thumbnail":    "",
+		"view_count":   0,
+		"author_id":    "01HZQK4X7F9J5N2M8V3C6B1D0E",
+		"edit_token":   "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+		"domain":       "",
+		"public_url":   "/my-first-api-post",
+		"edit_url":     "/my-first-api-post/edit/a1b2c3d4e5f6...",
+		"created_at":   "2026-07-20T12:00:00Z",
+		"updated_at":   "2026-07-20T12:00:00Z"
+	}` }</code></pre>
+					<p>
+						When the post is published to a custom domain, <code>domain</code> holds
+						the host (e.g. <code>blog.example.com</code>) and <code>public_url</code>
+						is the absolute URL: <code>https://blog.example.com/my-first-api-post</code>.
+					</p>
+
+					<h3>Fields</h3>
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr><th>Field</th><th>Type</th><th>Description</th></tr>
+							</thead>
+							<tbody>
+								<tr><td><code>id</code></td><td>string</td><td>ULID, lexicographically sortable</td></tr>
+								<tr><td><code>slug</code></td><td>string</td><td>URL path. Lowercase, hyphenated, unique</td></tr>
+								<tr><td><code>title</code></td><td>string</td><td>Auto-extracted from first heading if omitted</td></tr>
+								<tr><td><code>content</code></td><td>string</td><td>Markdown or HTML (per <code>format</code>)</td></tr>
+								<tr><td><code>format</code></td><td>string</td><td><code>markdown</code> or <code>html</code></td></tr>
+								<tr><td><code>status</code></td><td>string</td><td><code>draft</code>, <code>published</code>, or <code>scheduled</code></td></tr>
+								<tr><td><code>visibility</code></td><td>string</td><td><code>public</code>, <code>unlisted</code>, <code>password</code>, or <code>private</code></td></tr>
+								<tr><td><code>view_count</code></td><td>integer</td><td>Read-only. Incremented on public views</td></tr>
+								<tr><td><code>author_id</code></td><td>string</td><td>Your user ID (set automatically by the API key)</td></tr>
+								<tr><td><code>edit_token</code></td><td>string</td><td>Token for the web edit link. Included for convenience</td></tr>
+								<tr><td><code>domain</code></td><td>string</td><td>Host the post is published to. <code>""</code> = main app; otherwise a verified custom domain</td></tr>
+								<tr><td><code>public_url</code></td><td>string</td><td>Relative <code>/slug</code> on the main app; absolute <code>https://blog.example.com/slug</code> on a custom domain</td></tr>
+								<tr><td><code>edit_url</code></td><td>string</td><td>Relative URL to the web editor (uses edit_token)</td></tr>
+								<tr><td><code>created_at</code></td><td>string</td><td>ISO 8601 timestamp</td></tr>
+								<tr><td><code>updated_at</code></td><td>string</td><td>ISO 8601 timestamp</td></tr>
+							</tbody>
+						</table>
+					</div>
+
+					<h3>Publish request body</h3>
+					<p>Accepted by <code>POST /api/v1/posts</code>:</p>
+					<div class="table-wrap">
+						<table>
+							<thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+							<tbody>
+								<tr><td><code>content</code></td><td>Yes</td><td>Post body (markdown or HTML)</td></tr>
+								<tr><td><code>title</code></td><td>No</td><td>Override the auto-extracted title</td></tr>
+								<tr><td><code>slug</code></td><td>No</td><td>Auto-generated from title if omitted. Unique per-domain</td></tr>
+								<tr><td><code>format</code></td><td>No</td><td>Defaults to <code>markdown</code></td></tr>
+								<tr><td><code>status</code></td><td>No</td><td>Defaults to <code>published</code></td></tr>
+								<tr><td><code>domain</code></td><td>No</td><td>Publish to a verified custom domain. Defaults to main app (<code>""</code> or <code>slugpost.com</code>). You must own the domain</td></tr>
+								<tr><td><code>scheduled_at</code></td><td>No</td><td>Unix millis — sets status to <code>scheduled</code></td></tr>
+								<tr><td><code>expires_at</code></td><td>No</td><td>Unix millis — auto-unpublish after this time</td></tr>
+							</tbody>
+						</table>
+					</div>
+
+					<h3>Update request body</h3>
+					<p>Accepted by <code>PUT /api/v1/posts/:slug</code>. All fields optional except <code>content</code>:</p>
+					<div class="table-wrap">
+						<table>
+							<thead><tr><th>Field</th><th>Required</th><th>Description</th></tr></thead>
+							<tbody>
+								<tr><td><code>content</code></td><td>Yes</td><td>New post body</td></tr>
+								<tr><td><code>format</code></td><td>No</td><td>Change format (<code>markdown</code> / <code>html</code>)</td></tr>
+								<tr><td><code>status</code></td><td>No</td><td>Change publish status</td></tr>
+								<tr><td><code>domain</code></td><td>No</td><td>Move the post to another domain. Omit = no move; <code>""</code> or <code>slugpost.com</code> = move to main; host = move to that custom domain. You must own the destination. <code>409</code> when the slug is taken there</td></tr>
+								<tr><td><code>scheduled_at</code></td><td>No</td><td>Unix millis</td></tr>
+								<tr><td><code>expires_at</code></td><td>No</td><td>Unix millis</td></tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Errors ─────────────────────────────────────── -->
+			<section id="errors">
+				<div class="container">
+					<h2>Errors</h2>
+					<p>Errors return the appropriate HTTP status code with a JSON body:</p>
+					<pre><code>{ `{
+		"error": "Human-readable error message"
+	}` }</code></pre>
+
+					<div class="table-wrap">
+						<table>
+							<thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+							<tbody>
+								<tr><td><code>400</code></td><td>Invalid request body, missing required field, invalid format, or custom-domain publish without authentication</td></tr>
+								<tr><td><code>401</code></td><td>Missing/invalid Authorization header, or invalid/revoked API key</td></tr>
+								<tr><td><code>403</code></td><td>You don't own the target post or the destination custom domain</td></tr>
+								<tr><td><code>404</code></td><td>Post not found, or you don't own it (we don't reveal which). Also returned when the <code>?domain=</code> or <code>domain</code> body field references an unverified/non-existent domain</td></tr>
+								<tr><td><code>409</code></td><td>Slug already taken — in the destination namespace for domain moves, or globally for main-app publishes</td></tr>
+								<tr><td><code>500</code></td><td>Internal server error (rare; check server logs)</td></tr>
+							</tbody>
+						</table>
+					</div>
+
+					<div class="callout callout-info">
+						<strong>Note on 404 vs 403:</strong>
+						When a post doesn't exist <em>or</em> you don't own it, the API returns
+						<code>404</code> — not <code>403</code>. This prevents information leakage
+						about which slugs exist on other users' accounts.
+					</div>
+				</div>
+			</section>
+
+			<!-- ─── Rate limits ────────────────────────────────── -->
+			<section id="rate-limits">
+				<div class="container">
+					<h2>Rate limits</h2>
+					<p>
+						API endpoints are subject to the same rate limiting as the rest of
+						the platform. If you exceed the limit, you'll receive a
+						<code>429 Too Many Requests</code> response with a
+						<code>Retry-After</code> header.
+					</p>
+					<p>
+						For high-volume publishing (e.g. cross-posting hundreds of posts),
+						space your requests with a small delay between calls.
+					</p>
+				</div>
+			</section>
+
+			<!-- ─── Footer ─────────────────────────────────────── -->
+			<footer>
+				<div class="container">
+					<span>SlugPost API v1 · <a href="/">← Back to SlugPost</a> · <a href="/about">About</a></span>
+					<span>Need help? <a href="/docs">API docs</a> · <a href="/setting/api-key">Get API key</a></span>
+				</div>
+			</footer>
+		</body>
+	</html>

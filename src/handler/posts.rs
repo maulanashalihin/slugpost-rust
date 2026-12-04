@@ -81,7 +81,7 @@ fn edit_token() -> (String, String) {
     (raw.clone(), auth::token::hash_token(&raw))
 }
 
-fn slug_user(ctx: &Ctx) -> Option<templates::SlugUser> {
+pub(crate) fn slug_user(ctx: &Ctx) -> Option<templates::SlugUser> {
     ctx.user.as_ref().map(|u| {
         let avatar = u.avatar.clone();
         templates::SlugUser::new(u.display(), u.email.clone(), avatar)
@@ -507,7 +507,8 @@ async fn success(State(s): State<AppState>, ctx: Ctx, Query(q): Query<HashMap<St
 async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> impl IntoResponse {
     let pool = s.pool.clone();
     let sg = slug.clone();
-    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, ""))
+    let ns = ctx.namespace();
+    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, &ns))
         .await
         .unwrap_or(None);
     let Some(p) = row else {
@@ -588,7 +589,11 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         author_initial: initial,
         og_image,
         is_default_og,
-        canonical_url: format!("/{slug}"),
+        canonical_url: if ctx.domain.is_some() {
+            public_url(&ctx.namespace(), &slug)
+        } else {
+            format!("/{slug}")
+        },
     });
     Html(body).into_response()
 }
@@ -612,7 +617,8 @@ async fn prompt_password(
     }
     let pool = s.pool.clone();
     let sg = slug.clone();
-    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, ""))
+    let ns = ctx.namespace();
+    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, &ns))
         .await
         .unwrap_or(None);
     let Some(p) = row else {
@@ -678,7 +684,7 @@ async fn edit(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(St
     };
     let payload = edit_payload(&p);
     let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
-    let back_href = if ctx.user.is_some() { "/my-posts".to_string() } else { format!("/{}", p.slug) };
+    let back_href = if ctx.user.is_some() { "/my-posts".to_string() } else { "/".to_string() };
     if p.format == "html" {
         let body = templates::s(templates::HtmlEditorT {
             post: payload,
@@ -960,7 +966,7 @@ async fn claim(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>, Qu
 // --- my posts ---
 
 /// Visibility badge HTML (server-rendered so icons stay exact).
-fn vis_badge(v: &str) -> String {
+pub(crate) fn vis_badge(v: &str) -> String {
     let (label, icon, cls) = match v {
         "unlisted" => (
             "Unlisted",
@@ -987,7 +993,7 @@ fn vis_badge(v: &str) -> String {
 }
 
 /// "5m ago" style relative time (mirrors v2 formatRelative).
-fn rel_time(sqlite_dt: &str) -> String {
+pub(crate) fn rel_time(sqlite_dt: &str) -> String {
     let now = now_secs();
     let t = parse_sqlite_ts(sqlite_dt).unwrap_or(now);
     let diff = now.saturating_sub(t);

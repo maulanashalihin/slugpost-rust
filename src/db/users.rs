@@ -107,6 +107,12 @@ pub fn default_domain(conn: &Connection, id: i64) -> rusqlite::Result<String> {
     conn.query_row("SELECT COALESCE(default_domain,'') FROM users WHERE id=?", params![id], |r| r.get(0))
 }
 
+/// Set the user's default publish domain ("" = main app).
+pub fn set_default_domain(conn: &Connection, id: i64, domain: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET default_domain=? WHERE id=?", params![domain, id])?;
+    Ok(())
+}
+
 /// Author display for post bylines: (name, website).
 pub fn author_display(conn: &Connection, id: i64) -> rusqlite::Result<Option<(String, String)>> {
     conn.query_row(
