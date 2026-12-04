@@ -5,6 +5,7 @@ mod config;
 mod cookies;
 mod db;
 mod handler;
+mod invariants;
 mod jobs;
 mod mail;
 mod markdown;

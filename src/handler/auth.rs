@@ -65,13 +65,15 @@ fn logged_in(ctx: &Ctx) -> bool {
 
 /// Post-auth redirect target. Only same-origin absolute paths (never
 /// `//evil` or schemes) — used by the claim flow (`/claim/:slug?token=`).
-fn safe_next(raw: &str) -> &str {
+pub(crate) fn safe_next(raw: &str) -> &str {
     let t = raw.trim();
-    if t.starts_with('/') && !t.starts_with("//") {
+    let out = if t.starts_with('/') && !t.starts_with("//") {
         t
     } else {
         "/"
-    }
+    };
+    debug_assert!(out == "/" || (out.starts_with('/') && !out.starts_with("//")));
+    out
 }
 
 // --- register ---

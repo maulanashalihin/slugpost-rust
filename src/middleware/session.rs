@@ -4,7 +4,6 @@ use crate::{auth::token, cookies, db};
 
 #[derive(Clone, Debug)]
 pub struct User {
-    #[allow(dead_code)]
     pub id: i64,
     pub email: String,
     pub name: String,

@@ -106,13 +106,31 @@ pub fn extract_title(content: &str, format: &str) -> String {
     String::new()
 }
 
+fn find_insensitive_from(hay: &str, needle: &str, from: usize) -> Option<usize> {
+    let hb = hay.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.is_empty() || from >= hb.len() {
+        return None;
+    }
+    hb[from..]
+        .windows(nb.len())
+        .position(|w| w.eq_ignore_ascii_case(nb))
+        .map(|p| from + p)
+}
+
 fn extract_html_h1(content: &str) -> String {
-    let lower = content.to_ascii_lowercase();
-    let Some(start) = lower.find("<h1") else { return String::new() };
-    let Some(tag_end) = lower[start..].find('>') else { return String::new() };
-    let body = start + tag_end + 1;
-    let Some(end) = lower[body..].find("</h1>") else { return String::new() };
-    strip_tags(&content[body..body + end]).trim().to_string()
+    let Some(start) = find_insensitive_from(content, "<h1", 0) else { return String::new() };
+    let Some(rel_end) = content.as_bytes()[start..].iter().position(|&b| b == b'>') else {
+        return String::new();
+    };
+    let body = start + rel_end + 1;
+    if body > content.len() {
+        return String::new();
+    }
+    let Some(end) = find_insensitive_from(content, "</h1>", body) else { return String::new() };
+    // ASCII delimiters only: byte indices are always char boundaries.
+    debug_assert!(content.is_char_boundary(body) && content.is_char_boundary(end));
+    strip_tags(&content[body..end]).trim().to_string()
 }
 
 fn strip_tags(s: &str) -> String {

@@ -17,11 +17,6 @@ use crate::{db, handler::AppState};
 #[derive(Clone, Debug)]
 pub struct CustomDomain {
     pub host: String,
-    // user_id + homepage_slug feed Fase 4 (SEO scoping) and audit flows.
-    #[allow(dead_code)]
-    pub user_id: i64,
-    #[allow(dead_code)]
-    pub homepage_slug: String,
 }
 
 /// Pending-verification domain (well-known probe in flight).
@@ -166,8 +161,6 @@ pub async fn gate(State(s): State<AppState>, mut req: Request, next: Next) -> Re
 
     req.extensions_mut().insert(CustomDomain {
         host: d.host.clone(),
-        user_id: d.user_id,
-        homepage_slug: d.homepage_slug.clone(),
     });
 
     // Domain root with a homepage set → rewrite to /<slug> so the

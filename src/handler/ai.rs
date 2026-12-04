@@ -324,8 +324,6 @@ struct RewriteStream {
     buf: Vec<u8>,
     event: String,
     driver: Driver,
-    #[allow(dead_code)]
-    provider_name: String,
     /// Frames queued ahead (an error frame, then the terminal [DONE]).
     queued: std::collections::VecDeque<String>,
     /// Upstream exhausted and buffer drained: emit one [DONE], then end.
@@ -532,7 +530,6 @@ async fn rewrite(
         buf: Vec::new(),
         event: String::new(),
         driver: up.driver,
-        provider_name: up.provider_name,
         queued: std::collections::VecDeque::new(),
         closing: false,
         closed: false,
@@ -540,10 +537,19 @@ async fn rewrite(
     Sse::new(stream).into_response()
 }
 
-/// Immediate SSE error (EventSource ignores HTTP status bodies).
-fn sse_err(msg: &str) -> impl IntoResponse {
+/// Immediate SSE error body: one error frame + exactly one terminal [DONE].
+/// Line-counted (not substring): the JSON error payload may itself contain
+/// the text "[DONE]" — only `data: [DONE]` lines are terminal.
+pub(crate) fn sse_error_body(msg: &str) -> String {
     let err = format!("{{\"error\":{}}}", serde_json::Value::String(msg.to_string()));
     let body = format!("data: {err}\n\ndata: [DONE]\n\n");
+    debug_assert_eq!(body.lines().filter(|l| *l == "data: [DONE]").count(), 1);
+    body
+}
+
+/// Immediate SSE error (EventSource ignores HTTP status bodies).
+fn sse_err(msg: &str) -> impl IntoResponse {
+    let body = sse_error_body(msg);
     (
         StatusCode::OK,
         [

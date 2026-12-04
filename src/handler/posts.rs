@@ -136,7 +136,6 @@ async fn create(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
 }
 
 #[derive(Deserialize, Default)]
-#[allow(dead_code)]
 pub(crate) struct PublishRequest {
     #[serde(default)]
     pub content: String,
@@ -179,7 +178,6 @@ pub(crate) fn millis_to_secs(ms: i64) -> Option<i64> {
     if ms > 0 { Some(ms / 1000) } else { None }
 }
 
-#[allow(dead_code)]
 pub(crate) struct Published {
     pub id: String,
     pub slug: String,
