@@ -385,7 +385,7 @@ export const MEDIA: KindVariants = {
     { key: 'statLabel', label: t('Number description'), el: 'text', def: 'faster page response, on the same server' },
     { key: 'image2', label: t('Second photo'), el: 'image', def: IMAGES[1].url },
     { key: 'points', label: t('List items'), el: 'text', multiline: true, def: 'Drag, drop and preview live\nUndo or redo every step\nStart with ready-made section designs\nCheck the mobile view instantly', hint: t('One item per line.') },
-    { key: 'caption', label: t('Image caption'), el: 'text', def: 'Golementor Studio · live editing screen' },
+    { key: 'caption', label: t('Image caption'), el: 'text', def: 'Slugpost Studio · live editing screen' },
   ],
   variants: [
     { id: 'default', name: t('Text next to an image'), tags: ['Modern'], blurb: t('The photo on one side, the story on the other.') },

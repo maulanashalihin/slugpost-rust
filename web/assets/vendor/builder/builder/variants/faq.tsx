@@ -478,15 +478,15 @@ export const FAQ: KindVariants = {
   kind: 'faq',
   fields: [
     { key: 'ctaTitle', label: t('Box title'), el: 'heading', def: 'Still have questions?' },
-    { key: 'ctaText', label: t('Box text'), el: 'text', def: 'Our team usually answers within a few hours on Discord and by email.', multiline: true },
+    { key: 'ctaText', label: t('Box text'), el: 'text', def: 'Write to us — we usually answer within a day.', multiline: true },
     { key: 'primary', label: t('Button'), el: 'button', def: 'Write to us' },
-    { key: 'search', label: t('Search box'), el: 'text', def: 'Search a question… e.g. plugins', hint: t('Text shown in the search box') },
+    { key: 'search', label: t('Search box'), el: 'text', def: 'Search a question… e.g. domains', hint: t('Text shown in the search box') },
   ],
   pool: [
-    { title: 'Which databases does it support?', text: 'Pursae works with PostgreSQL 14 and later. There is also an embedded SQLite mode for local development.' },
-    { title: 'What do I need for hosting?', text: "A single binary and a PostgreSQL database are enough. A small server with 512 MB of RAM is fine for most sites." },
-    { title: 'Is Golementor paid?', text: 'No. The Golementor page builder ships with Pursae and is licensed under GPL-2.0.' },
-    { title: 'Which languages can I write plugins in?', text: "Any language that compiles to WASM: Go, Rust, AssemblyScript and more. Plugins run in an isolated sandbox." },
+    { title: 'What does it cost?', text: 'Reading and publishing are free. Bring your own domain and AI keys if you want them.' },
+    { title: 'Do I need an account?', text: 'No. Posts publish anonymously with a private edit link. Register later to claim and manage them.' },
+    { title: 'Can I use my own domain?', text: 'Yes — verify it once, then publish or move posts to it.' },
+    { title: 'Who owns my words?', text: 'You do. Your posts, your edit links, your domain.' },
   ],
   variants: [
     { id: 'default', name: t('Two-column accordion'), tags: ['Modern'], blurb: t('Heading on the left, expandable questions on the right.') },

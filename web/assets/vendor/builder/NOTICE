@@ -13,6 +13,19 @@ Do NOT edit files in this directory by hand. To update:
 2. Re-apply, re-copy here, rebuild via `just js`.
 3. Update the snapshot date above.
 
+Slugpost copy patch (repo-owned, committed alongside):
+- builder-slugpost-copy.patch rewrites the placeholder copy (kind
+  DEFAULTS in builder/data.ts, ExtraField defs + pools in
+  builder/variants/*) from Pursae/WordPress promo to Slugpost.
+  Regenerate after any vendor refresh:
+    git diff -- web/assets/vendor/builder > web/assets/vendor/builder-slugpost-copy.patch
+  Apply on a fresh copy:
+    patch -p1 < web/assets/vendor/builder-slugpost-copy.patch
+  Variant renderers are copy-free (they reuse kind defaults), so the
+  patch covers the whole 124-design library, not each design.
+- builder-seed.ts (web/assets, NOT vendored) builds the studio starter
+  doc from the same defaults — keep its copy in the same voice.
+
 Entry points (ours, outside this dir):
 - web/assets/builder.tsx — React mount + SlugpostHost wiring
 - web/assets/builder-host.ts — BuilderHost implementation

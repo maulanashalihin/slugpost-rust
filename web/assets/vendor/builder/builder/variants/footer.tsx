@@ -28,16 +28,16 @@ const NEWS = ['newsTitle', 'newsText', 'placeholder', 'newsButton']
 export const FOOTER: KindVariants = {
   kind: 'footer',
   fields: [
-    { key: 'tagline', label: t('Intro text'), el: 'text', multiline: true, def: "Pursae is an open-source content platform that rewrites WordPress in Go. One binary, PostgreSQL and WASM plugins." },
+    { key: 'tagline', label: t('Intro text'), el: 'text', multiline: true, def: "Slugpost is instant publishing: Markdown, HTML, and a visual builder. One binary, one database file." },
     { key: 'col1', label: t('Column 1 heading'), el: 'heading', def: 'Product', group: t('Columns') },
     { key: 'col2', label: t('Column 2 heading'), el: 'heading', def: 'Resources', group: t('Columns') },
     { key: 'col3', label: t('Column 3 heading'), el: 'heading', def: 'Community', group: t('Columns') },
     { key: 'col4', label: t('Column 4 heading'), el: 'heading', def: 'Company', group: t('Columns') },
-    { key: 'ctaTitle', label: t('Call heading'), el: 'heading', def: 'Speed up your site today.' },
-    { key: 'ctaBody', label: t('Call text'), el: 'text', multiline: true, def: "Install Pursae in five minutes, move your content from WordPress and design your pages by dragging and dropping with Golementor." },
+    { key: 'ctaTitle', label: t('Call heading'), el: 'heading', def: 'Give your words a URL today.' },
+    { key: 'ctaBody', label: t('Call text'), el: 'text', multiline: true, def: "Write your first post in under a minute and design landing pages by dragging and dropping." },
     { key: 'primary', label: t('Button'), el: 'button', def: 'Get started' },
     { key: 'newsTitle', label: t('Newsletter heading'), el: 'heading', def: 'Don\'t miss the release notes', group: t('Newsletter') },
-    { key: 'newsText', label: t('Newsletter text'), el: 'text', multiline: true, def: 'New plugins, performance benchmarks and roadmap updates. One email a month, no ads.', group: t('Newsletter') },
+    { key: 'newsText', label: t('Newsletter text'), el: 'text', multiline: true, def: 'New templates, features and roadmap updates. One email a month, no ads.', group: t('Newsletter') },
     { key: 'placeholder', label: t('Email field text'), el: 'text', def: 'Your email address', group: t('Newsletter') },
     { key: 'newsButton', label: t('Subscribe button'), el: 'button', def: 'Subscribe', group: t('Newsletter') },
     { key: 'social', label: t('Social accounts'), el: 'text', def: 'instagram, x, linkedin, youtube, github', hint: t('Separate with commas; for a URL write name|https://….') },
@@ -51,7 +51,7 @@ export const FOOTER: KindVariants = {
     { key: 'locale', label: t('Language and currency'), el: 'text', def: 'English · USD' },
     { key: 'status', label: t('Status text'), el: 'text', def: 'All systems operational' },
   ],
-  pool: ['Features', 'Pricing', 'Plugins', 'Release notes', 'Blog', 'Community', 'Support', 'Status page', 'Careers', 'Press', 'Privacy', 'Terms'].map((title) => ({ title, text: '' })),
+  pool: ['About', 'Docs', 'API', 'Publish', 'Builder', 'Domains', 'Contact', 'Privacy', 'Terms', 'Changelog', 'RSS', 'Status'].map((title) => ({ title, text: '' })),
   variants: [
     { id: 'default', name: t('Classic'), tags: ['Minimal'], blurb: t('Logo and note on the left, links on the right, in one row.') },
     {

@@ -85,13 +85,13 @@ export const IMAGES = [
   { url: unsplash('photo-1462556791646-c201b8241a94'), alt: 'A building with a glass facade' },
 ]
 
-export const TERMINAL = `$ docker compose up -d
-✓ db       postgres:17 · healthy
-✓ pursae   one binary · started
+export const TERMINAL = `$ curl -X POST https://slugpost.com/publish
+✓ published /hello-world (0.4s)
 
-$ pursae serve
-› schema migrations  up to date
-› task runner        running
+$ slugpost publish draft.md
+✓ live at slugpost.com/hello-world
+› views  1,204
+› edit link saved
 › wasm plugins       3 loaded, signatures ok
 › http://localhost:8080  *ready*`
 
@@ -468,59 +468,59 @@ const it = (title: string, text = '', icon?: string) => ({ id: uid('i'), title, 
 
 const DEFAULTS: Record<SectionKind, Omit<Section, 'id' | 'name' | 'hidden' | 'kind'>> = {
   nav: {
-    content: { logo: 'P', brand: 'Pursae', primary: "Get Pursae" },
-    items: ['Features', 'Architecture', 'Plugins', 'Golementor', 'Roadmap', 'FAQ'].map((tv) => it(tv)),
+    content: { logo: 'S', brand: 'Slugpost', primary: "Start writing" },
+    items: ['Features', 'Builder', 'Domains', 'FAQ'].map((tv) => it(tv)),
     style: { palette: 'dark', align: 'left', padding: 0, titleSize: 20, hideOn: [] },
   },
   hero: {
     content: {
-      eyebrow: 'Early release · 0.1',
-      title: 'WordPress,',
-      accent: "at the speed of Go.",
-      body: "Pursae rewrites the WordPress core in Go: one binary, one PostgreSQL database, plugins that run in a WebAssembly sandbox and a built-in page builder. The dashboard and the block editor work just as you are used to.",
-      primary: 'Get started',
-      secondary: 'Explore the architecture',
-      visual: 'terminal',
+      eyebrow: 'Free · No account needed',
+      title: 'Publish on the',
+      accent: 'web in seconds.',
+      body: "Slugpost is instant publishing: write in Markdown or HTML, design landing pages visually, or point your own domain at your words. No dashboard, no setup, no waiting.",
+      primary: 'Start writing',
+      secondary: 'See how it works',
+      visual: 'image',
       image: IMAGES[0].url,
-      termTitle: '~/site',
+      termTitle: '~/slugpost',
       terminal: TERMINAL,
-      card1Label: "PLUGIN SANDBOX",
-      card1Value: 'Signature verified',
-      card2Label: 'PAGE CACHE',
-      card2Value: 'On',
-      card2Sub: 'hit rate 94%',
+      card1Label: "INSTANT PUBLISH",
+      card1Value: 'Live in 0.4s',
+      card2Label: 'NO SIGN-UP',
+      card2Value: 'Just write',
+      card2Sub: 'edit link is yours',
       html: HTML_SAMPLE,
     },
-    items: ['One binary', 'PostgreSQL + JSONB', 'WASM plugins', 'GPL-2.0'].map((tv) => it(tv)),
+    items: ['Anonymous by default', 'Markdown + HTML', 'Custom domains', 'GPL-2.0'].map((tv) => it(tv)),
     style: { palette: 'brand', align: 'left', padding: 120, titleSize: 92, hideOn: [] },
   },
   banner: {
-    content: { text: 'Pursae 0.1 is out as an early release. Before you open it to real traffic,', link: 'read the production checklist.' },
+    content: { text: 'The visual builder is here — design landing pages without writing code.', link: 'Try it now.' },
     items: [],
     style: { palette: 'soft', align: 'center', padding: 0, titleSize: 16, hideOn: [] },
   },
   features: {
     content: {
-      eyebrow: 'Features',
-      title: 'The WordPress you know, on a brand-new engine.',
-      body: 'Keep your themes, plugins and dashboard; run fewer servers and do less maintenance.',
+      eyebrow: 'Why Slugpost',
+      title: 'Everything publishing needs. Nothing it doesn\u2019t.',
+      body: 'One binary, one database file, zero ceremony — from first draft to public URL.',
     },
     items: [
-      it('One binary', 'Installation is a single file. No PHP-FPM, Nginx or extra services needed.', 'box'),
-      it('PostgreSQL + JSONB', 'JSONB instead of meta tables; queries are indexed and backups get simpler.', 'database'),
-      it('WASM plugins', "Plugins run in a signed sandbox and can never crash the site.", 'puzzle'),
-      it('Built-in page builder', 'Drag, drop, publish with Golementor. Without a single line of code.', 'layout'),
-      it('Task runner', "Scheduled tasks run in the background without cron.", 'timer'),
-      it('Page cache', 'Frequently visited pages stay in memory; responses in milliseconds.', 'gauge'),
+      it('Instant publish', 'Write, hit publish, share the link. Your post is live in under a second.', 'zap'),
+      it('No account needed', 'Anonymous by default. Claim your posts to an account whenever you like.', 'fingerprint'),
+      it('Markdown + HTML', 'Code blocks, tables, images — or paste raw HTML for full control.', 'code'),
+      it('Visual builder', 'Drag sections, change text inline, publish landing pages without code.', 'layout'),
+      it('Custom domains', 'Serve posts from your own domain, verified in a click.', 'globe'),
+      it('AI rewrite', 'Rewrite and polish drafts with your own AI provider key.', 'sparkles'),
     ],
     style: { palette: 'light', align: 'left', padding: 112, titleSize: 56, hideOn: [] },
   },
   media: {
     content: {
-      eyebrow: 'Golementor',
-      title: 'You don\'t need to be a developer to design your page.',
-      body: 'In Simple mode you only see your texts, photos and colors. When you need more, Studio is one click away.',
-      primary: "Discover Golementor",
+      eyebrow: 'Your domain',
+      title: 'Your words, your address.',
+      body: 'Point any domain you own at Slugpost and serve posts from it — verified in a click, no duplicate-content surface.',
+      primary: "Connect a domain",
       image: IMAGES[0].url,
       imageSide: 'right',
     },
@@ -530,17 +530,17 @@ const DEFAULTS: Record<SectionKind, Omit<Section, 'id' | 'name' | 'hidden' | 'ki
   steps: {
     content: { eyebrow: 'How it works', title: 'Live in three steps.' },
     items: [
-      it('Install', 'docker compose up -d brings up Pursae and PostgreSQL together.'),
-      it('Migrate', 'Import your existing WordPress site; posts, media and users are kept.'),
-      it('Publish', 'Edit your pages with Golementor and publish them with one click.'),
+      it('Write', 'Markdown, HTML, or the visual builder — pick whatever fits the page.'),
+      it('Publish', 'One click (or one API call). No build step, no deploy queue.'),
+      it('Share', 'A short public URL plus an edit link only you know.'),
     ],
     style: { palette: 'dark', align: 'left', padding: 112, titleSize: 56, hideOn: [] },
   },
   quote: {
     content: {
-      quote: "After moving to Pursae our server bill dropped to a third. Our editorial team did not even notice the difference.",
-      author: 'Ava Martin',
-      role: 'Tech lead, Northwind Media',
+      quote: "I pasted a link and my essay was live before my coffee cooled. No account, no dashboard.",
+      author: 'Dini',
+      role: 'Newsletter writer',
     },
     items: [],
     style: { palette: 'sand', align: 'center', padding: 112, titleSize: 40, hideOn: [] },
@@ -548,24 +548,24 @@ const DEFAULTS: Record<SectionKind, Omit<Section, 'id' | 'name' | 'hidden' | 'ki
   faq: {
     content: { eyebrow: 'FAQ', title: 'Frequently asked questions' },
     items: [
-      it('Will my existing WordPress plugins work?', 'PHP plugins do not run directly; WASM versions of popular plugins are in the plugin directory and the list grows every week.'),
-      it('Can I bring my themes?', 'Block themes work as they are. For classic themes we offer an automatic converter.'),
-      it('Is it ready for production?', '0.1 is an early release. Be sure to read the production checklist before you open it to real traffic.'),
+      it('What does it cost?', 'Reading and publishing are free. Bring your own domain and AI keys if you want them.'),
+      it('Do I need an account?', 'No. Posts publish anonymously with a private edit link. Register later to claim and manage them.'),
+      it('Can I use my own domain?', 'Yes — verify it once, then publish or move posts to it.'),
     ],
     style: { palette: 'light', align: 'left', padding: 112, titleSize: 52, hideOn: [] },
   },
   cta: {
     content: {
-      title: 'Your site could be faster.',
-      body: "Install Pursae in five minutes, move your content and see the difference yourself.",
-      primary: "Get Pursae",
+      title: 'Your words deserve a URL.',
+      body: "Write your first post — it takes less than a minute.",
+      primary: "Start writing",
       secondary: 'Read the docs',
     },
     items: [],
     style: { palette: 'brand', align: 'center', padding: 120, titleSize: 64, hideOn: [] },
   },
   footer: {
-    content: { logo: 'P', brand: 'Pursae', note: '© 2025 Pursae. Distributed under the GPL-2.0 license.' },
+    content: { logo: 'S', brand: 'Slugpost', note: '© 2026 Slugpost. Free software under the GPL-2.0 license.' },
     items: ['GitHub', 'Docs', 'Roadmap', 'Contact'].map((tv) => it(tv)),
     style: { palette: 'dark', align: 'left', padding: 0, titleSize: 18, hideOn: [] },
   },
@@ -575,7 +575,7 @@ const DEFAULTS: Record<SectionKind, Omit<Section, 'id' | 'name' | 'hidden' | 'ki
     style: { palette: 'light', align: 'left', padding: 88, titleSize: 44, hideOn: [] },
   },
   image: {
-    content: { image: IMAGES[1].url, caption: 'Our team in the Pursae 0.1 launch week.', video: '' },
+    content: { image: IMAGES[1].url, caption: 'A quiet desk. This is all publishing should need.', video: '' },
     items: [],
     style: { palette: 'light', align: 'left', padding: 72, titleSize: 40, hideOn: [] },
   },
@@ -598,7 +598,7 @@ const DEFAULTS: Record<SectionKind, Omit<Section, 'id' | 'name' | 'hidden' | 'ki
     content: {
       eyebrow: 'Contact',
       title: 'Write to us.',
-      body: 'We answer your questions about migration, installation or enterprise support within one business day.',
+      body: 'Questions about publishing, domains, or your account — we usually answer within a day.',
       primary: 'Send message',
     },
     items: [],

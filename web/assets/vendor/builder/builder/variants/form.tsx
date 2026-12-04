@@ -662,7 +662,7 @@ export const FORM: KindVariants = {
       label: t('FAQ'),
       el: 'text',
       multiline: true,
-      def: 'How soon do you reply? | On weekdays we answer within one business day at the latest.\nIs migration paid? | The WordPress import tool is free in the community edition.\nDo you offer enterprise support? | Yes; we offer an SLA, priority support and setup help.',
+      def: 'How soon do you reply? | On weekdays we answer within one business day at the latest.\nDo I need an account? | No \u2014 publish anonymously, register later to claim your posts.\nCan I use my own domain? | Yes, verify it once in Settings \u2192 Domains.',
       hint: t('Each line: Question | Answer'),
     },
   ],

@@ -604,7 +604,7 @@ function NavTabs({ s }: { s: Section }) {
 export const NAV: KindVariants = {
   kind: 'nav',
   fields: [
-    { key: 'announce', label: t('Announcement text'), el: 'text', def: "Pursae 0.1 is out: the WASM plugin SDK and a Golementor preview", group: t('Announcement') },
+    { key: 'announce', label: t('Announcement text'), el: 'text', def: "The visual builder is here: design landing pages without code", group: t('Announcement') },
     { key: 'announceLink', label: t('Announcement link'), el: 'link', def: 'Release notes', group: t('Announcement') },
     { key: 'search', label: t('Search box text'), el: 'text', def: 'Search the docs and plugins…', hint: t('Placeholder text shown in the search box') },
     { key: 'login', label: t('Sign-in link'), el: 'link', def: 'Sign in' },
@@ -612,10 +612,10 @@ export const NAV: KindVariants = {
     { key: 'email', label: 'Email', el: 'link', def: 'hello@pursae.dev', group: 'Contact' },
     { key: 'social', label: t('Social networks'), el: 'text', def: 'instagram, x, linkedin, youtube', group: 'Contact', hint: t('Separate with commas; to add a URL write name|https://…') },
     { key: 'cart', label: t('Cart count'), el: 'badge', def: '2' },
-    { key: 'tagline', label: t('Short tagline'), el: 'text', def: 'WordPress, rewritten in Go' },
+    { key: 'tagline', label: t('Short tagline'), el: 'text', def: 'Publish on the web in seconds' },
     { key: 'megaLabel', label: t('Dropdown menu link'), el: 'link', def: 'Product', group: t('Mega menu') },
     { key: 'megaTitle', label: t('Panel heading'), el: 'heading', def: 'One binary, a complete platform', group: t('Mega menu') },
-    { key: 'megaText', label: t('Panel description'), el: 'text', def: 'PostgreSQL, WASM plugins and the Golementor page builder in a single Go application.', multiline: true, group: t('Mega menu') },
+    { key: 'megaText', label: t('Panel description'), el: 'text', def: 'Markdown, HTML, and a visual builder in a single Rust binary.', multiline: true, group: t('Mega menu') },
   ],
   variants: [
     { id: 'default', name: t('Classic'), tags: ['Modern', 'SaaS'], blurb: t('Logo on the left, menu and button on the right.') },

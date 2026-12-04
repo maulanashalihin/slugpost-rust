@@ -484,7 +484,7 @@ function StepsRoadmap({ s }: { s: Section }) {
 export const STEPS: KindVariants = {
   kind: 'steps',
   fields: [
-    { key: 'body', label: t('Description'), el: 'text', multiline: true, def: 'We are with you at every step, from installation to launch. An average WordPress migration takes an afternoon.' },
+    { key: 'body', label: t('Description'), el: 'text', multiline: true, def: 'Three steps from blank page to public URL \u2014 no dashboard tour required.' },
     { key: 'primary', label: t('Button'), el: 'button', def: 'Installation guide' },
   ],
   variants: [

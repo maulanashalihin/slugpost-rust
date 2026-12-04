@@ -240,7 +240,7 @@ export const BANNER: KindVariants = {
   fields: [
     { key: 'badge', label: t('Badge'), el: 'badge', def: 'New' },
     { key: 'countdown', label: t('Countdown'), el: 'text', def: '02 : 14 : 37', hint: t('Static text; e.g. 02 : 14 : 37') },
-    { key: 'text2', label: t('Second message'), el: 'text', def: 'Free migration support all through November.' },
+    { key: 'text2', label: t('Second message'), el: 'text', def: 'No account needed — publish your first post today.' },
   ],
   variants: [
     { id: 'default', name: t('Thin strip'), tags: ['Minimal'], blurb: t('A centered one-line announcement.') },
