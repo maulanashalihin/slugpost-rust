@@ -15,6 +15,7 @@
  */
 import type { BuilderHost, DocState, MediaAsset, PageSettings } from './vendor/builder/builder/host'
 import { buildSeedDoc, seedPage } from './builder-seed'
+import { pickController } from './media-dialog'
 
 export interface StudioBootstrap {
   mode: 'edit' | 'studio'
@@ -138,6 +139,11 @@ export const slugpostHost: BuilderHost = {
         throw new Error(data.error || (res.status === 401 ? 'Sign in to upload images' : `upload failed (${res.status})`))
       }
       return { url: data.asset.url }
+    },
+    /** Media library: pick a previous upload (or null on cancel). */
+    async pick(): Promise<MediaAsset | null> {
+      const out = await pickController.select()
+      return out ? { url: out.url } : null
     },
     async readSvg(file: File): Promise<string> {
       return file.text()
