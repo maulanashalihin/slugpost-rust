@@ -104,7 +104,7 @@ mod tests {
     struct FailSender;
     impl mail::Sender for FailSender {
         fn send(&self, _to: &str, _s: &str, _h: &str, _t: &str) -> Result<(), String> {
-            Err("smtp down".into())
+            Err("mail down".into())
         }
     }
 

@@ -11,4 +11,5 @@ Scope notes:
   `APP_ENV=prod` behind HTTPS). Always deploy prod behind TLS.
 - Auth endpoints are rate-limited in-memory (20 req/min/IP). For
   multi-instance deployments, put a shared rate limiter / WAF in front.
-- `EMAIL_DRIVER=log` prints reset links to stdout — never use it in prod.
+- `EMAIL_DRIVER=log` prints reset links to stdout — fine for Gmail-only
+  deployments (no mail is sent), otherwise use resend/cloudflare.

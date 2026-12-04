@@ -23,7 +23,7 @@ to [slugpost.com](https://slugpost.com).
 - **SEO built in** — `/sitemap.xml`, `/rss.xml`, `/robots.txt`, all domain-aware.
 - **REST API v1** (`Bearer slugpost_*`) + moderation API (service token, 503 when unconfigured).
 - **Auth** — Google OAuth (primary UI) + email/password backend (register/login, remember-me 90d, forgot/reset with 1h single-use tokens, email verification toggle).
-- **Ops** — one binary + one SQLite file, embedded migrations, async mail queue (`log|smtp|resend|cloudflare`), rate-limited auth routes, CSRF (prod), CSP/security headers, graceful shutdown, `just backup` snapshots.
+- **Ops** — one binary + one SQLite file, embedded migrations, async mail queue (`log|resend|cloudflare`), rate-limited auth routes, CSRF (prod), CSP/security headers, graceful shutdown, `just backup` snapshots.
 
 ## quickstart
 
@@ -64,20 +64,20 @@ Same names as the Go app (`.env` files are interchangeable):
 | `DB_PATH` | `./data/app.db` | SQLite file (WAL) |
 | `BASE_URL` | `http://localhost:8081` | used in email links |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies |
-| `EMAIL_DRIVER` | `log` | `log` \| `smtp` \| `resend` \| `cloudflare` |
+| `EMAIL_DRIVER` | `log` | `log` \| `resend` \| `cloudflare` (no SMTP: Gmail-only) |
 | `REQUIRE_EMAIL_VERIFICATION` | `false` | `true` = verify before login |
 | `ACCESS_LOG` | `true` | `true` \| `false` \| `errors` |
 | `LOG_LEVEL` | `info` | `RUST_LOG` overrides when set |
 | `TRUST_PROXY` | `false` | `true` behind Cloudflare/Caddy (else all users share one rate-limit bucket) |
 | `FROM_EMAIL` | `noreply@example.com` | sender address |
-| `SMTP_URL` | — | `smtp://user:pass@host:587` |
 | `RESEND_API_KEY` | — | `re_...` |
 | `CF_API_TOKEN` / `CF_API_ID` | — | Cloudflare Email Service |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google OAuth (both or none; unset = button hidden) |
 | `S3_*` / `WASABI_*` | — | media storage (endpoint, bucket, keys, region) |
 | `MODERATION_API_TOKEN` | — | enables the moderation API |
 
-Prod refuses to boot with `EMAIL_DRIVER=log` or a localhost `BASE_URL`.
+Prod refuses to boot with a localhost `BASE_URL`. `EMAIL_DRIVER=log` is
+allowed in prod (Gmail-only: no outbound mail exists).
 
 ## layout
 
@@ -114,7 +114,7 @@ dir ships with the build (hashed assets + manifest in release).
 
 ### Before you go live
 
-- [ ] `EMAIL_DRIVER` is real (`smtp`/`resend`/`cloudflare`)
+- [ ] `EMAIL_DRIVER` is `resend`/`cloudflare` if outbound mail is needed (Gmail-only: `log` is fine)
 - [ ] `BASE_URL` is your `https://` domain
 - [ ] Daily backup cron active (set up by the deploy prompt)
 - [ ] HTTPS in front (required for Secure cookies + CSRF)

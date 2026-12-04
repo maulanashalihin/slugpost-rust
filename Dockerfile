@@ -19,7 +19,7 @@ RUN cargo build --release --locked \
   && chmod -R a+rX /server /app/web/static
 
 # Debian slim: glibc for the gnu binary + CA certs + libssl for
-# lettre/reqwest TLS (SMTP + API mail drivers).
+# reqwest TLS via rustls (no system OpenSSL needed).
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 \
   && rm -rf /var/lib/apt/lists

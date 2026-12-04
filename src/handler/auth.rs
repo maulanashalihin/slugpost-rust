@@ -882,7 +882,7 @@ mod tests {
     async fn prod_csrf() {
         let (mut state, _tmp) = AppState::test_with(true);
         let _keep = _tmp;
-        state.cfg = std::sync::Arc::new(crate::config::Config { env: "prod".into(), email_driver: "smtp".into(), ..(*state.cfg).clone() });
+        state.cfg = std::sync::Arc::new(crate::config::Config { env: "prod".into(), email_driver: "resend".into(), ..(*state.cfg).clone() });
         let app = super::super::router(state);
         // without a token -> 400
         let (s, _, _) = req(&app, "POST", "/login", &mut Jar(HashMap::new()), Some("email=a@b.c&password=password123")).await;
@@ -895,7 +895,7 @@ mod tests {
         use tower::ServiceExt;
         let (mut state, _tmp) = AppState::test_with(true);
         let _keep = _tmp;
-        state.cfg = std::sync::Arc::new(crate::config::Config { env: "prod".into(), email_driver: "smtp".into(), ..(*state.cfg).clone() });
+        state.cfg = std::sync::Arc::new(crate::config::Config { env: "prod".into(), email_driver: "resend".into(), ..(*state.cfg).clone() });
         let app = super::super::router(state);
         // mint the csrf cookie
         let r = Request::builder().uri("/login").body(Body::empty()).unwrap();

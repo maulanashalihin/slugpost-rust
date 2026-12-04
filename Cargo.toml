@@ -27,8 +27,7 @@ comrak = { version = "1", default-features = false, features = ["shortcodes"] }
 rand = "0.8"
 base64 = "0.22"
 sha2 = "0.10"
-lettre = "0.11"
-reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "stream", "rustls-tls"] }
 sailfish = { version = "0.11", features = ["derive"] }
 ulid = "3"
 image = { version = "0.25.9", default-features = false, features = ["jpeg", "png", "gif", "webp"] }

@@ -20,7 +20,7 @@ src/db/<domain>.rs # users, sessions, resets, verifications, posts, domains, ass
 src/jobs.rs        # async mail queue: enqueue_mail + send_mail (async w/ sync fallback) + run_once/poison-drop + Start poller
 src/auth/          # argon2 hash/verify, session + reset tokens (LOGIN_TTL 24h, REMEMBER_TTL 90d)
 src/cookies.rs     # cookie parsing helpers
-src/mail.rs        # drivers: log | smtp | resend | cloudflare
+src/mail.rs        # drivers: log | resend | cloudflare (no SMTP: Gmail-only)
 src/validate.rs    # form shape: Errors map, Required/IsEmail/MinLen/MaxLen + Register/LoginFormat/PasswordChange/Post
 src/assets.rs      # prod hash manifest (path/file/hashed), plain fallback in dev
 src/templates.rs   # Ctx + sailfish template structs (one per page/partial)

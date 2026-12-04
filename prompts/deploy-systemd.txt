@@ -48,19 +48,18 @@ Steps:
 6. Ask the user for the env values FIRST — do NOT silently default to
    dev+log. Ask these two questions (stop and wait for the answer):
    - Domain: the real `https://...` domain (or `none` if no domain yet)?
-   - Email driver: `smtp` (need `SMTP_URL` + `FROM_EMAIL`), `resend`
-     (need `RESEND_API_KEY`), or `cloudflare` (need `CF_API_TOKEN` +
-     `CF_ACCOUNT_ID`)?
+   - Email driver: `resend` (need `RESEND_API_KEY`), `cloudflare`
+     (need `CF_API_TOKEN` + `CF_ACCOUNT_ID`), or `log` (Gmail-only: no
+     outbound mail — fine for prod here)?
    Then write /etc/slugpost-rust.env (owner slugpost-rust:slugpost-rust, mode 600):
    - PORT=<the port you chose>
    - DB_PATH=/var/lib/slugpost-rust/app.db
    - BASE_URL=https://your-domain.com (or http://SERVER_IP:<port> if none)
-   - APP_ENV=prod (refuses to boot with EMAIL_DRIVER=log or a localhost
-     BASE_URL — on purpose). Demo only (no domain AND no real email):
-     APP_ENV=dev + EMAIL_DRIVER=log + REQUIRE_EMAIL_VERIFICATION=false,
-     and warn the user this instance is NOT public-ready.
-   - EMAIL_DRIVER + credentials from the user's answer (smtp recommended
-     to start; see README). Behind Cloudflare/Caddy proxying: TRUST_PROXY=true.
+   - APP_ENV=prod (refuses to boot with a localhost BASE_URL — on
+     purpose). Gmail-only instances use EMAIL_DRIVER=log +
+     REQUIRE_EMAIL_VERIFICATION=false (no outbound mail by design).
+   - EMAIL_DRIVER + credentials from the user's answer (resend
+     recommended if mail is ever needed; see README). Behind Cloudflare/Caddy proxying: TRUST_PROXY=true.
    - REQUIRE_EMAIL_VERIFICATION=false (demo) or true (production).
    The binary reads env from the environment; the systemd unit passes it.
 7. Create /etc/systemd/system/slugpost-rust.service (service name is always

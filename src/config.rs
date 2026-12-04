@@ -32,7 +32,6 @@ pub struct Config {
     pub env: String,
     pub email_driver: String,
     pub from_email: String,
-    pub smtp_url: String,
     pub resend_key: String,
     pub cf_token: String,
     pub cf_account_id: String,
@@ -137,7 +136,6 @@ impl Config {
             env: get("APP_ENV", "dev"),
             email_driver: get("EMAIL_DRIVER", "log"),
             from_email: get("FROM_EMAIL", "noreply@example.com"),
-            smtp_url: get("SMTP_URL", ""),
             resend_key: get("RESEND_API_KEY", ""),
             cf_token: get("CF_API_TOKEN", ""),
             cf_account_id: get("CF_ACCOUNT_ID", ""),
@@ -206,21 +204,13 @@ impl Config {
     pub fn problems(&self) -> Vec<Problem> {
         let mut out: Vec<Problem> = Vec::new();
         match self.email_driver.as_str() {
-            "log" | "smtp" | "resend" | "cloudflare" => {}
+            "log" | "resend" | "cloudflare" => {}
             _ => out.push(Problem {
                 var: "EMAIL_DRIVER",
                 got: self.email_driver.clone(),
-                want: "log|smtp|resend|cloudflare",
-                fix: "EMAIL_DRIVER=log (dev) or smtp|resend|cloudflare (prod) — see .env.example",
+                want: "log|resend|cloudflare",
+                fix: "EMAIL_DRIVER=log (Gmail-only: no outbound mail) or resend|cloudflare — see .env.example",
             }),
-        }
-        if self.email_driver == "smtp" && self.smtp_url.is_empty() {
-            out.push(Problem {
-                var: "SMTP_URL",
-                got: "(empty)".into(),
-                want: "smtp://user:pass@host:587",
-                fix: "SMTP_URL=smtp://user:pass@host:587 — see .env.example",
-            });
         }
         if self.email_driver == "resend" && self.resend_key.is_empty() {
             out.push(Problem {
@@ -246,14 +236,10 @@ impl Config {
                 fix: "CF_ACCOUNT_ID=... — see .env.example",
             });
         }
-        if self.env == "prod" && self.email_driver == "log" {
-            out.push(Problem {
-                var: "EMAIL_DRIVER",
-                got: "log".into(),
-                want: "smtp|resend|cloudflare",
-                fix: "EMAIL_DRIVER=smtp|resend|cloudflare (prod drops mail with log; password resets go nowhere) — see .env.example",
-            });
-        }
+        // No prod refusal for EMAIL_DRIVER=log: this deployment is
+        // Gmail-only (Google OAuth, no passwords, no resets) — no outbound
+        // mail exists by design, so log is the correct prod driver until
+        // resend/cloudflare credentials are added.
         if self.env == "prod" && (self.base_url.is_empty() || self.base_url == "http://localhost:8081") {
             out.push(Problem {
                 var: "BASE_URL",
@@ -351,7 +337,6 @@ mod tests {
             env: env_name.into(),
             email_driver: driver.into(),
             from_email: "noreply@example.com".into(),
-            smtp_url: "smtp://u:p@h:587".into(),
             resend_key: "re_test".into(),
             cf_token: "tok".into(),
             cf_account_id: "acc".into(),
@@ -416,7 +401,7 @@ mod tests {
         env::set_var("DB_PATH", "/tmp/x.db");
         env::set_var("BASE_URL", "https://example.com");
         env::set_var("APP_ENV", "prod");
-        env::set_var("EMAIL_DRIVER", "smtp");
+        env::set_var("EMAIL_DRIVER", "resend");
         env::set_var("REQUIRE_EMAIL_VERIFICATION", "false");
         env::set_var("ACCESS_LOG", "false");
         env::set_var("LOG_LEVEL", "warn");
@@ -428,7 +413,7 @@ mod tests {
         assert_eq!(cfg.db_path, "/tmp/x.db");
         assert_eq!(cfg.base_url, "https://example.com");
         assert_eq!(cfg.env, "prod");
-        assert_eq!(cfg.email_driver, "smtp");
+        assert_eq!(cfg.email_driver, "resend");
         assert!(!cfg.require_email_verification);
         assert_eq!(cfg.access_log, AccessLogMode::Off);
         assert_eq!(cfg.log_level, "warn");
@@ -512,30 +497,30 @@ mod tests {
     fn is_dev_true_for_non_prod() {
         assert!(test_cfg("dev", "log", "http://localhost:8081").is_dev());
         assert!(test_cfg("test", "log", "").is_dev());
-        assert!(!test_cfg("prod", "smtp", "https://example.com").is_dev());
+        assert!(!test_cfg("prod", "resend", "https://example.com").is_dev());
     }
 
     #[test]
-    fn validate_rejects_prod_log_driver() {
-        let err = test_cfg("prod", "log", "https://example.com").validate().unwrap_err();
-        assert!(err.contains("EMAIL_DRIVER"), "{err}");
+    fn validate_accepts_prod_log_driver_gmail_only() {
+        // Gmail-only deployment sends no mail: log is a valid prod driver.
+        assert!(test_cfg("prod", "log", "https://example.com").validate().is_ok());
     }
 
     #[test]
     fn validate_rejects_prod_localhost_base_url() {
-        let err = test_cfg("prod", "smtp", "http://localhost:8081").validate().unwrap_err();
+        let err = test_cfg("prod", "log", "http://localhost:8081").validate().unwrap_err();
         assert!(err.contains("BASE_URL"), "{err}");
     }
 
     #[test]
     fn validate_rejects_prod_empty_base_url() {
-        let err = test_cfg("prod", "smtp", "").validate().unwrap_err();
+        let err = test_cfg("prod", "log", "").validate().unwrap_err();
         assert!(err.contains("BASE_URL"), "{err}");
     }
 
     #[test]
     fn validate_accepts_prod_https_and_dev() {
-        assert!(test_cfg("prod", "smtp", "https://example.com").validate().is_ok());
+        assert!(test_cfg("prod", "log", "https://example.com").validate().is_ok());
         assert!(test_cfg("prod", "resend", "https://example.com").validate().is_ok());
         assert!(test_cfg("dev", "log", "http://localhost:8081").validate().is_ok());
         assert!(test_cfg("dev", "log", "").validate().is_ok());
@@ -553,10 +538,7 @@ mod tests {
             assert!(vars.contains(&want), "missing {want} in {vars:?}");
         }
         // driver-specific keys
-        let mut c = test_cfg("dev", "smtp", "http://localhost:8081");
-        c.smtp_url = "".into();
-        assert!(c.problems().iter().any(|p| p.var == "SMTP_URL"));
-        c.email_driver = "resend".into();
+        let mut c = test_cfg("dev", "resend", "http://localhost:8081");
         c.resend_key = "".into();
         assert!(c.problems().iter().any(|p| p.var == "RESEND_API_KEY"));
         c.email_driver = "cloudflare".into();
