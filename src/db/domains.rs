@@ -256,6 +256,7 @@ mod tests {
             content: "hi".into(), title: "Hi".into(), format: "markdown".into(),
             edit_token_hash: "h".into(), edit_token: "t".into(), author_id: Some(uid),
             status: "published".into(), scheduled_at: None, expires_at: None,
+            builder_doc: String::new(), builder_fonts: String::new(),
         }).unwrap();
         set_homepage(&c, "x.example.com", Some("01ABC"), "hello").unwrap();
         let d = by_host(&c, "x.example.com").unwrap().unwrap();

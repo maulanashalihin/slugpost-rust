@@ -24,6 +24,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/publish", post(api_publish))
         .route("/api/check-slug/{slug}", get(check_slug))
         .route("/api/preview", post(preview))
+        .route("/elementor", get(elementor))
+        .route("/api/elementor/publish", post(elementor_publish))
         .route("/success", get(success))
         .route("/claim/{slug}", get(claim))
         .route("/api/posts/{id}/delete", post(destroy))
@@ -31,6 +33,9 @@ pub fn routes() -> Router<AppState> {
         .route("/{slug}/edit/{token}", get(edit).post(update))
         .route("/{slug}/settings/{token}", get(settings).post(update_settings))
         .route("/{slug}/visual/{token}", get(visual))
+        .route("/{slug}/builder/{token}", get(builder_editor))
+        .route("/{slug}/builder/{token}/save", post(builder_save))
+        .route("/{slug}/builder/{token}/publish", post(builder_publish))
         .route("/{slug}", get(show))
         .route("/{slug}/password", post(prompt_password))
         .merge(authed)
@@ -149,6 +154,12 @@ pub(crate) struct PublishRequest {
     pub status: String,
     #[serde(default)]
     pub domain: String,
+    /// Editable builder source (DocState JSON). Only stored for format='builder'.
+    #[serde(default)]
+    pub builder_doc: String,
+    /// renderStatic font needs JSON. Only stored for format='builder'.
+    #[serde(default)]
+    pub builder_fonts: String,
     #[serde(default)]
     pub scheduled_at: i64,
     #[serde(default)]
@@ -159,7 +170,7 @@ pub(crate) fn normalize_format(f: &str) -> Result<&str, ()> {
     if f.is_empty() {
         return Ok("markdown");
     }
-    if f == "markdown" || f == "html" { Ok(f) } else { Err(()) }
+    if f == "markdown" || f == "html" || f == "builder" { Ok(f) } else { Err(()) }
 }
 
 pub(crate) fn normalize_status(status: &str, scheduled_at: Option<i64>) -> String {
@@ -197,9 +208,9 @@ pub(crate) async fn do_publish(
         if req.content.trim().is_empty() {
             return Err(err(StatusCode::BAD_REQUEST, "content is required"));
         }
-        return Err(err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'"));
+        return Err(err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'"));
     }
-    let format = normalize_format(&req.format).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'"))?;
+    let format = normalize_format(&req.format).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'"))?;
     let domain = db::domains::normalize(&req.domain);
     if !domain.is_empty() {
         let uid = user_id.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "publishing to a custom domain requires authentication"))?;
@@ -267,6 +278,8 @@ pub(crate) async fn do_publish(
         status,
         scheduled_at,
         expires_at,
+        builder_doc: req.builder_doc,
+        builder_fonts: req.builder_fonts,
     };
     db::blocking(&pool, move |c| db::posts::create(c, &p))
         .await
@@ -556,6 +569,34 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         return resp;
     }
 
+    // Builder snapshots are served full-bleed (no slug shell), like raw HTML
+    // but inside a minimal document (fonts + per-release stylesheet).
+    if p.format == "builder" {
+        let mut description = p.description.clone();
+        if description.trim().is_empty() {
+            description = p.title.clone();
+        }
+        let fonts_link = builder_fonts_link(&p.builder_fonts);
+        let body = templates::s(templates::BuilderViewT {
+            title: p.title.clone(),
+            description,
+            has_fonts: !fonts_link.is_empty(),
+            fonts_link,
+            wb_css: crate::assets::path("wb.css"),
+            snapshot: p.content.clone(),
+            noindex: !p.is_indexed(),
+            canonical_url: if ctx.domain.is_some() {
+                public_url(&ctx.namespace(), &slug)
+            } else {
+                format!("/{slug}")
+            },
+            created_rfc: templates::fmt_rfc3339(&p.created_at),
+        });
+        let mut resp = Html(body).into_response();
+        resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
+        return resp;
+    }
+
     let html = markdown::render(&p.content);
     let mut description = p.description.clone();
     if description.trim().is_empty() {
@@ -704,6 +745,11 @@ async fn edit(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(St
     let payload = edit_payload(&p);
     let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
     let back_href = if ctx.user.is_some() { "/my-posts".to_string() } else { "/".to_string() };
+    // Builder posts live in the React studio, not the code editors.
+    if p.format == "builder" {
+        let dest = format!("/{slug}/builder/{token}");
+        return redirect(&dest, HeaderMap::new()).into_response();
+    }
     if p.format == "html" {
         let body = templates::s(templates::HtmlEditorT {
             post: payload,
@@ -771,6 +817,293 @@ async fn visual(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(
     Html(body).into_response()
 }
 
+/// Google Fonts css2 link for stored renderStatic font needs
+/// (`builder_fonts` JSON: [{family, weights[], italic}]). Mirrors the
+/// exportStandaloneHtml URL scheme in pursae-builder file-save.
+pub(crate) fn builder_fonts_link(fonts_json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Need {
+        #[serde(default)]
+        family: String,
+        #[serde(default)]
+        weights: Vec<i64>,
+        #[serde(default)]
+        italic: bool,
+    }
+    let needs: Vec<Need> = serde_json::from_str(fonts_json).unwrap_or_default();
+    let mut qs: Vec<String> = Vec::new();
+    for n in &needs {
+        if n.family.trim().is_empty() {
+            continue;
+        }
+        let mut w: Vec<i64> = n.weights.iter().copied().filter(|w| (100..=900).contains(w)).collect();
+        w.sort_unstable();
+        w.dedup();
+        if w.is_empty() {
+            w.push(400);
+        }
+        let fam = n.family.trim().replace(' ', "+");
+        let wq: Vec<String> = w.iter().map(|x| x.to_string()).collect();
+        if n.italic {
+            let r: Vec<String> = wq.iter().map(|x| format!("0,{x}")).collect();
+            let i: Vec<String> = wq.iter().map(|x| format!("1,{x}")).collect();
+            qs.push(format!("family={fam}:ital,wght@{};{}", r.join(";"), i.join(";")));
+        } else {
+            qs.push(format!("family={fam}:wght@{}", wq.join(";")));
+        }
+    }
+    if qs.is_empty() {
+        return String::new();
+    }
+    format!("https://fonts.googleapis.com/css2?{}&display=swap", qs.join("&"))
+}
+
+/// DocState shape check (mirrors pursae-builder server.mjs: sections array).
+fn valid_builder_doc(doc: &serde_json::Value) -> bool {
+    doc.get("sections").is_some_and(|s| s.is_array())
+}
+
+/// Snapshot envelope stored in `content`: per-post CSS + static HTML.
+fn builder_snapshot(css: &str, html: &str) -> String {
+    format!("<style data-wb-page>\n{css}\n</style>\n{html}")
+}
+
+struct BuilderShell<'a> {
+    ctx: &'a Ctx,
+    s: &'a AppState,
+    mode: &'a str,
+    doc_json: &'a str,
+    page_json: &'a str,
+    title: &'a str,
+    save_url: &'a str,
+    publish_url: &'a str,
+    exit_url: &'a str,
+    status: &'a str,
+}
+
+fn builder_shell(b: BuilderShell) -> axum::response::Response {
+    let body = templates::s(templates::BuilderT {
+        mode: b.mode.to_string(),
+        doc_json: b.doc_json.to_string(),
+        page_json: b.page_json.to_string(),
+        title: b.title.to_string(),
+        site_url: b.s.cfg.base_url.trim_end_matches('/').to_string(),
+        save_url: b.save_url.to_string(),
+        publish_url: b.publish_url.to_string(),
+        exit_url: b.exit_url.to_string(),
+        status: b.status.to_string(),
+        has_user: if b.ctx.user.is_some() { "1".to_string() } else { String::new() },
+        csrf: b.ctx.csrf.clone(),
+        builder_js: crate::assets::path("builder.js"),
+        builder_css: crate::assets::path("builder.css"),
+        wb_css: crate::assets::path("wb.css"),
+    });
+    Html(body).into_response()
+}
+
+/// Token-gated React studio for a builder post. Other formats redirect to
+/// the code editor (mirrors the visual-builder guard).
+async fn builder_editor(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(String, String)>) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid edit link."),
+    };
+    if p.format != "builder" {
+        let dest = format!("/{slug}/edit/{token}");
+        return redirect(&dest, HeaderMap::new()).into_response();
+    }
+    let page = serde_json::json!({"title": p.title, "slug": p.slug, "description": p.description});
+    let exit = if ctx.user.is_some() { "/my-posts".to_string() } else { "/".to_string() };
+    builder_shell(BuilderShell {
+        ctx: &ctx,
+        s: &s,
+        mode: "edit",
+        doc_json: &p.builder_doc,
+        page_json: &page.to_string(),
+        title: &p.title,
+        save_url: &format!("/{slug}/builder/{token}/save"),
+        publish_url: &format!("/{slug}/builder/{token}/publish"),
+        exit_url: &exit,
+        status: &p.status,
+    })
+}
+
+#[derive(Deserialize, Default)]
+struct BuilderSaveRequest {
+    #[serde(default)]
+    doc: serde_json::Value,
+}
+
+/// Autosave: refresh the editable source only (snapshot on publish).
+async fn builder_save(
+    State(s): State<AppState>,
+    Path((slug, token)): Path<(String, String)>,
+    axum::Json(req): axum::Json<BuilderSaveRequest>,
+) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return json_err(StatusCode::NOT_FOUND, "Invalid edit link").into_response(),
+    };
+    if p.format != "builder" {
+        return json_err(StatusCode::BAD_REQUEST, "post is not a builder post").into_response();
+    }
+    if !valid_builder_doc(&req.doc) {
+        return json_err(StatusCode::BAD_REQUEST, "invalid builder document").into_response();
+    }
+    let pool = s.pool.clone();
+    let (id, doc) = (p.id.clone(), req.doc.to_string());
+    match db::blocking(&pool, move |c| db::posts::update_builder_doc(c, &id, &doc)).await {
+        Ok(()) => json_ok(serde_json::json!({"success": true})).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct BuilderPublishRequest {
+    #[serde(default)]
+    doc: serde_json::Value,
+    #[serde(default)]
+    page: serde_json::Value,
+    #[serde(default)]
+    html: String,
+    #[serde(default)]
+    css: String,
+    #[serde(default)]
+    fonts: serde_json::Value,
+}
+
+/// Publish from the studio: render snapshot + doc + title in one write.
+async fn builder_publish(
+    State(s): State<AppState>,
+    Path((slug, token)): Path<(String, String)>,
+    axum::Json(req): axum::Json<BuilderPublishRequest>,
+) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return json_err(StatusCode::NOT_FOUND, "Invalid edit link").into_response(),
+    };
+    if p.format != "builder" {
+        return json_err(StatusCode::BAD_REQUEST, "post is not a builder post").into_response();
+    }
+    if !valid_builder_doc(&req.doc) {
+        return json_err(StatusCode::BAD_REQUEST, "invalid builder document").into_response();
+    }
+    if req.html.trim().is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "snapshot html is required").into_response();
+    }
+    let mut title = req.page.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+    if title.is_empty() {
+        title = markdown::extract_title(&req.html, "html");
+    }
+    if title.is_empty() {
+        title = p.title.clone();
+    }
+    if title.len() > 200 {
+        title.truncate(200);
+    }
+    let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
+    let snapshot = builder_snapshot(&req.css, &req.html);
+    let pool = s.pool.clone();
+    let id = p.id.clone();
+    let res = db::blocking(&pool, move |c| {
+        db::posts::update_content(
+            c,
+            &id,
+            &db::posts::ContentUpdate {
+                content: &snapshot,
+                title: &title,
+                format: "builder",
+                status: &p.status,
+                scheduled_at: p.scheduled_at,
+                expires_at: p.expires_at,
+                builder_doc: &req.doc.to_string(),
+                builder_fonts: &fonts,
+            },
+        )
+    })
+    .await;
+    match res {
+        Ok(()) => json_ok(serde_json::json!({"success": true, "redirect": public_url(&p.domain, &p.slug)})).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
+    }
+}
+
+/// Anonymous creation studio (like /publish, but the builder is the form).
+/// No post exists yet: drafts live in the browser, publish creates the row.
+async fn elementor(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    builder_shell(BuilderShell {
+        ctx: &ctx,
+        s: &s,
+        mode: "studio",
+        doc_json: "",
+        page_json: "",
+        title: "Untitled",
+        save_url: "",
+        publish_url: "/api/elementor/publish",
+        exit_url: "/my-posts",
+        status: "draft",
+    })
+}
+
+/// Anonymous builder publish: snapshot + doc in, post row out (auto-slug
+/// from the page title, same path as the API publish flow).
+async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req): axum::Json<BuilderPublishRequest>) -> impl IntoResponse {
+    if let Some(r) = rate_limited(&s, &ctx) {
+        return r.into_response();
+    }
+    if !valid_builder_doc(&req.doc) {
+        return json_err(StatusCode::BAD_REQUEST, "invalid builder document").into_response();
+    }
+    if req.html.trim().is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "snapshot html is required").into_response();
+    }
+    let mut title = req.page.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+    if title.is_empty() {
+        title = markdown::extract_title(&req.html, "html");
+    }
+    if title.len() > 200 {
+        title.truncate(200);
+    }
+    let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
+    let uid = ctx.user.as_ref().map(|u| u.id);
+    match do_publish(
+        &s,
+        PublishRequest {
+            content: builder_snapshot(&req.css, &req.html),
+            slug: String::new(),
+            title,
+            format: "builder".to_string(),
+            status: "published".to_string(),
+            domain: String::new(),
+            builder_doc: req.doc.to_string(),
+            builder_fonts: fonts,
+            scheduled_at: 0,
+            expires_at: 0,
+        },
+        uid,
+        true,
+    )
+    .await
+    {
+        Ok(p) => {
+            let uid_s = uid.map(|i| i.to_string()).unwrap_or_default();
+            audit_publish(&s, &ctx, "publish_builder", &p.slug, &uid_s);
+            json_ok(serde_json::json!({
+                "success": true,
+                "slug": p.slug,
+                "edit_url": format!("/{}/builder/{}", p.slug, p.edit_token),
+                "public_url": public_url(&p.domain, &p.slug),
+                "redirect": format!("/success?slug={}&token={}", p.slug, p.edit_token),
+            }))
+            .into_response()
+        }
+        Err((st, m)) => json_err(st, &m).into_response(),
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct UpdatePostRequest {
     #[serde(default)]
@@ -799,7 +1132,7 @@ async fn update(
         if req.content.trim().is_empty() {
             return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
         }
-        return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'").into_response();
+        return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'").into_response();
     }
     let format = if req.format.is_empty() { p.format.clone() } else { req.format.clone() };
     let mut title = markdown::extract_title(&req.content, &format);
@@ -821,7 +1154,7 @@ async fn update(
         db::posts::update_content(
             c,
             &id,
-            &db::posts::ContentUpdate { content: &req.content, title: &title, format: &format, status: &status, scheduled_at, expires_at },
+            &db::posts::ContentUpdate { content: &req.content, title: &title, format: &format, status: &status, scheduled_at, expires_at, builder_doc: &p.builder_doc, builder_fonts: &p.builder_fonts },
         )
     })
     .await;
@@ -1535,7 +1868,7 @@ mod tests {
             db::posts::update_content(
                 c,
                 &id,
-                &db::posts::ContentUpdate { content: "<h1>H</h1>", title: "H", format: "html", status: "published", scheduled_at: None, expires_at: None },
+                &db::posts::ContentUpdate { content: "<h1>H</h1>", title: "H", format: "html", status: "published", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
             )
         })
         .await
@@ -1710,6 +2043,124 @@ mod tests {
         let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='vb-html'").await;
         let (s, b) = t.get(&format!("/vb-html/visual/{tok}")).await;
         assert!(s == StatusCode::OK && b.contains("Visual Builder") && b.contains("visual_builder.js"), "{b}");
+    }
+
+    fn builder_publish_body(title: &str) -> String {
+        let doc = serde_json::json!({"sections": [{"id": "s1", "kind": "hero", "name": "Hero", "hidden": false, "content": {"title": "Hi"}, "items": [], "style": {"palette": "brand", "align": "center", "padding": 24, "titleSize": 40, "bodySize": 16, "hideOn": []}}]});
+        let v = serde_json::json!({
+            "doc": doc,
+            "page": {"title": title},
+            "html": "<div class=\"wb-page\" data-wb-root=\"><h1>Hi</h1></div>",
+            "css": ".wb-page{color:red}",
+            "fonts": [{"family": "Inter", "weights": [400, 700], "italic": false}],
+        });
+        v.to_string()
+    }
+
+    fn builder_doc_only(sections_json: &str) -> String {
+        format!("{{\"doc\":{sections_json}}}")
+    }
+
+    #[tokio::test]
+    async fn elementor_studio_and_publish_flow() {
+        let mut t = testsupport::T::new(true);
+        // Studio renders without login.
+        let (s, b) = t.get("/elementor").await;
+        assert!(s == StatusCode::OK && b.contains("data-mode=\"studio\"") && b.contains("/static/builder.js"), "{b}");
+        // Publish creates a builder post (auto-slug from the page title).
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Hello Builder")).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        assert_eq!(v["success"], true);
+        let slug = v["slug"].as_str().unwrap().to_string();
+        assert!(slug.starts_with("hello-builder"), "{v}");
+        assert!(v["redirect"].as_str().unwrap().starts_with("/success?slug="), "{v}");
+        // Public view serves the snapshot full-bleed (no shell chrome).
+        let (s, b) = t.get(&format!("/{slug}")).await;
+        assert!(s == StatusCode::OK, "{s}");
+        assert!(b.contains("data-wb-page") && b.contains("Hi</h1>") && b.contains("/static/wb.css"), "{b}");
+        assert!(!b.contains("id=\"navbar\""), "{b}");
+        // Doc + fonts round-trip into the DB.
+        let doc: String = testsupport::q(&t.state, &format!("SELECT builder_doc FROM posts WHERE slug='{slug}'")).await;
+        assert!(doc.contains("\"kind\":\"hero\""), "{doc}");
+        let fonts: String = testsupport::q(&t.state, &format!("SELECT builder_fonts FROM posts WHERE slug='{slug}'")).await;
+        assert!(fonts.contains("Inter"), "{fonts}");
+    }
+
+    #[tokio::test]
+    async fn builder_edit_save_publish_guards() {
+        // Bad token 404s on all three endpoints.
+        let mut t = testsupport::T::new(true);
+        let (s, _) = t.get("/nope/builder/nope").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json("/nope/builder/nope/save", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json("/nope/builder/nope/publish", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // Invalid doc rejected (valid token).
+        let mut t = testsupport::T::login("bb@t.id").await;
+        let (s, _, _) = t.post_json("/publish", &body("bb-md", "")).await;
+        assert_eq!(s, StatusCode::OK);
+        let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='bb-md'").await;
+        // Markdown posts redirect to the code editors.
+        let (s, h, _) = t.get_full(&format!("/bb-md/builder/{tok}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get("location").unwrap(), &format!("/bb-md/edit/{tok}"));
+        let (s, _, _) = t.post_json(&format!("/bb-md/builder/{tok}/save"), "{\"doc\":{}}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // Non-builder post rejects builder save/publish.
+        let (s, _, _) = t.post_json(&format!("/bb-md/builder/{tok}/save"), &builder_doc_only("{\"sections\": []}")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn builder_edit_round_trip() {
+        let mut t = testsupport::T::login("br@t.id").await;
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Round Trip")).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let slug = v["slug"].as_str().unwrap().to_string();
+        let edit_url = v["edit_url"].as_str().unwrap().to_string();
+        // /edit redirects builder posts into the studio.
+        let tok: String = testsupport::q(&t.state, &format!("SELECT edit_token FROM posts WHERE slug='{slug}'")).await;
+        let (s, h, _) = t.get_full(&format!("/{slug}/edit/{tok}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get("location").unwrap(), &format!("/{slug}/builder/{tok}"));
+        // Editor boots with the stored doc.
+        let (s, b) = t.get(&edit_url).await;
+        assert!(s == StatusCode::OK && b.contains("data-mode=\"edit\"") && b.contains("hero"), "{b}");
+        // Draft save refreshes the doc without touching the snapshot.
+        let before: String = testsupport::q(&t.state, &format!("SELECT content FROM posts WHERE slug='{slug}'")).await;
+        let (s, _, _) = t
+            .post_json(&format!("/{slug}/builder/{tok}/save"), &builder_doc_only("{\"sections\": [1]}"))
+            .await;
+        assert_eq!(s, StatusCode::OK);
+        let doc: String = testsupport::q(&t.state, &format!("SELECT builder_doc FROM posts WHERE slug='{slug}'")).await;
+        let content: String = testsupport::q(&t.state, &format!("SELECT content FROM posts WHERE slug='{slug}'")).await;
+        assert_eq!(doc, "{\"sections\":[1]}");
+        assert_eq!(content, before);
+        // Publish writes snapshot + doc + title.
+        let (s, _, v) = t
+            .post_json(&format!("/{slug}/builder/{tok}/publish"), &builder_publish_body("Renamed"))
+            .await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        assert_eq!(v["redirect"].as_str().unwrap(), &format!("/{slug}"));
+        let title: String = testsupport::q(&t.state, &format!("SELECT title FROM posts WHERE slug='{slug}'")).await;
+        assert_eq!(title, "Renamed");
+        let (s, b) = t.get(&format!("/{slug}")).await;
+        assert!(s == StatusCode::OK && b.contains("Hi</h1>"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn builder_fonts_link_shapes() {
+        assert_eq!(super::builder_fonts_link(""), "");
+        assert_eq!(super::builder_fonts_link("[]"), "");
+        assert_eq!(super::builder_fonts_link("nope"), "");
+        let got = super::builder_fonts_link("[{\"family\":\"Space Grotesk\",\"weights\":[500,700],\"italic\":false}]");
+        assert_eq!(got, "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap", "{got}");
+        let got = super::builder_fonts_link("[{\"family\":\"Inter\",\"weights\":[],\"italic\":true}]");
+        assert!(got.contains("family=Inter:ital,wght@0,400;1,400"), "{got}");
     }
 
     #[tokio::test]

@@ -24,6 +24,9 @@ fn main() {
     println!("cargo:rerun-if-changed={dir}/my_posts.js");
     println!("cargo:rerun-if-changed={dir}/edit.js");
     println!("cargo:rerun-if-changed={dir}/html_editor.js");
+    println!("cargo:rerun-if-changed={dir}/builder.js");
+    println!("cargo:rerun-if-changed={dir}/builder.css");
+    println!("cargo:rerun-if-changed={dir}/wb.css");
     println!("cargo:rerun-if-changed={dir}/settings.js");
     println!("cargo:rerun-if-changed=web/assets/editor-md.ts");
     println!("cargo:rerun-if-changed=web/assets/editor-html.ts");
@@ -53,7 +56,7 @@ fn main() {
     }
 
     let mut manifest = HashMap::new();
-    for name in ["app.css", "app.js", "theme.js", "alpine.js", "post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "edit.js", "html_editor.js", "settings.js", "domain_posts.js", "setting_domains.js", "assets.js", "api_key.js", "setting.js", "ai.js", "ai_presets.js", "visual_builder.js", "favicon.svg"] {
+    for name in ["app.css", "app.js", "theme.js", "alpine.js", "post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "edit.js", "html_editor.js", "builder.js", "builder.css", "wb.css", "settings.js", "domain_posts.js", "setting_domains.js", "assets.js", "api_key.js", "setting.js", "ai.js", "ai_presets.js", "visual_builder.js", "favicon.svg"] {
         let src = format!("{dir}/{name}");
         let Ok(bytes) = std::fs::read(&src) else { continue };
         let mut h = sha2::Sha256::new();

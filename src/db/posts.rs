@@ -24,6 +24,11 @@ pub struct PostRow {
     pub thumbnail: String,
     /// Body typeface override: "" = theme default (serif), "sans" = sans.
     pub body_font: String,
+    /// Editable builder source (DocState JSON). "" = not a builder post.
+    /// `content` holds the rendered snapshot HTML for format='builder'.
+    pub builder_doc: String,
+    /// renderStatic font needs JSON ([{family, weights[], italic}]).
+    pub builder_fonts: String,
     pub status: String,
     pub visibility: String,
     pub password_hash: String,
@@ -54,6 +59,8 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
         description: r.get(10)?,
         thumbnail: r.get(11)?,
         body_font: r.get(21).unwrap_or_default(),
+        builder_doc: r.get(22).unwrap_or_default(),
+        builder_fonts: r.get(23).unwrap_or_default(),
         status: r.get(12)?,
         visibility: r.get(13)?,
         password_hash: r.get(14)?,
@@ -66,7 +73,7 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
     })
 }
 
-const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at, body_font";
+const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at, body_font, builder_doc, builder_fonts";
 
 impl PostRow {
     /// Visible to anonymous visitors at `now` (epoch seconds).
@@ -110,12 +117,14 @@ pub struct NewPost {
     pub status: String,
     pub scheduled_at: Option<i64>,
     pub expires_at: Option<i64>,
+    pub builder_doc: String,
+    pub builder_fonts: String,
 }
 
 pub fn create(conn: &Connection, p: &NewPost) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO posts(id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, status, scheduled_at, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![p.id, p.slug, p.domain, p.content, p.title, p.format, p.edit_token_hash, p.edit_token, p.author_id, p.status, p.scheduled_at, p.expires_at],
+        "INSERT INTO posts(id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, status, scheduled_at, expires_at, builder_doc, builder_fonts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![p.id, p.slug, p.domain, p.content, p.title, p.format, p.edit_token_hash, p.edit_token, p.author_id, p.status, p.scheduled_at, p.expires_at, p.builder_doc, p.builder_fonts],
     )?;
     Ok(())
 }
@@ -188,12 +197,24 @@ pub struct ContentUpdate<'a> {
     pub status: &'a str,
     pub scheduled_at: Option<i64>,
     pub expires_at: Option<i64>,
+    pub builder_doc: &'a str,
+    pub builder_fonts: &'a str,
 }
 
 pub fn update_content(conn: &Connection, id: &str, u: &ContentUpdate) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE posts SET content=?, title=?, format=?, status=?, scheduled_at=?, expires_at=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        params![u.content, u.title, u.format, u.status, u.scheduled_at, u.expires_at, id],
+        "UPDATE posts SET content=?, title=?, format=?, status=?, scheduled_at=?, expires_at=?, builder_doc=?, builder_fonts=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![u.content, u.title, u.format, u.status, u.scheduled_at, u.expires_at, u.builder_doc, u.builder_fonts, id],
+    )?;
+    Ok(())
+}
+
+/// Cheap autosave: refresh the editable builder source without touching the
+/// published snapshot (publish writes both via update_content).
+pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE posts SET builder_doc=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![doc, id],
     )?;
     Ok(())
 }
@@ -315,6 +336,8 @@ mod tests {
             status: "published".to_string(),
             scheduled_at: None,
             expires_at: None,
+            builder_doc: String::new(),
+            builder_fonts: String::new(),
         }
     }
 
@@ -363,7 +386,7 @@ mod tests {
         super::update_content(
             &c,
             &id,
-            &ContentUpdate { content: "new", title: "NT", format: "html", status: "draft", scheduled_at: None, expires_at: None },
+            &ContentUpdate { content: "new", title: "NT", format: "html", status: "draft", scheduled_at: None, expires_at: None, builder_doc: "", builder_fonts: "" },
         )
         .unwrap();
         let got = super::by_id(&c, &id).unwrap().unwrap();

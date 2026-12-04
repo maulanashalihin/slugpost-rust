@@ -150,6 +150,8 @@ async fn v1_create(
         format: str_of(&body, "format"),
         status: str_of(&body, "status"),
         domain: str_of(&body, "domain"),
+        builder_doc: str_of(&body, "builder_doc"),
+        builder_fonts: str_of(&body, "builder_fonts"),
         scheduled_at: i64_of(&body, "scheduled_at"),
         expires_at: i64_of(&body, "expires_at"),
     };
@@ -210,7 +212,7 @@ async fn v1_update(
         return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
     }
     if !crate::validate::post_content(&b.content, if b.format.is_empty() { &p.format } else { &b.format }).is_empty() {
-        return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'").into_response();
+        return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'").into_response();
     }
     let format = if b.format.is_empty() { p.format.clone() } else { b.format.clone() };
     let mut title = crate::markdown::extract_title(&b.content, &format);
@@ -249,6 +251,8 @@ async fn v1_update(
     let pool = s.pool.clone();
     let (pid, pslug) = (p.id.clone(), p.slug.clone());
     let (c_content, c_title, c_format, c_status) = (b.content.clone(), title.clone(), format.clone(), status.clone());
+    let c_doc = p.builder_doc.clone();
+    let c_fonts = p.builder_fonts.clone();
     let moved = if new_domain != p.domain {
         let pool2 = s.pool.clone();
         let nd = new_domain.clone();
@@ -264,7 +268,7 @@ async fn v1_update(
         db::posts::update_content(
             c,
             &pid,
-            &db::posts::ContentUpdate { content: &c_content, title: &c_title, format: &c_format, status: &c_status, scheduled_at, expires_at },
+            &db::posts::ContentUpdate { content: &c_content, title: &c_title, format: &c_format, status: &c_status, scheduled_at, expires_at, builder_doc: &c_doc, builder_fonts: &c_fonts },
         )
     })
     .await;

@@ -1,0 +1,5 @@
+/* Published builder-page stylesheet (mirrors pursae live/site.css: one per
+ * builder release, hashed immutable via build.rs). Utilities come from the
+ * tailwind scan declared inside site.css (@source sections/Decor/Custom).
+ * Built by `just css` -> web/static/wb.css. */
+@import "./vendor/builder/builder/live/site.css";

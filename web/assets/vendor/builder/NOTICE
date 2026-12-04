@@ -1,0 +1,18 @@
+Vendored Builder (Elementor-style editor)
+==========================================
+Source: https://github.com/pursae/Builder
+Canonical upstream: https://github.com/pursae/pursae (builder/ directory)
+Snapshot: vendor/builder-src from pursae-builder (all 25 Pursae patches
+applied, including the English-locale patch), copied 2026-12-04.
+
+License: GNU General Public License v2.0 (same as pursae/pursae).
+See the repo root LICENSE. This directory is GPL-2.0-only.
+
+Do NOT edit files in this directory by hand. To update:
+1. Re-extract from pursae (patches in pursae's builder/patches/*.patch).
+2. Re-apply, re-copy here, rebuild via `just js`.
+3. Update the snapshot date above.
+
+Entry points (ours, outside this dir):
+- web/assets/builder.tsx — React mount + SlugpostHost wiring
+- web/assets/builder-host.ts — BuilderHost implementation

@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title><%= title %></title>
+<meta name="description" content="<%= description %>"/>
+<% if noindex { %><meta name="robots" content="noindex, nofollow"/>
+<% } %><meta property="og:title" content="<%= title %>"/>
+<meta property="og:description" content="<%= description %>"/>
+<meta property="og:type" content="article"/>
+<meta property="article:published_time" content="<%= created_rfc %>"/>
+<meta property="og:url" content="<%= canonical_url %>"/>
+<% if has_fonts { %><link rel="stylesheet" href="<%= fonts_link %>"/>
+<% } %><link rel="stylesheet" href="<%= wb_css %>"/>
+</head><body>
+<%- snapshot %>
+</body></html>

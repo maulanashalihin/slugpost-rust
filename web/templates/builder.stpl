@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="en" class="h-full"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title><%= title %> - SlugPost</title>
+<meta name="csrf-token" content="<%= csrf %>"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<link rel="stylesheet" href="<%= builder_css %>"/>
+<link rel="stylesheet" href="<%= wb_css %>"/>
+</head><body class="h-full">
+<div id="builder-data" data-mode="<%= mode %>" data-doc="<%= doc_json %>" data-page="<%= page_json %>" data-title="<%= title %>" data-site-url="<%= site_url %>" data-save-url="<%= save_url %>" data-publish-url="<%= publish_url %>" data-exit-url="<%= exit_url %>" data-status="<%= status %>" data-has-user="<%= has_user %>"></div>
+<div id="root"></div>
+<script src="<%= builder_js %>"></script>
+</body></html>

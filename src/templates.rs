@@ -414,6 +414,43 @@ pub struct VisualBuilderT {
     pub csrf: String,
 }
 
+/// Elementor-style builder editor (vendored React app). `mode` is "edit"
+/// (token-gated post) or "studio" (anonymous /elementor creation).
+#[derive(TemplateSimple)]
+#[template(path = "builder.stpl")]
+pub struct BuilderT {
+    pub mode: String,
+    pub doc_json: String,
+    pub page_json: String,
+    pub title: String,
+    pub site_url: String,
+    pub save_url: String,
+    pub publish_url: String,
+    pub exit_url: String,
+    pub status: String,
+    pub has_user: String,
+    pub csrf: String,
+    pub builder_js: String,
+    pub builder_css: String,
+    pub wb_css: String,
+}
+
+/// Public builder post: full-bleed snapshot (no slug shell), like the
+/// raw-HTML format but wrapped in a minimal document.
+#[derive(TemplateSimple)]
+#[template(path = "builder_view.stpl")]
+pub struct BuilderViewT {
+    pub title: String,
+    pub description: String,
+    pub fonts_link: String,
+    pub has_fonts: bool,
+    pub wb_css: String,
+    pub snapshot: String,
+    pub noindex: bool,
+    pub canonical_url: String,
+    pub created_rfc: String,
+}
+
 #[derive(TemplateSimple)]
 #[template(path = "setting_domains.stpl")]
 pub struct SettingDomainsT {

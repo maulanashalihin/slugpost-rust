@@ -28,11 +28,12 @@ pub struct PendingDomain {
 /// Single-segment paths that are NOT post slugs on a custom domain —
 /// redirected 301 to the main app (mirrors v2 `reservedSlugSet` plus our
 /// own auth/static routes; /terms + /privacy stay slug-like like v2).
-fn is_reserved(seg: &str) -> bool {
+pub(crate) fn is_reserved(seg: &str) -> bool {
     matches!(
         seg,
         "docs"
             | "about"
+            | "elementor"
             | "login"
             | "register"
             | "logout"

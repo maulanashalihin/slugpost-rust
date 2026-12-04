@@ -461,10 +461,25 @@ fn cmd_css(root: &Path) -> i32 {
     match st {
         Ok(s) if s.success() => {
             println!("css: web/static/app.css rebuilt");
-            0
         }
         _ => {
             println!("css: tailwind build failed");
+            return 1;
+        }
+    }
+    // Builder public-page stylesheet (vendored live/site.css + tailwind scan,
+    // one per builder release — mirrors pursae's hashed per-release file).
+    let st = Command::new(&tw)
+        .args(["-i", "web/assets/wb-input.css", "-o", "web/static/wb.css", "--minify"])
+        .current_dir(root)
+        .status();
+    match st {
+        Ok(s) if s.success() => {
+            println!("css: web/static/wb.css rebuilt");
+            0
+        }
+        _ => {
+            println!("css: tailwind build failed (wb.css)");
             1
         }
     }
@@ -512,9 +527,32 @@ fn cmd_js(root: &Path) -> i32 {
         println!("js: theme.js copy failed");
         return 1;
     }
-    // Editors are bundled from npm-managed sources (web/assets/package.json
-    // + lockfile, node_modules gitignored). esbuild resolves node_modules
-    // from web/assets upward — single CodeMirror instance guaranteed.
+    // The Elementor-style builder is a vendored React app (web/assets/vendor/builder,
+    // GPL-2.0, see NOTICE). It needs the @/ alias (vite parity), automatic JSX,
+    // and vite's import.meta.env defined away (AI/clone endpoints only).
+    // CSS imports land in web/static/builder.css next to the bundle.
+    let st = Command::new(&es)
+        .args([
+            "web/assets/builder.tsx",
+            "--bundle",
+            "--minify",
+            "--platform=browser",
+            "--target=es2017",
+            "--jsx=automatic",
+            "--alias:@=./web/assets/vendor/builder",
+            "--define:import.meta.env.DEV=false",
+            "--define:import.meta.env.BASE_URL=\"/\"",
+            "--outfile=web/static/builder.js",
+        ])
+        .current_dir(root)
+        .status();
+    match st {
+        Ok(s) if s.success() => {}
+        _ => {
+            println!("js: esbuild failed for web/assets/builder.tsx (run `npm install` in web/assets?)");
+            return 1;
+        }
+    }
     for (src, out) in [("web/assets/editor-md.ts", "web/static/edit.js"), ("web/assets/editor-html.ts", "web/static/html_editor.js"), ("web/assets/editor-visual.ts", "web/static/visual_builder.js")] {
         let st = Command::new(&es)
             .args([src, "--bundle", "--minify", "--platform=browser", "--target=es2017", &format!("--outfile={out}")])

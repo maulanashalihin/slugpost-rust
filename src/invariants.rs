@@ -56,6 +56,8 @@ fn row_with(status: &str, visibility: &str, sched: Option<i64>, exp: Option<i64>
         description: "".into(),
         thumbnail: "".into(),
         body_font: "".into(),
+        builder_doc: "".into(),
+        builder_fonts: "".into(),
         status: status.into(),
         visibility: visibility.into(),
         password_hash: "".into(),
@@ -211,6 +213,25 @@ mod tests {
             normalize_status("published", millis_to_secs(ms).map(|_| i64::MAX)),
             "scheduled"
         );
+    }
+
+    #[test]
+    fn builder_surface_pins() {
+        // format allowlist covers the studio (publish + edit + API share it).
+        for f in ["", "markdown", "html", "builder"] {
+            assert!(crate::validate::post_content("x", f).is_empty(), "{f:?}");
+        }
+        assert!(!crate::validate::post_content("x", "pdf").is_empty());
+        assert!(crate::handler::posts::normalize_format("builder").is_ok());
+        // /elementor must stay a reserved app route (custom-domain gate 301s
+        // single-segment reserved paths to the main app).
+        assert!(crate::middleware::domain::is_reserved("elementor"));
+        // fonts link is deterministic (same doc -> same URL, snapshot parity).
+        let j = "[{\"family\":\"Inter\",\"weights\":[700, 400],\"italic\":false}]";
+        let a = crate::handler::posts::builder_fonts_link(j);
+        let b = crate::handler::posts::builder_fonts_link(j);
+        assert_eq!(a, b);
+        assert_eq!(a, "https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap", "{a}");
     }
 
     #[test]

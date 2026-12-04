@@ -117,8 +117,8 @@ pub fn post_content(content: &str, format: &str) -> Errors {
     if !required(content) {
         add(&mut e, "content", "content required");
     }
-    if !(format.is_empty() || format == "markdown" || format == "html") {
-        add(&mut e, "format", "format must be markdown or html");
+    if !(format.is_empty() || format == "markdown" || format == "html" || format == "builder") {
+        add(&mut e, "format", "format must be markdown, html, or builder");
     }
     e
 }
@@ -215,6 +215,7 @@ mod tests {
         assert!(post_content("body", "markdown").is_empty());
         assert!(post_content("", "markdown").contains_key("content"));
         assert!(!get(&post_content("b", "pdf"), "format").is_empty());
+        assert!(post_content("{}", "builder").is_empty());
         assert!(visibility("").is_empty() && visibility("private").is_empty());
         assert!(!get(&visibility("nope"), "visibility").is_empty());
         assert!(post_password("public", "", false).is_empty());

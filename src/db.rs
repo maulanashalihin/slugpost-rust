@@ -76,6 +76,7 @@ pub const REGISTERED: &[&str] = &[
     "00016_users_theme.sql",
     "00017_posts_body_font.sql",
     "00018_hot_path_indexes.sql",
+    "00019_posts_builder_doc.sql",
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
@@ -106,9 +107,12 @@ static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("../migrations/00016_users_theme.sql")).down("SELECT 1;"),
         // 00017 has no real down (SQLite can't drop a column): no-op.
         M::up(include_str!("../migrations/00017_posts_body_font.sql")).down("SELECT 1;"),
+        // 00018 indexes are droppable; keep the down symmetric.
         M::up(include_str!("../migrations/00018_hot_path_indexes.sql")).down(
             "DROP INDEX IF EXISTS idx_sessions_user; DROP INDEX IF EXISTS idx_pending_domains_user; DROP INDEX IF EXISTS idx_posts_expires_at; DROP INDEX IF EXISTS idx_users_api_key_hash;",
         ),
+        // 00019 has no real down (SQLite can't drop a column): no-op.
+        M::up(include_str!("../migrations/00019_posts_builder_doc.sql")).down("SELECT 1;"),
     ])
 });
 
