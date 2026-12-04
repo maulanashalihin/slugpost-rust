@@ -7,14 +7,35 @@
 
 Update my slugpost-rust app. Read ./deploy.env for SSH, path, service, port.
 
+Key facts (learned the hard way — do not improvise around these):
+- The binary on the server is a LOCAL cross-compile product, NOT a
+  server build. Never `cargo build` on the server.
+- A running binary cannot be overwritten ("Text file busy"): STOP the
+  service BEFORE `cp`, START after. `restart` is not enough.
+- `/opt/slugpost-rust` ownership is split: `.git/` belongs to the
+  login user (for pulls), everything else to `slugpost-rust`.
+  If git complains about ownership or the index, fix with the exact
+  commands in step 1 — do not `chown -R` the whole dir.
+
 Steps:
 1. SSH into the server. Verify the service is currently active
-   (`systemctl is-active slugpost-rust`) and note the deployed version
-   (`git -C /opt/slugpost-rust rev-parse --short HEAD` if it's a clone,
-   else skip). If the repo dir is not a clone, `git pull` it fresh —
-   it should mirror origin/main (runtime files come from the local
-   build below, the clone is only for reference/rollback).
-2. BACKUP FIRST (non-empty `sqlite3` output = backup needed):
+   (`systemctl is-active slugpost-rust`). Sync the reference clone:
+   ```
+   git config --global --add safe.directory /opt/slugpost-rust
+   cd /opt/slugpost-rust && git fetch origin && git rev-parse --short HEAD
+   git rev-parse --short origin/main
+   ```
+   If HEAD != origin/main, update the worktree (login user must own
+   `.git`; the two chowns below are the ONLY chowns allowed here):
+   ```
+   sudo chown -R $(whoami):$(whoami) /opt/slugpost-rust/.git
+   rm -f /opt/slugpost-rust/.git/index.lock
+   cd /opt/slugpost-rust && git reset --hard origin/main
+   ```
+   If reset still fails with "index file", delete the index and retry:
+   `rm -f /opt/slugpost-rust/.git/index && git reset --hard origin/main`.
+   Record both hashes (deployed vs new) for the final report.
+2. BACKUP FIRST:
    the app sets a 5s busy timeout, so a live backup is safe.
    ```
    DB=$(grep DB_PATH /etc/slugpost-rust.env | cut -d= -f2)
@@ -29,20 +50,38 @@ Steps:
    ```
    cargo build --release --target x86_64-unknown-linux-gnu
    ```
-   Verify `file target/.../release/slugpost-rust` says ELF x86-64.
-4. Upload + install (server):
-   `scp target/x86_64-unknown-linux-gnu/release/slugpost-rust
-   <ssh>:/tmp/slugpost-rust-server`, then
-   `sudo cp /tmp/slugpost-rust-server /opt/slugpost-rust/server`,
-   sync `web/` the same way as the first deploy, and
-   `chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust`.
+   Verify `file target/.../release/slugpost-rust` says ELF x86-64,
+   and record `md5sum` of the fresh binary.
+4. Upload + install (server). ORDER MATTERS — stop first:
+   ```
+   scp target/x86_64-unknown-linux-gnu/release/slugpost-rust <ssh>:/tmp/slugpost-rust-server
+   ```
+   then on the server:
+   ```
+   sudo systemctl stop slugpost-rust
+   sudo cp /tmp/slugpost-rust-server /opt/slugpost-rust/server
+   sudo chown slugpost-rust:slugpost-rust /opt/slugpost-rust/server
+   sudo chmod 755 /opt/slugpost-rust/server
+   ```
+   Sync `web/` the same way as the first deploy (rsync/scp + chown
+   `slugpost-rust:slugpost-rust`), then:
+   ```
+   sudo systemctl start slugpost-rust
+   ```
    No rebuild on the server, no toolchain needed there.
-5. `systemctl restart slugpost-rust`, wait 5s, verify:
+5. Wait 5s, verify:
    - `systemctl is-active slugpost-rust` → active
+   - `md5sum /opt/slugpost-rust/server` matches the local md5 from step 3
    - `curl http://localhost:<port>/healthz` → 200
    - journal shows the new boot + purge line (`journalctl -u slugpost-rust -n 5`)
    - spot-check one public page (e.g. `/login` → 200).
-6. If anything fails: `systemctl stop slugpost-rust`, restore the newest
-   pre-update backup over the DB path, `systemctl start slugpost-rust`,
-   and report what broke (paste the journal).
-7. Tell me the new commit hash, health check results, and backup kept.
+   A `Permission denied` bind on a low port means the unit lost its
+   `AmbientCapabilities=CAP_NET_BIND_SERVICE` lines — restore them
+   (see deploy prompt step 8), daemon-reload, start again.
+6. If anything fails: the new binary never replaced a running one
+   (step 4 stops first), so `systemctl start slugpost-rust` revives
+   the old setup. If the DB is suspect, stop, restore the newest
+   pre-update backup over the DB path, start, and report what broke
+   (paste the journal).
+7. Tell me the old→new commit hashes, the matching md5s, health check
+   results, and backup kept.
