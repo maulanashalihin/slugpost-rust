@@ -77,6 +77,7 @@ pub fn page(ctx: &Ctx, body: String) -> String {    Layout {
 pub struct RegisterT {
     pub top: String,
     pub flash_err: String,
+    pub next: String,
 }
 
 #[derive(TemplateSimple)]
@@ -92,6 +93,7 @@ pub struct AdminT {
 pub struct LoginT {
     pub top: String,
     pub flash_err: String,
+    pub next: String,
 }
 
 #[derive(TemplateSimple)]
@@ -117,6 +119,7 @@ pub struct ResetT {
 pub struct VerifyT {
     pub err: String,
     pub csrf: String,
+    pub sent: bool,
 }
 
 #[derive(TemplateSimple)]

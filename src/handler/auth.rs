@@ -32,17 +32,6 @@ fn redirect(loc: &str, mut headers: HeaderMap) -> Resp {
     (StatusCode::SEE_OTHER, headers, Html(String::new()))
 }
 
-fn page(title: &'static str, desc: &'static str, ctx: &Ctx, body: String) -> axum::response::Response {
-    let ctx = templates::Ctx {
-        title,
-        desc,
-        user: ctx.user.as_ref().map(|u| crate::templates::DisplayUser::new(u.display(), u.email.clone(), u.is_admin())),
-        csrf: ctx.csrf.clone(),
-        flash: ctx.flash.clone(),
-    };
-    Html(templates::page(&ctx, body)).into_response()
-}
-
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
@@ -103,7 +92,7 @@ async fn register_page(State(_s): State<AppState>, req: Request) -> axum::respon
         return redirect(safe_next(&next), h).into_response();
     }
     // Google-only standalone page (AuthLayout port) — no fondasi shell.
-    Html(templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) }))
+    Html(templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx), next }))
     .into_response()
 }
 
@@ -127,7 +116,7 @@ async fn register_post(
     let mut headers = HeaderMap::new();
     let errs = crate::validate::register(&f.email, &f.password);
     if !errs.is_empty() {
-        let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) });
+        let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx), next: String::new() });
         return (StatusCode::OK, headers, Html(b));
     }
     let hash = match auth::password::hash(&f.password) {
@@ -143,7 +132,7 @@ async fn register_post(
     let uid = match created {
         Ok(id) => id,
         Err(_) => {
-            let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx) });
+            let b = templates::s(templates::RegisterT { top: String::new(), flash_err: flash_err(&ctx), next: String::new() });
             return (StatusCode::OK, headers, Html(b));
         }
     };
@@ -168,9 +157,12 @@ async fn register_post(
     }
     let link = format!("{}/verify?token={raw}", s.cfg.base_url);
     let html = format!("<p>Click the link below to verify your email (valid for 24 hours):</p><p><a href=\"{link}\">{link}</a></p>");
-    crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Verify your fondasi account", &html, &link).await;
+    crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Verify your SlugPost account", &html, &link).await;
     mw::flash::set_flash(&mut headers, "info", "Account created — check your email to verify it.");
-    redirect("/login", headers)
+    // Keep the claim return URL across the email-verification hop: the
+    // login page threads it into the Google button / login form.
+    let dest = if f.next.is_empty() { "/login".to_string() } else { format!("/login?next={}", f.next) };
+    redirect(&dest, headers)
 }
 
 /// Error flash for the standalone Google-only auth pages (they render
@@ -179,16 +171,6 @@ fn flash_err(ctx: &Ctx) -> String {
     match &ctx.flash {
         Some(f) if f.kind == "error" => f.msg.clone(),
         _ => String::new(),
-    }
-}
-
-fn ctx_of(ctx: &Ctx, title: &'static str, desc: &'static str) -> templates::Ctx {
-    templates::Ctx {
-        title,
-        desc,
-        user: ctx.user.as_ref().map(|u| crate::templates::DisplayUser::new(u.display(), u.email.clone(), u.is_admin())),
-        csrf: ctx.csrf.clone(),
-        flash: ctx.flash.clone(),
     }
 }
 
@@ -210,7 +192,7 @@ async fn login_page(State(_s): State<AppState>, req: Request) -> axum::response:
         return redirect(safe_next(&next), h).into_response();
     }
     // Google-only standalone page (AuthLayout port) — no fondasi shell.
-    Html(templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx) }))
+    Html(templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx), next }))
     .into_response()
 }
 
@@ -235,11 +217,11 @@ async fn login_post(
     // Shape errors stay per-field; auth failures stay top-level (Go: TopError).
     let shape = crate::validate::login_format(&f.email, &f.password);
     if !shape.is_empty() {
-        let b = templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx) });
+        let b = templates::s(templates::LoginT { top: String::new(), flash_err: flash_err(&ctx), next: String::new() });
         return (StatusCode::OK, headers, Html(b));
     }
     let top = |_c: &Ctx, msg: &str| {
-        let b = templates::s(templates::LoginT { top: msg.into(), flash_err: flash_err(&ctx) });
+        let b = templates::s(templates::LoginT { top: msg.into(), flash_err: flash_err(&ctx), next: String::new() });
         (StatusCode::OK, HeaderMap::new(), Html(b))
     };
     let pool = s.pool.clone();
@@ -288,6 +270,7 @@ async fn logout(State(s): State<AppState>, req: Request) -> Resp {
 // the button hides and the routes answer 400.
 
 const OAUTH_STATE_COOKIE: &str = "oauth_state";
+const OAUTH_NEXT_COOKIE: &str = "oauth_next";
 
 /// Google endpoints. `GOOGLE_*_URL` env overrides exist for tests only
 /// (httptest-style local servers — no network in unit tests).
@@ -314,6 +297,22 @@ fn set_oauth_state(headers: &mut HeaderMap, state: &str, cfg: &crate::config::Co
     let secure = cfg.env == "prod"
         && req_headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
     let mut c = format!("{OAUTH_STATE_COOKIE}={state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600");
+    if secure {
+        c.push_str("; Secure");
+    }
+    headers.append(header::SET_COOKIE, c.parse().unwrap());
+}
+
+/// Remember a same-origin post-login destination (e.g. a claim link)
+/// across the Google round-trip. Filtered by safe_next on write and read.
+fn set_oauth_next(headers: &mut HeaderMap, next: &str, cfg: &crate::config::Config, req_headers: &HeaderMap) {
+    let dest = safe_next(next);
+    if dest == "/" {
+        return;
+    }
+    let secure = cfg.env == "prod"
+        && req_headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    let mut c = format!("{OAUTH_NEXT_COOKIE}={dest}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600");
     if secure {
         c.push_str("; Secure");
     }
@@ -453,13 +452,18 @@ async fn find_or_create_google(pool: &db::Pool, profile: GoogleProfile) -> Resul
     .await
 }
 
-async fn google_login(State(s): State<AppState>, ctx: Ctx) -> Resp {
+async fn google_login(
+    State(s): State<AppState>,
+    ctx: Ctx,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+) -> Resp {
     let mut headers = HeaderMap::new();
     if !s.cfg.google_enabled() {
         return (StatusCode::BAD_REQUEST, headers, Html("Google OAuth is not configured".to_string()));
     }
     let (state, _) = auth::token::new_token();
     set_oauth_state(&mut headers, &state, &s.cfg, &ctx.headers);
+    set_oauth_next(&mut headers, q.get("next").map(String::as_str).unwrap_or(""), &s.cfg, &ctx.headers);
     redirect(&google_auth_redirect(&s.cfg, &state), headers)
 }
 
@@ -480,7 +484,12 @@ async fn google_callback(
 ) -> Resp {
     let mut headers = HeaderMap::new();
     let stored = crate::cookies::get(&ctx.headers, OAUTH_STATE_COOKIE).unwrap_or_default();
+    let next = crate::cookies::get(&ctx.headers, OAUTH_NEXT_COOKIE).unwrap_or_default();
     clear_oauth_state(&mut headers);
+    headers.append(
+        header::SET_COOKIE,
+        format!("{OAUTH_NEXT_COOKIE}=; Path=/; Max-Age=0").parse().unwrap(),
+    );
     let fail = |mut headers: HeaderMap| {
         mw::flash::set_flash(&mut headers, "error", "Google sign-in failed. Please try again or use email.");
         redirect("/login", headers)
@@ -519,7 +528,7 @@ async fn google_callback(
     // Re-set the session cookie AFTER clearing oauth state: two Set-Cookie
     // headers coexist fine (append, not insert).
     set_session(&mut headers, &raw, exp, &s.cfg, &ctx.headers);
-    redirect("/", headers)
+    redirect(safe_next(&next), headers)
 }
 // --- forgot / reset ---
 async fn forgot_page(req: Request) -> axum::response::Response {
@@ -527,9 +536,10 @@ async fn forgot_page(req: Request) -> axum::response::Response {
     if logged_in(&ctx) {
         return redirect("/", HeaderMap::new()).into_response();
     }
-    page("forgot", "", &ctx, templates::s(templates::ForgotT {
+    Html(templates::s(templates::ForgotT {
         sent: false, csrf: ctx.csrf.clone(), email: String::new(), email_err: String::new(),
     }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -548,7 +558,7 @@ async fn forgot_post(
         let b = templates::s(templates::ForgotT {
             sent: false, csrf: ctx.csrf.clone(), email: f.email.clone(), email_err: "email invalid".into(),
         });
-        return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "forgot", ""), b)));
+        return (StatusCode::OK, headers, Html(b));
     }
     let pool = s.pool.clone();
     let email = f.email.clone();
@@ -566,20 +576,21 @@ async fn forgot_post(
         }
         let link = format!("{}/reset?token={raw}", s.cfg.base_url);
         let html = format!("<p>Click the link below to reset your password (valid for 1 hour):</p><p><a href=\"{link}\">{link}</a></p>");
-        crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Reset your fondasi password", &html, &link).await;
+        crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Reset your SlugPost password", &html, &link).await;
     }
     let b = templates::s(templates::ForgotT {
         sent: true, csrf: ctx.csrf.clone(), email: String::new(), email_err: String::new(),
     });
-    (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "forgot", ""), b)))
+    (StatusCode::OK, headers, Html(b))
 }
 
 async fn reset_page(axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, req: Request) -> axum::response::Response {
     let token = q.get("token").cloned().unwrap_or_default();
     let ctx = Ctx::from_request(&req);
-    page("reset", "", &ctx, templates::s(templates::ResetT {
+    Html(templates::s(templates::ResetT {
         csrf: ctx.csrf.clone(), token, password_err: String::new(), top: String::new(),
     }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
@@ -605,21 +616,21 @@ async fn reset_post(
             password_err: crate::validate::get(&shape, "password").to_string(),
             top: top.to_string(),
         });
-        return (StatusCode::OK, HeaderMap::new(), Html(templates::page(&ctx_of(&ctx, "reset", ""), b)));
+        return (StatusCode::OK, HeaderMap::new(), Html(b));
     }
-    let bad = |c: &Ctx, msg: &str| {
+    let bad = |msg: &str| {
         let b = templates::s(templates::ResetT {
             csrf: ctx.csrf.clone(), token: f.token.clone(),
             password_err: String::new(), top: msg.into(),
         });
-        (StatusCode::OK, HeaderMap::new(), Html(templates::page(&ctx_of(c, "reset", ""), b)))
+        (StatusCode::OK, HeaderMap::new(), Html(b))
     };
     let pool = s.pool.clone();
     let h = auth::token::hash_token(&f.token);
     let row = db::blocking(&pool, move |c| db::resets::get_reset(c, &h).map_err(|e| e.to_string())).await;
     let uid = match db::resets::valid(row.unwrap_or(None)) {
         Some(uid) => uid,
-        None => return bad(&ctx, "token expired or already used"),
+        None => return bad("token expired or already used"),
     };
     let hash = match auth::password::hash(&f.password) {
         Ok(h) => h,
@@ -658,12 +669,12 @@ async fn verify(
     }
     let raw = q.get("token").cloned().unwrap_or_default();
     let bad = |_req: &Request| {
-        let b = templates::s(templates::VerifyT { err: "link expired or already used — request a new one below".into(), csrf: ctx.csrf.clone() });
-        (StatusCode::OK, HeaderMap::new(), Html(templates::page(&ctx_of(&ctx, "verify", ""), b)))
+        let b = templates::s(templates::VerifyT { err: "link expired or already used — request a new one below".into(), csrf: ctx.csrf.clone(), sent: false });
+        (StatusCode::OK, HeaderMap::new(), Html(b))
     };
     if raw.is_empty() {
-        let b = templates::s(templates::VerifyT { err: "missing token".into(), csrf: ctx.csrf.clone() });
-        return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "verify", ""), b)));
+        let b = templates::s(templates::VerifyT { err: "missing token".into(), csrf: ctx.csrf.clone(), sent: false });
+        return (StatusCode::OK, headers, Html(b));
     }
     let pool = s.pool.clone();
     let h = auth::token::hash_token(&raw);
@@ -698,7 +709,7 @@ async fn verify_resend_page(State(s): State<AppState>, req: Request) -> axum::re
     if logged_in(&ctx) {
         return redirect("/", HeaderMap::new()).into_response();
     }
-    page("verify", "", &ctx, templates::s(templates::VerifyT { err: String::new(), csrf: ctx.csrf.clone() }))
+    Html(templates::s(templates::VerifyT { err: String::new(), csrf: ctx.csrf.clone(), sent: false })).into_response()
 }
 
 async fn verify_resend_post(
@@ -711,10 +722,10 @@ async fn verify_resend_post(
         return redirect("/", headers);
     }
     if !crate::validate::required(&f.email) || !crate::validate::is_email(&f.email) {
-        let b = templates::s(templates::ForgotT {
-            sent: false, csrf: ctx.csrf.clone(), email: f.email.clone(), email_err: "email invalid".into(),
+        let b = templates::s(templates::VerifyT {
+            err: "email invalid".into(), csrf: ctx.csrf.clone(), sent: false,
         });
-        return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "verify", ""), b)));
+        return (StatusCode::OK, headers, Html(b));
     }
     let pool = s.pool.clone();
     let email = f.email.clone();
@@ -733,13 +744,13 @@ async fn verify_resend_post(
             }
             let link = format!("{}/verify?token={raw}", s.cfg.base_url);
             let html = format!("<p>Click the link below to verify your email (valid for 24 hours):</p><p><a href=\"{link}\">{link}</a></p>");
-            crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Verify your fondasi account", &html, &link).await;
+            crate::jobs::send_mail(&s.pool, &s.mail, &f.email, "Verify your SlugPost account", &html, &link).await;
         }
     }
-    let b = templates::s(templates::ForgotT {
-        sent: true, csrf: ctx.csrf.clone(), email: String::new(), email_err: String::new(),
+    let b = templates::s(templates::VerifyT {
+        err: String::new(), csrf: ctx.csrf.clone(), sent: true,
     });
-    (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "verify", ""), b)))
+    (StatusCode::OK, headers, Html(b))
 }
 
 #[cfg(test)]
@@ -953,9 +964,9 @@ mod tests {
         for (uri, needle) in [
             ("/register", "Create account"),
             ("/login", "Sign in"),
-            ("/forgot", "forgot password"),
+            ("/forgot", "Reset password"),
             ("/reset?token=abc123", "abc123"),
-            ("/verify-resend", "verify email"),
+            ("/verify-resend", "Verify email"),
         ] {
             let (s, _, b) = req(&app, "GET", uri, &mut jar, None).await;
             assert!(s == StatusCode::OK && b.contains(needle), "{uri}: {b}");
@@ -1430,6 +1441,51 @@ mod oauth_tests {
         assert_eq!(s, StatusCode::OK);
         assert!(b.contains("wrong email or password"), "{b}");
         unstub_google();
+    }
+
+    #[tokio::test]
+    async fn claim_next_survives_google_oauth() {
+        let _env = stub_google(r#"{"id":"g9","email":"claimnext@t.id","name":"C"}"#).await;
+        let mut t = testsupport::T::new(true);
+        enable_google(&mut t);
+        // Register page threads the return URL into the Google button.
+        let (s, b) = t.get("/register?next=/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("/auth/google?next=/my-posts"), "{b}");
+        let (s, b) = t.get("/login?next=/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("/auth/google?next=/my-posts"), "{b}");
+        // OAuth start stores it in a short-lived cookie...
+        let (s, h, _) = t.get_full("/auth/google?next=/my-posts").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert!(h.get_all(axum::http::header::SET_COOKIE).iter()
+            .any(|v| v.to_str().unwrap().starts_with("oauth_next=/my-posts")), "{h:?}");
+        let loc = h.get(axum::http::header::LOCATION).unwrap().to_str().unwrap().to_string();
+        let state = loc.split("state=").nth(1).unwrap_or("").split('&').next().unwrap_or("").to_string();
+        // ...and the callback lands back on it (user now logged in).
+        let (s, h, _) = t.get_full(&format!("/auth/google/callback?code=authcode&state={state}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(axum::http::header::LOCATION).unwrap(), "/my-posts");
+        // Evil destinations still fall back to /.
+        let (s, h, _) = t.get_full("/auth/google?next=//evil").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert!(!h.get_all(axum::http::header::SET_COOKIE).iter()
+            .any(|v| v.to_str().unwrap().starts_with("oauth_next=")), "{h:?}");
+        unstub_google();
+    }
+
+    #[tokio::test]
+    async fn register_next_survives_verification() {
+        // Verification required: the claim return URL must survive the
+        // register -> verify -> login hop via /login?next=.
+        let mut t = testsupport::T::new(true);
+        let (s, h, _) = t.post("/register", "email=nv%40t.id&password=password123&next=/my-posts").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(axum::http::header::LOCATION).unwrap(), "/login?next=/my-posts");
+        let (s, b) = t.get("/login?next=/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("/auth/google?next=/my-posts"), "{b}");
+        // No next: unchanged behavior.
+        let (s, h, _) = t.post("/register", "email=nv2%40t.id&password=password123").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(axum::http::header::LOCATION).unwrap(), "/login");
     }
 
     #[tokio::test]
