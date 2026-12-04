@@ -532,7 +532,7 @@ fn cmd_js(root: &Path) -> i32 {
     // scripts — CSP blocks inline, so they ship as files).
     // vendor/alpine.js is pinned locally: CDN SRI drift once broke all
     // Alpine interactivity, and external upload-artifact URLs are banned.
-    for f in ["post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "settings.js", "domain_posts.js", "setting_domains.js", "assets.js", "api_key.js", "setting.js"] {
+    for f in ["post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "settings.js", "domain_posts.js", "setting_domains.js", "assets.js", "api_key.js", "setting.js", "ai.js", "ai_presets.js"] {
         if fs::copy(root.join("web/assets").join(f), root.join("web/static").join(f)).is_err() {
             println!("js: {f} copy failed");
             return 1;

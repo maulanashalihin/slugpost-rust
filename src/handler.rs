@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod ai;
 pub mod api;
 pub mod auth;
 pub mod domains;
@@ -166,6 +167,7 @@ pub fn router(state: AppState) -> Router {
         .merge(media::routes())
         .merge(seo::routes())
         .merge(setting::routes())
+        .merge(ai::routes())
         .merge(posts::routes())
         .layer(middleware::from_fn(mw::flash::load_flash))
         .layer(middleware::from_fn_with_state(state.pool.clone(), mw::session::load_user))

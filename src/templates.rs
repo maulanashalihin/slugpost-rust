@@ -213,6 +213,10 @@ pub struct PostViewT {
     pub thumbnail: String,
     pub has_thumbnail: bool,
     pub html_content: String,
+    /// Site theme of the author ("paper" default, "clean" variant).
+    pub site_theme: String,
+    /// Per-post body typeface override ("" = theme default, "sans" = sans).
+    pub body_font: String,
     pub code_css: String,
     pub code_css_dark: String,
     pub noindex: bool,
@@ -305,6 +309,7 @@ pub struct SettingsPostPayload {
     pub title: String,
     pub description: String,
     pub thumbnail: String,
+    pub body_font: String,
     pub format: String,
     pub domain: String,
     pub view_count: i64,
@@ -447,6 +452,7 @@ pub struct SettingT {
     pub avatar: String,
     pub initial: String,
     pub website: String,
+    pub theme: String,
 }
 
 #[derive(TemplateSimple)]
@@ -454,6 +460,10 @@ pub struct SettingT {
 pub struct ApiKeyT {
     pub has_key: bool,
 }
+
+#[derive(TemplateSimple)]
+#[template(path = "ai.stpl")]
+pub struct AiT {}
 
 #[derive(TemplateSimple)]
 #[template(path = "setting_domains.stpl")]

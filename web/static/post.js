@@ -51,7 +51,43 @@
 		});
 	}
 
+	// 5. Editorial drop cap: only a substantial opening paragraph gets one.
+	// A one-word / one-line lead (e.g. "mantap") with a 3.4em float looks
+	// broken, so gate on plain-text length. CSS targets .prose.dropcap.
+	function applyDropcap() {
+		var prose = document.querySelector('.prose');
+		if (!prose || prose.classList.contains('dropcap')) return;
+		// Clean site theme is doc-style: never a drop cap.
+		if (document.documentElement.dataset.site === 'clean') return;
+		var first = null;
+		for (var i = 0; i < prose.children.length; i++) {
+			if (prose.children[i].tagName === 'P') { first = prose.children[i]; break; }
+		}
+		if (!first) return;
+		var text = (first.textContent || '').trim();
+		if (text.length >= 120) prose.classList.add('dropcap');
+	}
+
+	// 6. Follow OS theme changes while the user has no manual override.
+	try {
+		var mq = window.matchMedia('(prefers-color-scheme: dark)');
+		var onSchemeChange = function () {
+			var manual = null;
+			try { manual = localStorage.getItem('slugpost-theme'); } catch (e) {}
+			if (manual !== 'light' && manual !== 'dark') syncIcons();
+		};
+		if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+		else if (mq.addListener) mq.addListener(onSchemeChange);
+	} catch (e) {}
+
 	document.addEventListener('scroll', onScroll, { passive: true });
+	// Sync icons/tables/dropcap as soon as the DOM is ready so the
+	// correct sun/moon shows before images finish loading.
+	document.addEventListener('DOMContentLoaded', function () {
+		syncIcons();
+		wrapTables();
+		applyDropcap();
+	});
 	window.addEventListener('load', function () {
 		onScroll();
 		var btn = document.getElementById('theme-toggle');
@@ -67,6 +103,7 @@
 		}
 		syncIcons();
 		wrapTables();
+		applyDropcap();
 	});
 	document.addEventListener('click', function (e) {
 		if (e.target.closest('#theme-toggle')) setTimeout(syncIcons, 0);

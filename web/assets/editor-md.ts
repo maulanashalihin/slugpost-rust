@@ -89,6 +89,8 @@ function injectHljs() {
 	let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 	let draftTimer: ReturnType<typeof setTimeout> | null = null;
 	let previewAbort: AbortController | null = null;
+	let aiAbort: AbortController | null = null;
+	let aiUndoTimer: ReturnType<typeof setTimeout> | null = null;
 	const wrapBox = new Compartment();
 	const themeBox = new Compartment();
 
@@ -120,6 +122,14 @@ function injectHljs() {
 		isDark: document.documentElement.classList.contains("dark"),
 		canUndo: false,
 		canRedo: false,
+		aiProviders: [] as Array<{ id: string; name: string; models: string[]; default_model: string; is_default: boolean }>,
+		aiProviderId: "",
+		aiModel: "",
+		aiOpen: false,
+		aiGate: false,
+		aiInstruction: "",
+		aiLoading: false,
+		showAiUndo: false,
 		lastPreviewed: "",
 		lastPreviewAt: 0,
 		hljsDone: false,
@@ -204,6 +214,156 @@ function injectHljs() {
 				redo(view);
 				view.focus();
 			}
+		},
+		aiSelectedProvider() {
+			const list = this.aiProviders as Array<{ id: string; name: string; models: string[]; default_model: string; is_default: boolean }>;
+			return list.find((p) => p.id === this.aiProviderId) || list[0];
+		},
+		aiModels() {
+			const p = this.aiSelectedProvider();
+			return (p && p.models) || [];
+		},
+		aiProviderChanged() {
+			const p = this.aiSelectedProvider();
+			this.aiModel = (p && (p.default_model || (p.models && p.models[0]) || "")) || "";
+		},
+		loadAiProviders() {
+			fetch("/api/ai/providers")
+				.then((r) => (r.ok ? r.json() : { providers: [] }))
+				.then((data) => {
+					this.aiProviders = (data && data.providers) || [];
+					if (this.aiProviders.length > 0 && !this.aiProviderId) {
+						const def = this.aiProviders.find((p) => p.is_default) || this.aiProviders[0];
+						this.aiProviderId = def.id;
+						this.aiModel = def.default_model || (def.models && def.models[0]) || "";
+					}
+				})
+				.catch(() => {});
+		},
+		openAi() {
+			if (this.aiProviders.length === 0) {
+				this.aiGate = true;
+				return;
+			}
+			if (!this.aiProviderId) this.aiProviderChanged();
+			this.aiInstruction = "";
+			this.aiOpen = true;
+		},
+		closeAi() {
+			if (aiAbort) {
+				aiAbort.abort();
+				aiAbort = null;
+			}
+			this.aiLoading = false;
+			this.aiOpen = false;
+		},
+		stopAi() {
+			if (aiAbort) {
+				aiAbort.abort();
+				aiAbort = null;
+			}
+			this.aiLoading = false;
+		},
+		async submitAi() {
+			const instruction = this.aiInstruction.trim();
+			if (!instruction || this.aiLoading) return;
+			const provider = this.aiSelectedProvider() as { id: string } | undefined;
+			if (!provider) return;
+			const model = this.aiModel || "";
+			if (!model) return;
+			this.aiOpen = false;
+			this.aiLoading = true;
+			if (view) {
+				const ctrl = new AbortController();
+				aiAbort = ctrl;
+				let acc = "";
+				const applyFull = (text: string) => {
+					if (!view) return;
+					view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+				};
+				try {
+					const res = await fetch("/api/ai/rewrite", {
+						method: "POST",
+						headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+						body: JSON.stringify({
+							provider_id: provider.id,
+							model,
+							mode: "improve",
+							text: view.state.doc.toString(),
+							instruction,
+							content_type: "markdown",
+						}),
+						signal: ctrl.signal,
+					});
+					if (!res.ok || !res.body) throw new Error("request failed");
+					const reader = res.body.getReader();
+					const decoder = new TextDecoder();
+					let buf = "";
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						buf += decoder.decode(value, { stream: true });
+						let idx: number;
+						while ((idx = buf.indexOf("\n\n")) >= 0) {
+							const frame = buf.slice(0, idx);
+							buf = buf.slice(idx + 2);
+							for (const ln of frame.split("\n")) {
+								const line = ln.endsWith("\r") ? ln.slice(0, -1) : ln;
+								if (!line.startsWith("data: ")) continue;
+								const payload = line.slice(6);
+								if (payload === "[DONE]") continue;
+								try {
+									const ev = JSON.parse(payload);
+									if (ev.delta) {
+										acc += ev.delta as string;
+										applyFull(acc);
+									} else if (ev.error) {
+										this.error = String(ev.error);
+									}
+								} catch {
+									/* partial JSON across frames is re-split below */
+								}
+							}
+						}
+					}
+					// trailing partial frame
+					if (buf.trim().startsWith("data: ")) {
+						try {
+							const ev = JSON.parse(buf.trim().slice(6));
+							if (ev.delta) {
+								acc += ev.delta as string;
+								applyFull(acc);
+							} else if (ev.error) {
+								this.error = String(ev.error);
+							}
+						} catch {
+							/* ignore */
+						}
+					}
+				} catch (e) {
+					if ((e as Error).name !== "AbortError") this.error = "AI request failed. Please try again.";
+				} finally {
+					if (aiAbort === ctrl) aiAbort = null;
+					this.aiLoading = false;
+					if (view) view.focus();
+					this.showAiUndo = true;
+					if (aiUndoTimer) clearTimeout(aiUndoTimer);
+					aiUndoTimer = setTimeout(() => {
+						this.showAiUndo = false;
+					}, 6000);
+					this.refreshHistory();
+				}
+			} else {
+				this.aiLoading = false;
+			}
+		},
+		undoAiEdit() {
+			if (view) {
+				undo(view);
+				view.focus();
+			}
+			this.showAiUndo = false;
+			if (aiUndoTimer) clearTimeout(aiUndoTimer);
 		},
 		wrap(before: string, after?: string) {
 			const s = this.sel();
@@ -445,6 +605,7 @@ function injectHljs() {
 		init() {
 			this.loadPrefs();
 			this.checkDraft();
+			this.loadAiProviders();
 			const mq = window.matchMedia("(max-width: 1023px)");
 			mq.addEventListener("change", (e: MediaQueryListEvent) => {
 				this.isNarrow = e.matches;
@@ -458,6 +619,10 @@ function injectHljs() {
 			});
 			obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 			window.addEventListener("keydown", (e: KeyboardEvent) => {
+				if (e.key === "Escape") {
+					if (this.aiOpen) this.closeAi();
+					else if (this.aiLoading) this.stopAi();
+				}
 				const mod = e.metaKey || e.ctrlKey;
 				if (!mod) return;
 				switch (e.key.toLowerCase()) {

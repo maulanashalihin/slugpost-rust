@@ -6,6 +6,7 @@ window.profileSettings = function () {
 			name: (root && root.dataset.name) || '',
 			website: (root && root.dataset.website) || '',
 			avatar: (root && root.dataset.avatar) || '',
+			theme: (root && root.dataset.theme) || 'paper',
 		},
 		saving: false,
 		uploading: false,
@@ -31,7 +32,7 @@ window.profileSettings = function () {
 			fetch('/setting/profile', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'x-csrf-token': this.csrfToken },
-				body: JSON.stringify({ name: this.form.name, avatar: this.form.avatar, website: this.form.website }),
+				body: JSON.stringify({ name: this.form.name, avatar: this.form.avatar, website: this.form.website, theme: this.form.theme }),
 			})
 				.then(function (r) {
 					return r.json().then(function (d) {

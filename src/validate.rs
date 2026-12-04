@@ -132,6 +132,24 @@ pub fn visibility(v: &str) -> Errors {
     e
 }
 
+/// Site theme value check (empty = leave unchanged).
+pub fn site_theme(v: &str) -> Errors {
+    let mut e = Errors::new();
+    if !(v.is_empty() || v == "paper" || v == "clean") {
+        add(&mut e, "theme", "theme must be paper or clean");
+    }
+    e
+}
+
+/// Per-post body typeface override (empty = theme default).
+pub fn body_font(v: &str) -> Errors {
+    let mut e = Errors::new();
+    if !(v.is_empty() || v == "sans") {
+        add(&mut e, "body_font", "body_font must be sans or empty");
+    }
+    e
+}
+
 /// Password rules when switching visibility: password visibility needs a
 /// password (new or already stored); other visibilities need none.
 pub fn post_password(v: &str, password: &str, has_existing: bool) -> Errors {
@@ -203,6 +221,10 @@ mod tests {
         assert!(post_password("password", "secret", false).is_empty());
         assert!(post_password("password", "", true).is_empty());
         assert!(!get(&post_password("password", "", false), "password").is_empty());
+        assert!(site_theme("").is_empty() && site_theme("paper").is_empty() && site_theme("clean").is_empty());
+        assert!(!get(&site_theme("nope"), "theme").is_empty());
+        assert!(body_font("").is_empty() && body_font("sans").is_empty());
+        assert!(!get(&body_font("serif"), "body_font").is_empty());
     }
 
     #[test]

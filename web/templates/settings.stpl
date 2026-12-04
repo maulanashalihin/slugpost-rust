@@ -111,6 +111,30 @@ Remove</button>
 </div>
 </section>
 <section class="mb-6">
+<h2 class="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-3 px-1">Appearance</h2>
+<div class="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 sm:p-7">
+<label class="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Body typeface</label>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<button type="button" @click="form.body_font = ''" class="relative flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-all" :class="form.body_font !== 'sans' ? 'border-slugpost-500 bg-slugpost-50/40 dark:bg-slugpost-500/5' : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700'">
+<span class="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-serif font-bold text-lg" :class="form.body_font !== 'sans' ? 'bg-slugpost-100 dark:bg-slugpost-500/15 text-slugpost-600 dark:text-slugpost-400' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-400'">Ag</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2"><p class="text-sm font-semibold text-neutral-900 dark:text-white">Theme default</p>
+<span x-show="form.body_font !== 'sans'"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slugpost-600 dark:text-slugpost-400"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+<p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Serif body, follows your site theme.</p>
+</div>
+</button>
+<button type="button" @click="form.body_font = 'sans'" class="relative flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-all" :class="form.body_font === 'sans' ? 'border-slugpost-500 bg-slugpost-50/40 dark:bg-slugpost-500/5' : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700'">
+<span class="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center font-sans font-bold text-lg" :class="form.body_font === 'sans' ? 'bg-slugpost-100 dark:bg-slugpost-500/15 text-slugpost-600 dark:text-slugpost-400' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-400'">Ag</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2"><p class="text-sm font-semibold text-neutral-900 dark:text-white">Sans</p>
+<span x-show="form.body_font === 'sans'"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slugpost-600 dark:text-slugpost-400"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+<p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Clean sans body for this post only.</p>
+</div>
+</button>
+</div>
+</div>
+</section>
+<section class="mb-6">
 <h2 class="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-3 px-1">Visibility</h2>
 <div class="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 sm:p-7">
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

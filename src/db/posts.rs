@@ -22,6 +22,8 @@ pub struct PostRow {
     pub view_count: i64,
     pub description: String,
     pub thumbnail: String,
+    /// Body typeface override: "" = theme default (serif), "sans" = sans.
+    pub body_font: String,
     pub status: String,
     pub visibility: String,
     pub password_hash: String,
@@ -51,6 +53,7 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
         view_count: r.get(9)?,
         description: r.get(10)?,
         thumbnail: r.get(11)?,
+        body_font: r.get(21).unwrap_or_default(),
         status: r.get(12)?,
         visibility: r.get(13)?,
         password_hash: r.get(14)?,
@@ -63,7 +66,7 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
     })
 }
 
-const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at";
+const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at, body_font";
 
 impl PostRow {
     /// Visible to anonymous visitors at `now` (epoch seconds).
@@ -200,14 +203,15 @@ pub struct SettingsUpdate<'a> {
     pub title: &'a str,
     pub description: &'a str,
     pub thumbnail: &'a str,
+    pub body_font: &'a str,
     pub visibility: &'a str,
     pub password_hash: &'a str,
 }
 
 pub fn update_settings(conn: &Connection, id: &str, u: &SettingsUpdate) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE posts SET slug=?, title=?, description=?, thumbnail=?, visibility=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        params![u.slug, u.title, u.description, u.thumbnail, u.visibility, u.password_hash, id],
+        "UPDATE posts SET slug=?, title=?, description=?, thumbnail=?, body_font=?, visibility=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![u.slug, u.title, u.description, u.thumbnail, u.body_font, u.visibility, u.password_hash, id],
     )?;
     Ok(())
 }
@@ -368,11 +372,12 @@ mod tests {
         super::update_settings(
             &c,
             &id,
-            &SettingsUpdate { slug: "u2", title: "NT2", description: "d", thumbnail: "t", visibility: "private", password_hash: "h" },
+            &SettingsUpdate { slug: "u2", title: "NT2", description: "d", thumbnail: "t", body_font: "sans", visibility: "private", password_hash: "h" },
         )
         .unwrap();
         let got = super::by_slug(&c, "u2", "").unwrap().unwrap();
         assert!(!got.is_indexed());
+        assert_eq!(got.body_font, "sans");
         super::increment_view(&c, &id).unwrap();
         super::increment_view(&c, &id).unwrap();
         let got = super::by_id(&c, &id).unwrap().unwrap();

@@ -129,6 +129,22 @@ pub fn update_profile(conn: &Connection, id: i64, name: &str, avatar: &str, webs
     Ok(())
 }
 
+/// Site theme for the author's post pages: "paper" (default) or "clean".
+/// Unknown/empty values fall back to "paper" at read time.
+pub fn theme(conn: &Connection, id: i64) -> rusqlite::Result<String> {
+    let t: String = conn.query_row("SELECT COALESCE(theme,'paper') FROM users WHERE id=?", params![id], |r| r.get(0))?;
+    Ok(match t.as_str() {
+        "clean" => "clean".to_string(),
+        _ => "paper".to_string(),
+    })
+}
+
+/// Set the user's site theme. Caller validates against `validate::site_theme`.
+pub fn set_theme(conn: &Connection, id: i64, theme: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE users SET theme=? WHERE id=?", params![theme, id])?;
+    Ok(())
+}
+
 /// Full row for the settings profile page.
 pub fn profile(conn: &Connection, id: i64) -> rusqlite::Result<Option<(String, String, String, String)>> {
     conn.query_row(
@@ -219,6 +235,17 @@ mod tests {
         assert!(linked.verified);
         // google_id is unique: a second user cannot take g2.
         assert!(super::create_google(&c, "h@t.id", "H", "g2").is_err());
+    }
+
+    #[test]
+    fn theme_roundtrip() {
+        let (_pool, c) = test_pool();
+        let id = super::create(&c, "th@t.id", "", "h").unwrap();
+        assert_eq!(super::theme(&c, id).unwrap(), "paper");
+        super::set_theme(&c, id, "clean").unwrap();
+        assert_eq!(super::theme(&c, id).unwrap(), "clean");
+        super::set_theme(&c, id, "paper").unwrap();
+        assert_eq!(super::theme(&c, id).unwrap(), "paper");
     }
 
     #[test]

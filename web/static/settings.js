@@ -22,6 +22,7 @@ window.settingsPage = function () {
 			title: post.title || '',
 			description: post.description || '',
 			thumbnail: post.thumbnail || '',
+			body_font: post.body_font || '',
 			visibility: originalVisibility,
 			password: '',
 			domain: post.domain || '',
@@ -64,6 +65,7 @@ window.settingsPage = function () {
 				f.title !== post.title ||
 				f.description !== (post.description || '') ||
 				f.thumbnail !== (post.thumbnail || '') ||
+				f.body_font !== (post.body_font || '') ||
 				f.visibility !== originalVisibility ||
 				(f.visibility === 'password' && f.password !== '' && f.password !== '-') ||
 				this.switchingAway ||
@@ -311,6 +313,7 @@ window.settingsPage = function () {
 					title: self2.form.title,
 					description: self2.form.description,
 					thumbnail: self2.form.thumbnail,
+					body_font: self2.form.body_font,
 					visibility: self2.form.visibility,
 				};
 				if (self2.form.visibility === 'password' && self2.form.password && self2.form.password !== '-') {

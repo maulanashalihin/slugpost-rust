@@ -28,12 +28,14 @@ rand = "0.8"
 base64 = "0.22"
 sha2 = "0.10"
 lettre = "0.11"
-reqwest = { version = "0.12", features = ["blocking", "json"] }
+reqwest = { version = "0.12", features = ["blocking", "json", "stream"] }
 sailfish = { version = "0.11", features = ["derive"] }
 ulid = "3"
 image = { version = "0.25.9", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 hex = "0.4.3"
 hmac = "0.12"
+bytes = "1.12.2"
+futures-core = "0.3.34"
 
 [dev-dependencies]
 tempfile = "3.27.0"

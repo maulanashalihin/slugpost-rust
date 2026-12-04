@@ -61,6 +61,8 @@ async fn profile_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse 
     let pool = s.pool.clone();
     let row = db::blocking(&pool, move |c| db::users::profile(c, user_id)).await.unwrap_or(None);
     let (name, email, avatar, website) = row.unwrap_or_default();
+    let pool = s.pool.clone();
+    let theme = db::blocking(&pool, move |c| db::users::theme(c, user_id)).await.unwrap_or_else(|_| "paper".to_string());
     let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".to_string());
     let body = templates::s(templates::SettingT {
         name: name.clone(),
@@ -69,6 +71,7 @@ async fn profile_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse 
         avatar,
         initial,
         website,
+        theme,
     });
     Html(templates::slug_page_with_title(&ctx.csrf, "Settings — SlugPost", super::posts::slug_user(&ctx), "", body)).into_response()
 }
@@ -81,6 +84,8 @@ struct ProfileBody {
     avatar: String,
     #[serde(default)]
     website: String,
+    #[serde(default)]
+    theme: String,
 }
 
 async fn save_profile(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<ProfileBody>) -> impl IntoResponse {
@@ -98,11 +103,21 @@ async fn save_profile(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::
     if !website.is_empty() && !(website.starts_with("http://") || website.starts_with("https://")) {
         return json_err(StatusCode::BAD_REQUEST, "website must start with http:// or https://").into_response();
     }
+    let theme = b.theme.trim().to_string();
+    if !crate::validate::site_theme(&theme).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "theme must be paper or clean").into_response();
+    }
     let pool = s.pool.clone();
-    let ok = db::blocking(&pool, move |c| db::users::update_profile(c, user_id, &name, b.avatar.trim(), &website))
-        .await
-        .is_ok();
-    if !ok {
+    let avatar = b.avatar.trim().to_string();
+    let res = db::blocking(&pool, move |c| {
+        db::users::update_profile(c, user_id, &name, &avatar, &website)?;
+        if !theme.is_empty() {
+            db::users::set_theme(c, user_id, &theme)?;
+        }
+        Ok::<(), rusqlite::Error>(())
+    })
+    .await;
+    if res.is_err() {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to save profile").into_response();
     }
     json_ok(serde_json::json!({"success": true})).into_response()
@@ -191,6 +206,17 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("true"), "{b}");
         let name: String = testsupport::q(&t.state, "SELECT name FROM users WHERE email='set@t.id'").await;
         assert_eq!(name, "Ada");
+        // site theme: default paper, invalid rejected, clean accepted.
+        let theme: String = testsupport::q(&t.state, "SELECT theme FROM users WHERE email='set@t.id'").await;
+        assert_eq!(theme, "paper");
+        let (s, _, b) = t.post_json("/setting/profile", "{\"theme\":\"nope\"}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("theme"), "{b}");
+        let (s, _, b) = t.post_json("/setting/profile", "{\"theme\":\"clean\"}").await;
+        assert!(s == StatusCode::OK && b.contains("true"), "{b}");
+        let theme: String = testsupport::q(&t.state, "SELECT theme FROM users WHERE email='set@t.id'").await;
+        assert_eq!(theme, "clean");
+        let (s, b) = t.get("/setting").await;
+        assert!(s == StatusCode::OK && b.contains("clean"), "{b}");
         // revoke → status false
         let (s, _, _) = t.post_json("/setting/api-key/revoke", "{}").await;
         assert_eq!(s, StatusCode::OK);

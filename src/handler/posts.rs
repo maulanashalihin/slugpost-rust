@@ -561,6 +561,14 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         }
         None => (String::new(), String::new()),
     };
+    // Site theme follows the author (paper default); anonymous posts render paper.
+    let site_theme = match p.author_id {
+        Some(id) => {
+            let pool = s.pool.clone();
+            db::blocking(&pool, move |c| db::users::theme(c, id)).await.unwrap_or_else(|_| "paper".to_string())
+        }
+        None => "paper".to_string(),
+    };
     let has_author = !author_name.trim().is_empty();
     let initial = author_name
         .chars()
@@ -572,10 +580,12 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
     let body = templates::s(templates::PostViewT {
         title: p.title.clone(),
         description: description.clone(),
-        has_description: !description.trim().is_empty(),
+        has_description: !p.description.trim().is_empty(),
         thumbnail: p.thumbnail.clone(),
         has_thumbnail: !p.thumbnail.is_empty(),
         html_content: html,
+        site_theme,
+        body_font: p.body_font.clone(),
         code_css: markdown::code_css_light().to_string(),
         code_css_dark: markdown::code_css_dark().to_string(),
         noindex: !p.is_indexed(),
@@ -823,6 +833,7 @@ async fn settings(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path
         title: p.title.clone(),
         description: p.description.clone(),
         thumbnail: p.thumbnail.clone(),
+        body_font: p.body_font.clone(),
         format: p.format.clone(),
         domain: p.domain.clone(),
         view_count: p.view_count,
@@ -859,6 +870,8 @@ struct UpdateSettingsRequest {
     #[serde(default)]
     thumbnail: String,
     #[serde(default)]
+    body_font: String,
+    #[serde(default)]
     visibility: String,
     #[serde(default)]
     password: String,
@@ -893,6 +906,9 @@ async fn update_settings(
     if !crate::validate::visibility(&req.visibility).is_empty() {
         return json_err(StatusCode::BAD_REQUEST, "invalid visibility; must be public, unlisted, password, or private").into_response();
     }
+    if !crate::validate::body_font(&req.body_font).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "invalid body_font; must be sans or empty").into_response();
+    }
     if !crate::validate::post_password(&req.visibility, &req.password, !p.password_hash.is_empty()).is_empty() {
         return json_err(StatusCode::BAD_REQUEST, "password is required for password-protected posts").into_response();
     }
@@ -925,6 +941,7 @@ async fn update_settings(
                 title: &title,
                 description: &req.description,
                 thumbnail: &req.thumbnail,
+                body_font: &req.body_font,
                 visibility: if req.visibility.is_empty() { &p.visibility } else { &req.visibility },
                 password_hash: &password_hash,
             },
@@ -1349,6 +1366,7 @@ mod tests {
                     title: "P",
                     description: "secret dek",
                     thumbnail: "",
+                    body_font: "",
                     visibility: "private",
                     password_hash: "",
                 },
@@ -1377,6 +1395,7 @@ mod tests {
                     title: "PW",
                     description: "",
                     thumbnail: "",
+                    body_font: "",
                     visibility: "password",
                     password_hash: &hash,
                 },
@@ -1533,6 +1552,25 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let (s, _) = t.get("/set-me-2").await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn site_theme_and_body_font() {
+        let mut t = testsupport::T::login("theme@t.id").await;
+        let (_id, token) = publish_owned(&mut t, "themed").await;
+        // Default: paper site theme, theme-default body typeface.
+        let (s, b) = t.get("/themed").await;
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"paper\" data-bodyfont=\"\">"), "{b}");
+        // Invalid body_font rejected.
+        let (s, _, _) = t.post_json(&format!("/themed/settings/{token}"), "{\"body_font\":\"serif\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // Sans body + clean site theme render as attributes.
+        let (s, _, b) = t.post_json(&format!("/themed/settings/{token}"), "{\"body_font\":\"sans\"}").await;
+        assert!(s == StatusCode::OK, "{b}");
+        let (s, _, b) = t.post_json("/setting/profile", "{\"theme\":\"clean\"}").await;
+        assert!(s == StatusCode::OK, "{b}");
+        let (s, b) = t.get("/themed").await;
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"clean\" data-bodyfont=\"sans\">"), "{b}");
     }
 
     #[tokio::test]

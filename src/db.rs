@@ -5,6 +5,7 @@ use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
+pub mod ai;
 pub mod assets;
 pub mod jobs;
 pub mod models;
@@ -72,6 +73,8 @@ pub const REGISTERED: &[&str] = &[
     "00013_ai_providers.sql",
     "00014_posts_edit_token.sql",
     "00015_pending_token.sql",
+    "00016_users_theme.sql",
+    "00017_posts_body_font.sql",
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
@@ -98,6 +101,10 @@ static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("../migrations/00014_posts_edit_token.sql")).down("SELECT 1;"),
         // 00015 has no real down (SQLite can't drop a column): no-op.
         M::up(include_str!("../migrations/00015_pending_token.sql")).down("SELECT 1;"),
+        // 00016 has no real down (SQLite can't drop a column): no-op.
+        M::up(include_str!("../migrations/00016_users_theme.sql")).down("SELECT 1;"),
+        // 00017 has no real down (SQLite can't drop a column): no-op.
+        M::up(include_str!("../migrations/00017_posts_body_font.sql")).down("SELECT 1;"),
     ])
 });
 
