@@ -14,6 +14,7 @@
  * load via t()). builder.tsx imports this file first.
  */
 import type { BuilderHost, DocState, MediaAsset, PageSettings } from './vendor/builder/builder/host'
+import { buildSeedDoc, seedPage } from './builder-seed'
 
 export interface StudioBootstrap {
   mode: 'edit' | 'studio'
@@ -88,8 +89,12 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; [k: 
 }
 
 export const slugpostHost: BuilderHost = {
-  loadDoc: () => boot.doc,
-  loadPage: () => boot.page,
+  // Stored doc first; studio also resumes a same-browser draft. The seed is
+  // the fallback — the vendored pursae defaults (initialDoc) must never
+  // surface. Edit mode never reads studio drafts (no cross-post leaks).
+  loadDoc: () =>
+    boot.doc ?? (boot.mode === 'studio' ? lsGet<DocState | null>('draft-doc', null) ?? buildSeedDoc() : buildSeedDoc()),
+  loadPage: () => boot.page ?? (boot.mode === 'studio' ? seedPage() : null),
   saveDraft(doc: DocState, page: PageSettings) {
     if (boot.mode === 'studio' || !boot.saveUrl) {
       lsSet('draft-doc', doc)

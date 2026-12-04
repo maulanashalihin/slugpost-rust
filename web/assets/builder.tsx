@@ -1,3 +1,4 @@
+import './builder-boot'
 import './builder-host'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

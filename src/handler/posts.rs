@@ -1033,14 +1033,21 @@ async fn builder_publish(
 
 /// Anonymous creation studio (like /publish, but the builder is the form).
 /// No post exists yet: drafts live in the browser, publish creates the row.
+/// The starter page mirrors web/assets/builder-seed.ts (the TS seed is the
+/// single source of copy; this only bootstraps page_json + <title>).
 async fn elementor(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    let page = serde_json::json!({
+        "title": "Welcome to Slugpost",
+        "slug": "",
+        "description": "Instant publishing: Markdown, HTML, and a visual builder. No account needed.",
+    });
     builder_shell(BuilderShell {
         ctx: &ctx,
         s: &s,
         mode: "studio",
         doc_json: "",
-        page_json: "",
-        title: "Untitled",
+        page_json: &page.to_string(),
+        title: "Welcome to Slugpost",
         save_url: "",
         publish_url: "/api/elementor/publish",
         exit_url: "/my-posts",
