@@ -8,7 +8,7 @@ use axum::{
 
 use crate::{auth::token, cookies};
 
-pub const CSRF_COOKIE: &str = "fondasi_csrf";
+pub const CSRF_COOKIE: &str = "slugpost_csrf";
 
 /// This request's CSRF token (populated by ensure_token, read by templates).
 #[derive(Clone)]

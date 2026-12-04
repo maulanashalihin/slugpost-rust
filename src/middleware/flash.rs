@@ -8,7 +8,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 use crate::cookies;
 
-const FLASH_COOKIE: &str = "fondasi_flash";
+const FLASH_COOKIE: &str = "slugpost_flash";
 
 /// Single-read flash (mirrors slugpost flash.Load): read from the cookie,
 /// placed into extensions, and cleared on the response.

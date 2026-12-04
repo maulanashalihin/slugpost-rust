@@ -2,7 +2,7 @@ use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 
-pub const SESSION_COOKIE: &str = "fondasi_session";
+pub const SESSION_COOKIE: &str = "slugpost_session";
 /// Classic session (register auto-login). Mirrors Go `SessionTTL` (30d).
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 3600;
 /// Plain login: 24h. `remember=1`: 90d. Mirrors Go LoginPost.

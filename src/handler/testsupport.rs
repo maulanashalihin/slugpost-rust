@@ -224,29 +224,29 @@ mod tests {
     #[test]
     fn set_cookies_sets_and_removes() {
         let mut jar = HashMap::new();
-        jar.insert("fondasi_session".to_string(), "abc".to_string());
+        jar.insert("slugpost_session".to_string(), "abc".to_string());
         jar.insert("other".to_string(), "1".to_string());
         // Max-Age=0 removes the cookie, others are untouched.
         let mut headers = HeaderMap::new();
         headers.append(
             header::SET_COOKIE,
-            HeaderValue::from_str("fondasi_session=; Path=/; Max-Age=0").unwrap(),
+            HeaderValue::from_str("slugpost_session=; Path=/; Max-Age=0").unwrap(),
         );
         set_cookies(&mut jar, &headers);
-        assert!(!jar.contains_key("fondasi_session"));
+        assert!(!jar.contains_key("slugpost_session"));
         assert_eq!(jar.get("other").unwrap(), "1");
         // Plain Set-Cookie (re)stores the value.
         let mut headers = HeaderMap::new();
         headers.append(
             header::SET_COOKIE,
-            HeaderValue::from_str("fondasi_session=xyz; Path=/; HttpOnly").unwrap(),
+            HeaderValue::from_str("slugpost_session=xyz; Path=/; HttpOnly").unwrap(),
         );
         set_cookies(&mut jar, &headers);
-        assert_eq!(jar.get("fondasi_session").unwrap(), "xyz");
+        assert_eq!(jar.get("slugpost_session").unwrap(), "xyz");
         // Malformed values are ignored without panicking.
         let mut headers = HeaderMap::new();
         headers.append(header::SET_COOKIE, HeaderValue::from_str("no-equals-here").unwrap());
         set_cookies(&mut jar, &headers);
-        assert_eq!(jar.get("fondasi_session").unwrap(), "xyz");
+        assert_eq!(jar.get("slugpost_session").unwrap(), "xyz");
     }
 }

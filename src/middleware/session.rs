@@ -91,7 +91,7 @@ mod tests {
         let (raw, hash) = crate::auth::token::new_token();
         let p2 = pool.clone();
         db::blocking(&p2, move |c| db::sessions::create(c, &hash, uid, db::sessions::expiry_secs(3600))).await.unwrap();
-        let req = Request::builder().uri("/").header("cookie", format!("fondasi_session={raw}")).body(axum::body::Body::empty()).unwrap();
+        let req = Request::builder().uri("/").header("cookie", format!("slugpost_session={raw}")).body(axum::body::Body::empty()).unwrap();
         let resp = app(pool.clone()).oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
         assert_eq!(&bytes[..], b"lu@t.id");
@@ -101,7 +101,7 @@ mod tests {
         db::blocking(&p3, move |c| {
             c.execute("UPDATE sessions SET expires_at=strftime('%s','now')-1", [])
         }).await.unwrap();
-        let req = Request::builder().uri("/").header("cookie", format!("fondasi_session={raw}")).body(axum::body::Body::empty()).unwrap();
+        let req = Request::builder().uri("/").header("cookie", format!("slugpost_session={raw}")).body(axum::body::Body::empty()).unwrap();
         let resp = app(pool.clone()).oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
         assert_eq!(&bytes[..], b"anon");
@@ -115,7 +115,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_token_is_anon() {
         let (pool, _) = test_pool();
-        let req = Request::builder().uri("/").header("cookie", "fondasi_session=doesnotexist").body(axum::body::Body::empty()).unwrap();
+        let req = Request::builder().uri("/").header("cookie", "slugpost_session=doesnotexist").body(axum::body::Body::empty()).unwrap();
         let resp = app(pool).oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
         assert_eq!(&bytes[..], b"anon");
@@ -126,7 +126,7 @@ mod tests {
         let (pool, conn) = test_pool();
         conn.execute("DROP TABLE sessions", []).unwrap();
         drop(conn);
-        let req = Request::builder().uri("/").header("cookie", "fondasi_session=whatever").body(axum::body::Body::empty()).unwrap();
+        let req = Request::builder().uri("/").header("cookie", "slugpost_session=whatever").body(axum::body::Body::empty()).unwrap();
         let resp = app(pool).oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
         assert_eq!(&bytes[..], b"anon");

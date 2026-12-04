@@ -1002,7 +1002,7 @@ mod tests {
 
     #[test]
     fn response_parsing() {
-        let raw = b"HTTP/1.1 302 Found\r\nLocation: /login\r\nSet-Cookie: fondasi_session=abc; Path=/; HttpOnly\r\nContent-Length: 5\r\n\r\nhello";
+        let raw = b"HTTP/1.1 302 Found\r\nLocation: /login\r\nSet-Cookie: slugpost_session=abc; Path=/; HttpOnly\r\nContent-Length: 5\r\n\r\nhello";
         let r = parse_response(raw).unwrap();
         assert_eq!(r.status, 302);
         assert_eq!(header(&r, "location"), Some("/login"));

@@ -57,7 +57,7 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p slugpost-dev -- <c
 
 ## Auth flows (do not break)
 
-- Register/login/logout: `fondasi_session` cookie, `Secure` only when prod + direct TLS/proxy `X-Forwarded-Proto: https`.
+- Register/login/logout: `slugpost_session` cookie, `Secure` only when prod + direct TLS/proxy `X-Forwarded-Proto: https`.
 - Email verification on by default (`REQUIRE_EMAIL_VERIFICATION=false` = auto-login). 24-hour single-use token; login is blocked until verified.
 - Forgot always succeeds (anti-enumeration); SHA256 reset token, 1h expiry, single-use; password change = delete all sessions.
 - CSRF active ONLY in prod (`enforce` flag); test prod via app env=prod + expect 400.

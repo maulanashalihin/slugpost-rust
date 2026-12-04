@@ -871,7 +871,7 @@ mod tests {
         let (s, h, _) = req(&app, "POST", "/register", &mut jar, Some("email=p%40t.id&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
         assert_eq!(h.get(header::LOCATION).unwrap(), "/");
-        assert!(jar.0.contains_key("fondasi_session"));
+        assert!(jar.0.contains_key("slugpost_session"));
         let (s, _, _) = req(&app, "GET", "/verify?token=x", &mut Jar(HashMap::new()), None).await;
         assert!(s == StatusCode::SEE_OTHER || s == StatusCode::FOUND);
     }
@@ -902,7 +902,7 @@ mod tests {
             .headers()
             .get_all(axum::http::header::SET_COOKIE)
             .iter()
-            .find_map(|v| v.to_str().ok()?.strip_prefix("fondasi_csrf=")?.split(';').next().map(str::to_string))
+            .find_map(|v| v.to_str().ok()?.strip_prefix("slugpost_csrf=")?.split(';').next().map(str::to_string))
             .expect("csrf cookie must be set");
         // header token (what app.js sends for bare hx-post) passes CSRF;
         // wrong password then re-renders login (200), not 400
@@ -910,7 +910,7 @@ mod tests {
             .uri("/login")
             .method("POST")
             .header("x-csrf-token", &tok)
-            .header(axum::http::header::COOKIE, format!("fondasi_csrf={tok}"))
+            .header(axum::http::header::COOKIE, format!("slugpost_csrf={tok}"))
             .header(axum::http::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(Body::from("email=a%40b.c&password=password123"))
             .unwrap();
@@ -1036,11 +1036,11 @@ mod tests {
         let (app, state, _tmp) = test_app(true);
         let mut jar = Jar(HashMap::new());
         register_verify_login(&app, &state, &mut jar, "lo%40t.id", "setup").await;
-        assert!(jar.0.contains_key("fondasi_session"));
+        assert!(jar.0.contains_key("slugpost_session"));
         let (s, h, _) = req(&app, "POST", "/logout", &mut jar, None).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
         assert_eq!(h.get(header::LOCATION).unwrap(), "/");
-        assert!(!jar.0.contains_key("fondasi_session"));
+        assert!(!jar.0.contains_key("slugpost_session"));
         // session is gone server-side: protected pages bounce to login
         let (s, h, _) = req(&app, "GET", "/admin", &mut jar, None).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
@@ -1133,7 +1133,7 @@ mod tests {
         let (s, h, _) = req(&app, "GET", &format!("/verify?token={raw}"), &mut Jar(HashMap::new()), None).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
         assert_eq!(h.get(header::LOCATION).unwrap(), "/login");
-        let flash = h.get_all(header::SET_COOKIE).iter().any(|v| v.to_str().unwrap().contains("fondasi_flash"));
+        let flash = h.get_all(header::SET_COOKIE).iter().any(|v| v.to_str().unwrap().contains("slugpost_flash"));
         assert!(flash, "verify success must set a flash cookie");
     }
 
