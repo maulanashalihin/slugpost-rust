@@ -66,6 +66,25 @@
 	display: none !important;
 }
 
+/* Smooth theme toggle (ported from v2 DarkModeToggle which adds
+   `transition-colors` to <html> after load). Applied temporarily by
+   theme.js during toggle so background/border/text cross-fade instead
+   of flashing. Respects reduced-motion. */
+@media (prefers-reduced-motion: no-preference) {
+	html.theme-anim,
+	html.theme-anim *,
+	html.theme-anim *::before,
+	html.theme-anim *::after {
+		transition:
+			background-color 0.25s ease,
+			border-color 0.25s ease,
+			color 0.25s ease,
+			fill 0.25s ease,
+			stroke 0.25s ease !important;
+		transition-delay: 0s !important;
+	}
+}
+
 /* htmx loading indicators: hidden until their request starts. */
 .htmx-indicator {
 	display: none;

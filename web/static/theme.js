@@ -34,6 +34,18 @@
   window.__fondasiTheme = {
     toggle: function () {
       var dark = !document.documentElement.classList.contains("dark");
+      // Cross-fade backgrounds/borders/text (see input.css .theme-anim).
+      // Skipped for reduced-motion users.
+      try {
+        if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+          var el = document.documentElement;
+          el.classList.add("theme-anim");
+          clearTimeout(window.__themeAnimT);
+          window.__themeAnimT = setTimeout(function () {
+            el.classList.remove("theme-anim");
+          }, 300);
+        }
+      } catch (e) {}
       document.documentElement.classList.toggle("dark", dark);
       try {
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
