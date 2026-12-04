@@ -6,3 +6,5 @@
  * Built by `just css` -> web/static/wb.css. */
 @import "./vendor/builder/builder/live/site.css";
 @source "./vendor/builder/builder";
+/* Editor-owned UI (media library dialog): plain TSX outside the vendor dir. */
+@source "./media-dialog.tsx";
