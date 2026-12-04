@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Editor dependencies for the slugpost Rust port. Bundled by esbuild (tools/dev `just js`) — no Node needed at runtime or on the server.",
-  "license": "MIT",
+  "license": "GPL-2.0-only",
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
     "@codemirror/commands": "6.10.4",
