@@ -139,7 +139,7 @@ Claim</a>
 </button>
 </div>
 <div class="flex-1 min-h-0 overflow-auto" :class="device === 'desktop' ? 'bg-white' : 'bg-[#16181d] p-4 sm:p-6'">
-<div x-show="device === 'desktop'"><iframe :srcdoc="previewDoc" class="w-full h-full border-0 bg-white" style="min-height:100%" title="Page preview" sandbox="allow-scripts"></iframe></div>
+<iframe x-show="device === 'desktop'" :srcdoc="previewDoc" class="w-full border-0 bg-white block" style="height:100%;min-height:100%" title="Page preview" sandbox="allow-scripts"></iframe>
 <div x-show="device !== 'desktop'" class="mx-auto h-full bg-white rounded-xl shadow-2xl ring-1 ring-white/10 overflow-hidden flex flex-col" :style="'width:' + (device === 'tablet' ? '768px' : '390px') + ';max-width:100%'">
 <div class="flex-shrink-0 h-7 bg-[#21252b] flex items-center justify-center gap-2">
 <span class="w-2 h-2 rounded-full bg-[#3e4451]"></span>
