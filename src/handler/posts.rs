@@ -1074,13 +1074,21 @@ async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req):
     if title.len() > 200 {
         title.truncate(200);
     }
+    // Honor a manual slug when given (same convention as /publish vs
+    // /api/publish: explicit slug is validated + 409 on collision, empty
+    // falls back to title-derived auto-slug with random suffixes).
+    let slug = req.page.get("slug").and_then(|s| s.as_str()).unwrap_or("").trim().to_string();
+    if !slug.is_empty() && !crate::validate::slug_format(&slug).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "slug must contain only lowercase letters, numbers, and hyphens").into_response();
+    }
+    let auto = slug.is_empty();
     let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
     let uid = ctx.user.as_ref().map(|u| u.id);
     match do_publish(
         &s,
         PublishRequest {
             content: builder_snapshot(&req.css, &req.html),
-            slug: String::new(),
+            slug,
             title,
             format: "builder".to_string(),
             status: "published".to_string(),
@@ -1091,7 +1099,7 @@ async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req):
             expires_at: 0,
         },
         uid,
-        true,
+        auto,
     )
     .await
     {
@@ -2052,6 +2060,13 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("Visual Builder") && b.contains("visual_builder.js"), "{b}");
     }
 
+    fn builder_publish_body_slug(title: &str, slug: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(&builder_publish_body(title)).unwrap();
+        let mut m = v.as_object().unwrap().clone();
+        m["page"] = serde_json::json!({"title": title, "slug": slug});
+        serde_json::Value::Object(m).to_string()
+    }
+
     fn builder_publish_body(title: &str) -> String {
         let doc = serde_json::json!({"sections": [{"id": "s1", "kind": "hero", "name": "Hero", "hidden": false, "content": {"title": "Hi"}, "items": [], "style": {"palette": "brand", "align": "center", "padding": 24, "titleSize": 40, "bodySize": 16, "hideOn": []}}]});
         let v = serde_json::json!({
@@ -2092,6 +2107,25 @@ mod tests {
         assert!(doc.contains("\"kind\":\"hero\""), "{doc}");
         let fonts: String = testsupport::q(&t.state, &format!("SELECT builder_fonts FROM posts WHERE slug='{slug}'")).await;
         assert!(fonts.contains("Inter"), "{fonts}");
+    }
+
+    #[tokio::test]
+    async fn builder_manual_slug_honored() {
+        let mut t = testsupport::T::new(true);
+        // Manual slug wins when provided.
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body_slug("Manual Slug", "cool")).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&v).unwrap()["slug"], "cool");
+        // Same manual slug collides with a clear 409.
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body_slug("Manual Slug", "cool")).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+        // Bad manual slug rejected with 400, not silently replaced.
+        let (s, _, _) = t.post_json("/api/elementor/publish", &builder_publish_body_slug("X", "Bad Slug!")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // Empty slug still auto-generates from the title.
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Auto From Title")).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert!(serde_json::from_str::<serde_json::Value>(&v).unwrap()["slug"].as_str().unwrap().starts_with("auto-from-title"), "{v}");
     }
 
     #[tokio::test]
