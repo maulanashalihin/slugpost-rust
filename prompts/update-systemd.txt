@@ -2,8 +2,8 @@
 #
 # Paste this file to your AI agent after pushing new code to GitHub.
 # The agent reads connection details from ./deploy.env (gitignored).
-# It backs up the DB first, then builds + restarts. Expect 3-8 minutes
-# (release build; incremental after the first deploy).
+# It backs up the DB first, then cross-builds locally + restarts.
+# Expect 1-3 minutes (local cross-compile ~1 min, upload + restart).
 
 Update my slugpost-rust app. Read ./deploy.env for SSH, path, service, port.
 
@@ -11,7 +11,9 @@ Steps:
 1. SSH into the server. Verify the service is currently active
    (`systemctl is-active slugpost-rust`) and note the deployed version
    (`git -C /opt/slugpost-rust rev-parse --short HEAD` if it's a clone,
-   else skip).
+   else skip). If the repo dir is not a clone, `git pull` it fresh —
+   it should mirror origin/main (runtime files come from the local
+   build below, the clone is only for reference/rollback).
 2. BACKUP FIRST (non-empty `sqlite3` output = backup needed):
    the app sets a 5s busy timeout, so a live backup is safe.
    ```
@@ -21,10 +23,20 @@ Steps:
    ```
    Keep max 3 pre-update backups; delete the oldest in the same cycle:
    `ls -1t /var/backups/slugpost-rust-pre-* | tail -n +4 | xargs -r rm -f`.
-3. Pull latest code in /opt/slugpost-rust (`git pull`), then rebuild:
-   `cargo build --release` (same user as first deploy).
-4. Copy the fresh binary + web dir into place (same as deploy step 5),
-   keeping ownership `slugpost-rust:slugpost-rust`.
+3. Cross-compile LOCALLY (repo root): same zig wrappers + env as the
+   first deploy (prompts/deploy-systemd.txt step 5 — recreate
+   /tmp/zigwrap if missing). Then:
+   ```
+   cargo build --release --target x86_64-unknown-linux-gnu
+   ```
+   Verify `file target/.../release/slugpost-rust` says ELF x86-64.
+4. Upload + install (server):
+   `scp target/x86_64-unknown-linux-gnu/release/slugpost-rust
+   <ssh>:/tmp/slugpost-rust-server`, then
+   `sudo cp /tmp/slugpost-rust-server /opt/slugpost-rust/server`,
+   sync `web/` the same way as the first deploy, and
+   `chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust`.
+   No rebuild on the server, no toolchain needed there.
 5. `systemctl restart slugpost-rust`, wait 5s, verify:
    - `systemctl is-active slugpost-rust` → active
    - `curl http://localhost:<port>/healthz` → 200
