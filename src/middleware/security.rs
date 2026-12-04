@@ -15,7 +15,7 @@ static FULL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new(||
     vec![
         (
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'unsafe-eval'; connect-src 'self'; form-action 'self'"),
+            HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: https://cdn.jsdelivr.net; font-src 'self' data:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net; form-action 'self'"),
         ),
         (HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff")),
         (header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN")),
@@ -45,10 +45,20 @@ static MINIMAL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new
 /// Cache-Control: all pages using this stack render user-specific content
 /// and CSRF forms, so shared caches must not store them and the browser
 /// must not serve stale copies (a cached form carries a dead CSRF token).
+///
+/// Raw-HTML post escape hatch: a handler may set `x-skip-csp: 1` (removed
+/// here) to serve author-supplied HTML byte-identical to v2, which sends
+/// no CSP at all for that content type. Only the post view uses it.
+/// (Editor pages used to need inline import-map hashes here; the editors
+/// are now esbuild bundles with vendored npm deps, so no hashes remain.)
 pub async fn security(req: Request, next: Next) -> Response {
     let mut resp = next.run(req).await;
     let h = resp.headers_mut();
+    let raw = h.remove("x-skip-csp").is_some();
     for (k, v) in FULL_HEADERS.iter() {
+        if raw && *k == header::CONTENT_SECURITY_POLICY {
+            continue;
+        }
         h.insert(k, v.clone());
     }
     // Default only: route-specific caching (e.g. immutable static assets)

@@ -478,6 +478,11 @@ fn cmd_js(root: &Path) -> i32 {
             return 1;
         }
     };
+    // Editor bundles need npm deps (one-time `npm install` in web/assets).
+    if !root.join("web/assets/node_modules").is_dir() {
+        println!("js: web/assets/node_modules missing — run `npm install` in web/assets first (see web/assets/package.json)");
+        return 1;
+    }
     // Bundle ESM (relative vendor imports resolve, like Go's esbuild API).
     // Falls back to a plain copy when bundling fails so a bundler edge
     // never blocks dev (mirrors Go bundleJS).
@@ -507,7 +512,37 @@ fn cmd_js(root: &Path) -> i32 {
         println!("js: theme.js copy failed");
         return 1;
     }
-    println!("js: web/static/app.js + theme.js rebuilt");
+    // Editors are bundled from npm-managed sources (web/assets/package.json
+    // + lockfile, node_modules gitignored). esbuild resolves node_modules
+    // from web/assets upward — single CodeMirror instance guaranteed.
+    for (src, out) in [("web/assets/editor-md.ts", "web/static/edit.js"), ("web/assets/editor-html.ts", "web/static/html_editor.js")] {
+        let st = Command::new(&es)
+            .args([src, "--bundle", "--minify", "--platform=browser", "--target=es2017", &format!("--outfile={out}")])
+            .current_dir(root)
+            .status();
+        match st {
+            Ok(s) if s.success() => {}
+            _ => {
+                println!("js: esbuild failed for {src} (run `npm install` in web/assets?)");
+                return 1;
+            }
+        }
+    }
+    // post.js etc. are standalone page scripts (ported from v2 inline
+    // scripts — CSP blocks inline, so they ship as files).
+    // vendor/alpine.js is pinned locally: CDN SRI drift once broke all
+    // Alpine interactivity, and external upload-artifact URLs are banned.
+    for f in ["post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "settings.js"] {
+        if fs::copy(root.join("web/assets").join(f), root.join("web/static").join(f)).is_err() {
+            println!("js: {f} copy failed");
+            return 1;
+        }
+    }
+    if fs::copy(root.join("web/assets/vendor/alpine.js"), root.join("web/static/alpine.js")).is_err() {
+        println!("js: alpine.js copy failed");
+        return 1;
+    }
+    println!("js: web/static/app.js + theme.js + page scripts rebuilt");
     0
 }
 
@@ -864,8 +899,8 @@ fn cmd_smoke(root: &Path, port: &str) -> i32 {
     println!("3. nav login ({s}): email tampil {}x", body.matches("agent@test.id").count());
     let (s, loc, _) = do_req("GET", "/login", "");
     println!("4. /login while authed: {s} {loc}");
-    let (s, _, _) = do_req("GET", "/todos", "");
-    println!("5. todos: {s}");
+    let (s, _, _) = do_req("GET", "/", "");
+    println!("5. home: {s}");
     0
 }
 

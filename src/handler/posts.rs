@@ -1,0 +1,1624 @@
+//! Slugpost post flows: publish (form + API), view, password gate, success.
+//! Port of v2 PostHandler + postService, rendered through Sailfish so the
+//! pages are byte-identical to the Svelte/templ originals.
+
+use std::collections::HashMap;
+
+use axum::{
+    Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{Html, IntoResponse},
+    routing::{get, post, put},
+};use serde::Deserialize;
+
+use super::{AppState, Ctx};
+use crate::{audit, auth, db, markdown, middleware as mw, templates};
+
+pub fn routes() -> Router<AppState> {
+    let authed = Router::new()
+        .route("/my-posts", get(my_posts))
+        .route_layer(axum::middleware::from_fn(super::require_auth));
+    Router::new()
+        .route("/publish", get(create).post(store))
+        .route("/api/publish", post(api_publish))
+        .route("/api/check-slug/{slug}", get(check_slug))
+        .route("/api/preview", post(preview))
+        .route("/success", get(success))
+        .route("/claim/{slug}", get(claim))
+        .route("/api/posts/{id}/delete", post(destroy))
+        .route("/api/posts/{id}/domain", put(move_domain))
+        .route("/{slug}/edit/{token}", get(edit).post(update))
+        .route("/{slug}/settings/{token}", get(settings).post(update_settings))
+        .route("/{slug}", get(show))
+        .route("/{slug}/password", post(prompt_password))
+        .merge(authed)
+}
+
+
+fn redirect(loc: &str, headers: HeaderMap) -> (StatusCode, HeaderMap, String) {
+    let mut h = headers;
+    h.insert(header::LOCATION, loc.parse().unwrap());
+    (StatusCode::SEE_OTHER, h, String::new())
+}
+
+fn json_ok(v: serde_json::Value) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/json")], v.to_string()).into_response()
+}
+
+fn json_err(status: StatusCode, msg: &str) -> impl IntoResponse {
+    (status, [(header::CONTENT_TYPE, "application/json")], format!("{{\"error\":{msg:?}}}")).into_response()
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// Host part of BASE_URL for the slug prefix + success display.
+pub fn main_host(base_url: &str) -> String {
+    let s = base_url.trim();
+    let s = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
+    s.split('/').next().unwrap_or(s).to_string()
+}
+
+fn slug_uid() -> String {
+    use rand::RngCore;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut b = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut b);
+    let rand = u128::from_be_bytes(b) & ((1u128 << 80) - 1);
+    ulid::Ulid::from_parts(now_ms, rand).to_string()
+}
+
+fn edit_token() -> (String, String) {
+    use rand::RngCore;
+    let mut b = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut b);
+    let raw: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    (raw.clone(), auth::token::hash_token(&raw))
+}
+
+fn slug_user(ctx: &Ctx) -> Option<templates::SlugUser> {
+    ctx.user.as_ref().map(|u| {
+        let avatar = u.avatar.clone();
+        templates::SlugUser::new(u.display(), u.email.clone(), avatar)
+    })
+}
+
+fn client_ip(ctx: &Ctx, s: &AppState) -> String {
+    mw::ip::real_ip(&ctx.headers, None, s.cfg.trust_proxy).to_string()
+}
+
+fn user_agent(ctx: &Ctx) -> String {
+    ctx.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
+}
+
+fn audit_publish(s: &AppState, ctx: &Ctx, event: &str, slug: &str, user_id: &str) {
+    audit::log(&s.cfg.db_path, event, slug, user_id, &client_ip(ctx, s), &user_agent(ctx));
+}
+
+/// Constant-time compare (password cookie vs stored hash).
+fn pw_cookie_ok(post_hash: &str, cookie: &str) -> bool {
+    if post_hash.is_empty() || cookie.is_empty() || post_hash.len() != cookie.len() {
+        return false;
+    }
+    post_hash.bytes().zip(cookie.bytes()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+}
+
+// --- publish form (SSR page) ---
+
+async fn create(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let uid = ctx.user.as_ref().map(|u| u.id);
+    let (domains, default_domain) = if let Some(id) = uid {
+        db::blocking(&pool, move |c| {
+            let hosts = db::domains::list_hosts_by_user(c, id)?;
+            let def = db::users::default_domain(c, id).unwrap_or_default();
+            Ok::<_, rusqlite::Error>((hosts, def))
+        })
+        .await
+        .unwrap_or_default()
+    } else {
+        (Vec::new(), String::new())
+    };
+    let show = !domains.is_empty();
+    let body = templates::s(templates::PublishT {
+        main_domain: main_host(&s.cfg.base_url),
+        domains,
+        default_domain,
+        show_domains: show,
+    });
+    Html(templates::slug_page(&ctx.csrf, slug_user(&ctx), "new", body))
+}
+
+#[derive(Deserialize, Default)]
+struct PublishRequest {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    format: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    domain: String,
+    #[serde(default)]
+    scheduled_at: i64,
+    #[serde(default)]
+    expires_at: i64,
+}
+
+fn normalize_format(f: &str) -> Result<&str, ()> {
+    if f.is_empty() {
+        return Ok("markdown");
+    }
+    if f == "markdown" || f == "html" { Ok(f) } else { Err(()) }
+}
+
+fn normalize_status(status: &str, scheduled_at: Option<i64>) -> String {
+    let mut st = if status.is_empty() { "published" } else { status };
+    if st == "published" {
+        if let Some(t) = scheduled_at {
+            if t > now_secs() {
+                st = "scheduled";
+            }
+        }
+    }
+    st.to_string()
+}
+
+fn millis_to_secs(ms: i64) -> Option<i64> {
+    if ms > 0 { Some(ms / 1000) } else { None }
+}
+
+struct Published {
+    id: String,
+    slug: String,
+    domain: String,
+    edit_token: String,
+}
+
+/// Shared create path for form + API publishes. Returns the public post row.
+async fn do_publish(
+    s: &AppState,
+    req: PublishRequest,
+    user_id: Option<i64>,
+    auto_slug: bool,
+) -> Result<Published, (StatusCode, String)> {
+    let err = |st: StatusCode, m: &str| (st, m.to_string());
+    if !crate::validate::post_content(&req.content, &req.format).is_empty() {
+        if req.content.trim().is_empty() {
+            return Err(err(StatusCode::BAD_REQUEST, "content is required"));
+        }
+        return Err(err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'"));
+    }
+    let format = normalize_format(&req.format).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'"))?;
+    let domain = db::domains::normalize(&req.domain);
+    if !domain.is_empty() {
+        let uid = user_id.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "publishing to a custom domain requires authentication"))?;
+        let pool = s.pool.clone();
+        let dom = domain.clone();
+        let owner: Option<i64> = db::blocking(&pool, move |c| {
+            Ok::<_, rusqlite::Error>(db::domains::by_host(c, &dom)?.map(|d| d.user_id))
+        })
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+        match owner {
+            None => return Err(err(StatusCode::NOT_FOUND, "custom domain not found or not verified")),
+            Some(o) if o != uid => return Err(err(StatusCode::FORBIDDEN, "you do not own this custom domain")),
+            _ => {}
+        }
+    }
+
+    let mut slug = req.slug.trim().to_string();
+    if slug.is_empty() {
+        if !auto_slug {
+            return Err(err(StatusCode::BAD_REQUEST, "slug is required"));
+        }
+        slug = auto_slug_for(s, &req, &domain).await?;
+    }
+    if !crate::validate::slug_format(&slug).is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "slug must contain only lowercase letters, numbers, and hyphens"));
+    }
+    let pool = s.pool.clone();
+    let (sg, dm) = (slug.clone(), domain.clone());
+    let taken: bool = db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    if taken {
+        return Err(err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one."));
+    }
+
+    let mut title = req.title.trim().to_string();
+    if title.is_empty() {
+        title = markdown::extract_title(&req.content, format);
+    }
+    if title.is_empty() {
+        title = slug.clone();
+    }
+    let scheduled_at = millis_to_secs(req.scheduled_at);
+    let expires_at = millis_to_secs(req.expires_at);
+    let status = normalize_status(&req.status, scheduled_at);
+    if !["published", "scheduled", "draft"].contains(&status.as_str()) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid status"));
+    }
+
+    let id = slug_uid();
+    let (raw_token, token_hash) = edit_token();
+    let author_id = user_id;
+    let pool = s.pool.clone();
+    let p = db::posts::NewPost {
+        id: id.clone(),
+        slug: slug.clone(),
+        domain: domain.clone(),
+        content: req.content,
+        title,
+        format: format.to_string(),
+        edit_token_hash: token_hash,
+        edit_token: raw_token.clone(),
+        author_id,
+        status,
+        scheduled_at,
+        expires_at,
+    };
+    db::blocking(&pool, move |c| db::posts::create(c, &p))
+        .await
+        .map_err(|_| err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one."))?;
+    Ok(Published { id, slug, domain, edit_token: raw_token })
+}
+
+fn public_url(domain: &str, slug: &str) -> String {
+    if domain.is_empty() { format!("/{slug}") } else { format!("https://{domain}/{slug}") }
+}
+
+/// Auto-slug: base from title/first-H1, then up to 10 suffixed candidates.
+async fn auto_slug_for(s: &AppState, req: &PublishRequest, domain: &str) -> Result<String, (StatusCode, String)> {
+    let err = |st: StatusCode, m: &str| (st, m.to_string());
+    let mut base = if !req.title.trim().is_empty() {
+        markdown::slugify(&req.title)
+    } else {
+        String::new()
+    };
+    if base.is_empty() {
+        let fmt = if req.format.is_empty() { "markdown" } else { &req.format };
+        base = markdown::slugify(&markdown::extract_title(&req.content, fmt));
+    }
+    if base.is_empty() {
+        base = format!("post-{}", now_secs());
+    }
+    if base.len() > 80 {
+        base.truncate(80);
+    }
+    let mut candidates = vec![base.clone()];
+    for _ in 0..10 {
+        candidates.push(format!("{}-{}", base, random_suffix()));
+    }
+    for slug in candidates {
+        if !crate::validate::slug_format(&slug).is_empty() {
+            continue;
+        }
+        let pool = s.pool.clone();
+        let (sg, dm) = (slug.clone(), domain.to_string());
+        let taken: bool = db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm))
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+        if !taken {
+            return Ok(slug);
+        }
+    }
+    Err(err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one."))
+}
+
+fn random_suffix() -> String {
+    use rand::Rng;
+    const ABC: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::thread_rng();
+    (0..4).map(|_| ABC[rng.gen_range(0..ABC.len())] as char).collect()
+}
+
+fn rate_limited(s: &AppState, ctx: &Ctx) -> Option<impl IntoResponse> {
+    let authed = ctx.user.is_some();
+    let key = match &ctx.user {
+        Some(u) => u.id.to_string(),
+        None => client_ip(ctx, s),
+    };
+    if s.publish_limit.allow(authed, &key) {
+        return None;
+    }
+    let msg = if authed { mw::publish_limit::AUTH_MSG } else { mw::publish_limit::ANON_MSG };
+    Some(json_err(StatusCode::TOO_MANY_REQUESTS, msg))
+}
+
+async fn store(State(s): State<AppState>, ctx: Ctx, axum::Json(req): axum::Json<PublishRequest>) -> impl IntoResponse {
+    if let Some(r) = rate_limited(&s, &ctx) {
+        return r.into_response();
+    }
+    let uid = ctx.user.as_ref().map(|u| u.id);
+    match do_publish(&s, req, uid, false).await {
+        Ok(p) => {
+            let uid_s = uid.map(|i| i.to_string()).unwrap_or_default();
+            audit_publish(&s, &ctx, "publish", &p.slug, &uid_s);
+            json_ok(serde_json::json!({
+                "success": true,
+                "post_id": p.id,
+                "slug": p.slug,
+                "domain": p.domain,
+                "public_url": public_url(&p.domain, &p.slug),
+                "edit_url": format!("/{}/edit/{}", p.slug, p.edit_token),
+                "edit_token": p.edit_token,
+            }))
+            .into_response()
+        }
+        Err((st, m)) => json_err(st, &m).into_response(),
+    }
+}
+
+async fn api_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req): axum::Json<PublishRequest>) -> impl IntoResponse {
+    if let Some(r) = rate_limited(&s, &ctx) {
+        return r.into_response();
+    }
+    let uid = ctx.user.as_ref().map(|u| u.id);
+    match do_publish(&s, req, uid, true).await {
+        Ok(p) => {
+            let uid_s = uid.map(|i| i.to_string()).unwrap_or_default();
+            audit_publish(&s, &ctx, "publish_api", &p.slug, &uid_s);
+            let pool = s.pool.clone();
+            let row = db::blocking(&pool, {
+                let id = p.id.clone();
+                move |c| db::posts::by_id(c, &id)
+            })
+            .await
+            .ok()
+            .flatten();
+            let post = match row {
+                Some(r) => api_post_json(&r, &p.edit_token, true),
+                None => serde_json::json!({"id": p.id, "slug": p.slug}),
+            };
+            (StatusCode::CREATED, [(header::CONTENT_TYPE, "application/json")], serde_json::json!({"success": true, "post": post}).to_string())
+                .into_response()
+        }
+        Err((st, m)) => json_err(st, &m).into_response(),
+    }
+}
+
+fn api_post_json(r: &db::posts::PostRow, edit_token: &str, with_content: bool) -> serde_json::Value {
+    let mut v = serde_json::json!({
+        "id": r.id,
+        "slug": r.slug,
+        "title": r.title,
+        "format": r.format,
+        "status": r.status,
+        "visibility": if r.visibility.is_empty() { "public".to_string() } else { r.visibility.clone() },
+        "description": r.description,
+        "thumbnail": r.thumbnail,
+        "view_count": r.view_count,
+        "author_id": r.author_id,
+        "edit_token": edit_token,
+        "domain": r.domain,
+        "public_url": public_url(&r.domain, &r.slug),
+        "edit_url": format!("/{}/edit/{}", r.slug, edit_token),
+        "created_at": r.created_at,
+        "updated_at": r.updated_at,
+    });
+    if with_content {
+        v["content"] = serde_json::Value::String(r.content.clone());
+    }
+    v
+}
+
+// --- slug check + preview ---
+
+async fn check_slug(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> impl IntoResponse {
+    let domain = db::domains::normalize(q.get("domain").map(String::as_str).unwrap_or(""));
+    let (available, message) = if !crate::validate::slug_format(&slug).is_empty() {
+        (false, "Slug must contain only lowercase letters, numbers, and hyphens".to_string())
+    } else {
+        let pool = s.pool.clone();
+        let (sg, dm) = (slug.clone(), domain.clone());
+        match db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm)).await {
+            Err(_) => {
+                return json_err(StatusCode::INTERNAL_SERVER_ERROR, "Error checking slug availability").into_response();
+            }
+            Ok(true) => (
+                false,
+                if domain.is_empty() {
+                    "This slug is already taken".to_string()
+                } else {
+                    "This slug is already taken on this domain".to_string()
+                },
+            ),
+            Ok(false) => (true, "This slug is available".to_string()),
+        }
+    };
+    json_ok(serde_json::json!({"available": available, "message": message})).into_response()
+}
+
+#[derive(Deserialize)]
+struct PreviewRequest {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    format: String,
+}
+
+async fn preview(axum::Json(req): axum::Json<PreviewRequest>) -> impl IntoResponse {
+    if req.content.trim().is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
+    }
+    let html = if req.format.eq_ignore_ascii_case("html") { req.content } else { markdown::render(&req.content) };
+    json_ok(serde_json::json!({
+        "success": true,
+        "html": html,
+        "chroma_css": markdown::code_css_light(),
+        "chroma_css_dark": markdown::code_css_dark(),
+    }))
+    .into_response()
+}
+
+// --- success page ---
+
+async fn success(State(s): State<AppState>, ctx: Ctx, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+    let (slug, token) = match (q.get("slug"), q.get("token")) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => (a.clone(), b.clone()),
+        _ => return redirect("/", HeaderMap::new()).into_response(),
+    };
+    let pool = s.pool.clone();
+    let hash = auth::token::hash_token(&token);
+    let claimed: Option<bool> = db::blocking(&pool, move |c| {
+        Ok::<_, rusqlite::Error>(db::posts::by_token_hash(c, &hash)?.filter(|p| p.slug == slug).map(|p| p.author_id.is_some()))
+    })
+    .await
+    .unwrap_or(None);
+    let is_claimed = claimed.unwrap_or(false);
+    // Domain for the public URL: look the post up again (cheap, cached page).
+    let pool = s.pool.clone();
+    let hash2 = auth::token::hash_token(&token);
+    let domain: String = db::blocking(&pool, move |c| {
+        Ok::<_, rusqlite::Error>(
+            db::posts::by_token_hash(c, &hash2)?.map(|p| p.domain).unwrap_or_default(),
+        )
+    })
+    .await
+    .unwrap_or_default();
+    let pub_url = public_url(&domain, &q["slug"]);
+    let edit_url = format!("/{}/edit/{}", q["slug"], token);
+    let body = templates::s(templates::SuccessT {
+        slug: q["slug"].clone(),
+        edit_token: token,
+        public_url: pub_url,
+        edit_url,
+        show_claim: ctx.user.is_some() && !is_claimed,
+    });
+    Html(templates::slug_page(&ctx.csrf, slug_user(&ctx), "", body)).into_response()
+}
+
+// --- public post view ---
+
+async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let sg = slug.clone();
+    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, ""))
+        .await
+        .unwrap_or(None);
+    let Some(p) = row else {
+        return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+    };
+    if !p.is_visible(now_secs()) {
+        return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+    }
+    let viewer = ctx.user.as_ref().map(|u| u.id);
+    match p.visibility.as_str() {
+        "private" => {
+            if viewer.is_none_or(|id| Some(id) != p.author_id) {
+                return (StatusCode::NOT_FOUND, Html("<h1>Post not found</h1>".to_string())).into_response();
+            }
+        }
+        "password" => {
+            let cookie = crate::cookies::get(&ctx.headers, &format!("post_pw_{slug}")).unwrap_or_default();
+            if !pw_cookie_ok(&p.password_hash, &cookie) {
+                let body = templates::s(templates::PasswordT { slug: slug.clone(), csrf: ctx.csrf.clone() });
+                return Html(templates::slug_page(&ctx.csrf, slug_user(&ctx), "", body)).into_response();
+            }
+        }
+        _ => {}
+    }
+
+    // Fire-and-forget view count (never blocks the response).
+    let pool2 = s.pool.clone();
+    let id = p.id.clone();
+    tokio::spawn(async move {
+        let _ = db::blocking(&pool2, move |c| db::posts::increment_view(c, &id)).await;
+    });
+
+    if p.format == "html" {
+        let mut resp = Html(p.content.clone()).into_response();
+        resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
+        return resp;
+    }
+
+    let html = markdown::render(&p.content);
+    let mut description = p.description.clone();
+    if description.trim().is_empty() {
+        description = markdown::preview(&p.content, 160);
+    }
+    let (author_name, author_website) = match p.author_id {
+        Some(id) => {
+            let pool = s.pool.clone();
+            db::blocking(&pool, move |c| db::users::author_display(c, id)).await.unwrap_or(None).unwrap_or_default()
+        }
+        None => (String::new(), String::new()),
+    };
+    let has_author = !author_name.trim().is_empty();
+    let initial = author_name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_default();
+    let is_default_og = p.thumbnail.is_empty();
+    let og_image = if is_default_og { "/public/og-image.webp".to_string() } else { p.thumbnail.clone() };
+    let body = templates::s(templates::PostViewT {
+        title: p.title.clone(),
+        description: description.clone(),
+        has_description: !description.trim().is_empty(),
+        thumbnail: p.thumbnail.clone(),
+        has_thumbnail: !p.thumbnail.is_empty(),
+        html_content: html,
+        code_css: markdown::code_css_light().to_string(),
+        code_css_dark: markdown::code_css_dark().to_string(),
+        noindex: !p.is_indexed(),
+        view_count: p.view_count,
+        created_fmt: templates::fmt_date(&p.created_at),
+        created_rfc: templates::fmt_rfc3339(&p.created_at),
+        updated_fmt: templates::fmt_date(&p.updated_at),
+        show_updated: p.updated_at != p.created_at,
+        author_name,
+        has_author,
+        has_website: !author_website.trim().is_empty(),
+        author_website,
+        author_initial: initial,
+        og_image,
+        is_default_og,
+        canonical_url: format!("/{slug}"),
+    });
+    Html(body).into_response()
+}
+
+// --- password gate ---
+
+#[derive(Deserialize)]
+struct PasswordRequest {
+    #[serde(default)]
+    password: String,
+}
+
+async fn prompt_password(
+    State(s): State<AppState>,
+    ctx: Ctx,
+    Path(slug): Path<String>,
+    axum::Json(req): axum::Json<PasswordRequest>,
+) -> impl IntoResponse {
+    if req.password.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "Password is required").into_response();
+    }
+    let pool = s.pool.clone();
+    let sg = slug.clone();
+    let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, ""))
+        .await
+        .unwrap_or(None);
+    let Some(p) = row else {
+        return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
+    };
+    if p.visibility != "password" || p.password_hash.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "Post is not password protected").into_response();
+    }
+    if !auth::password::verify(&p.password_hash, &req.password) {
+        return json_err(StatusCode::UNAUTHORIZED, "Incorrect password").into_response();
+    }
+    let secure = s.cfg.env == "prod"
+        && ctx.headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    let mut attrs = format!("Path=/{slug}; Max-Age={}; HttpOnly; SameSite=Lax", 365 * 24 * 3600);
+    if secure {
+        attrs.push_str("; Secure");
+    }
+    let mut h = HeaderMap::new();
+    h.append(header::SET_COOKIE, crate::cookies::set_cookie(&format!("post_pw_{slug}"), &p.password_hash, &attrs).parse().unwrap());
+    (StatusCode::OK, h, [(header::CONTENT_TYPE, "application/json")], "{\"success\":true}".to_string()).into_response()
+}
+
+// --- edit / settings (token-gated) ---
+
+/// Token-gated post lookup shared by edit + settings flows.
+async fn post_by_slug_token(
+    pool: &db::Pool,
+    slug: &str,
+    token: &str,
+) -> Result<db::posts::PostRow, StatusCode> {
+    let hash = auth::token::hash_token(token);
+    let row = db::blocking(pool, move |c| db::posts::by_token_hash(c, &hash))
+        .await
+        .unwrap_or(None);
+    match row {
+        Some(p) if p.slug == slug => Ok(p),
+        _ => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+fn edit_payload(p: &db::posts::PostRow) -> templates::EditPostPayload {
+    let title_or_untitled = if p.title.trim().is_empty() { "Untitled".to_string() } else { p.title.clone() };
+    templates::EditPostPayload {
+        id: p.id.clone(),
+        slug: p.slug.clone(),
+        title: p.title.clone(),
+        title_or_untitled,
+        content: p.content.clone(),
+        format: p.format.clone(),
+        domain: p.domain.clone(),
+        public_url: public_url(&p.domain, &p.slug),
+        view_count: p.view_count,
+        created_at: p.created_at.clone(),
+        updated_at: p.updated_at.clone(),
+    }
+}
+
+async fn edit(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(String, String)>) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid edit link</h1>".to_string())).into_response(),
+    };
+    let payload = edit_payload(&p);
+    let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let back_href = if ctx.user.is_some() { "/my-posts".to_string() } else { format!("/{}", p.slug) };
+    if p.format == "html" {
+        let body = templates::s(templates::HtmlEditorT {
+            post: payload,
+            post_json: payload_json,
+            slug: p.slug.clone(),
+            edit_token: token,
+            main_domain: main_host(&s.cfg.base_url),
+            back_href,
+            has_user: ctx.user.is_some(),
+            show_claim: ctx.user.is_some() && p.author_id.is_none(),
+            user_initial: slug_user(&ctx).map(|u| u.initial).unwrap_or_default(),
+            csrf: ctx.csrf.clone(),
+        });
+        return Html(body).into_response();
+    }
+    let body = templates::s(templates::EditT {
+        post: payload,
+        post_json: payload_json,
+        edit_token: token,
+        main_domain: main_host(&s.cfg.base_url),
+        back_href,
+        has_user: ctx.user.is_some(),
+        csrf: ctx.csrf.clone(),
+    });
+    Html(body).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct UpdatePostRequest {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    format: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    scheduled_at: i64,
+    #[serde(default)]
+    expires_at: i64,
+}
+
+async fn update(
+    State(s): State<AppState>,
+    Path((slug, token)): Path<(String, String)>,
+    axum::Json(req): axum::Json<UpdatePostRequest>,
+) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return json_err(StatusCode::NOT_FOUND, "Invalid edit link").into_response(),
+    };
+    if !crate::validate::post_content(&req.content, if req.format.is_empty() { &p.format } else { &req.format }).is_empty() {
+        if req.content.trim().is_empty() {
+            return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
+        }
+        return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown' or 'html'").into_response();
+    }
+    let format = if req.format.is_empty() { p.format.clone() } else { req.format.clone() };
+    let mut title = markdown::extract_title(&req.content, &format);
+    if title.is_empty() {
+        title = p.title.clone();
+    }
+    let scheduled_at = millis_to_secs(req.scheduled_at);
+    let expires_at = millis_to_secs(req.expires_at);
+    let mut status = if req.status.is_empty() { p.status.clone() } else { normalize_status(&req.status, scheduled_at) };
+    if !["published", "scheduled", "draft"].contains(&status.as_str()) {
+        return json_err(StatusCode::BAD_REQUEST, "invalid status").into_response();
+    }
+    if req.status.is_empty() {
+        status = p.status.clone();
+    }
+    let pool = s.pool.clone();
+    let id = p.id.clone();
+    let res = db::blocking(&pool, move |c| {
+        db::posts::update_content(
+            c,
+            &id,
+            &db::posts::ContentUpdate { content: &req.content, title: &title, format: &format, status: &status, scheduled_at, expires_at },
+        )
+    })
+    .await;
+    match res {
+        Ok(()) => json_ok(serde_json::json!({"success": true, "message": "Post updated successfully"})).into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
+    }
+}
+
+async fn settings(State(s): State<AppState>, ctx: Ctx, Path((slug, token)): Path<(String, String)>) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid settings link</h1>".to_string())).into_response(),
+    };
+    let uid = ctx.user.as_ref().map(|u| u.id);
+    let is_claimed = p.author_id.is_some();
+    let can_delete = uid.is_some_and(|id| Some(id) == p.author_id);
+    let mut visibility = p.visibility.clone();
+    if visibility.is_empty() {
+        visibility = "public".to_string();
+    }
+    let has_password = !p.password_hash.is_empty();
+    let mut verified_domains: Vec<String> = Vec::new();
+    if can_delete {
+        if let Some(id) = uid {
+            let pool = s.pool.clone();
+            verified_domains = db::blocking(&pool, move |c| db::domains::list_hosts_by_user(c, id))
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|d| !d.is_empty())
+                .collect();
+        }
+    }
+    let title = format!("Settings: {} - SlugPost", p.slug);
+    let main_domain = main_host(&s.cfg.base_url);
+    let mut domain_options = vec![templates::DomainOpt {
+        value: String::new(),
+        label: main_domain.clone(),
+        is_main: true,
+        is_active: p.domain.is_empty(),
+    }];
+    for d in &verified_domains {
+        domain_options.push(templates::DomainOpt {
+            value: d.clone(),
+            label: d.clone(),
+            is_main: false,
+            is_active: *d == p.domain,
+        });
+    }
+    let show_list = domain_options.len() > 1 || !p.domain.is_empty();
+    let payload = templates::SettingsPostPayload {
+        id: p.id.clone(),
+        slug: p.slug.clone(),
+        title: p.title.clone(),
+        description: p.description.clone(),
+        thumbnail: p.thumbnail.clone(),
+        format: p.format.clone(),
+        domain: p.domain.clone(),
+        view_count: p.view_count,
+        created_at: p.created_at.clone(),
+        updated_at: p.updated_at.clone(),
+    };
+    let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+    let body = templates::s(templates::SettingsT {
+        post: payload,
+        post_json: payload_json,
+        edit_token: token.clone(),
+        edit_url: format!("/{}/edit/{}", p.slug, token),
+        main_domain: main_host(&s.cfg.base_url),
+        is_claimed,
+        can_delete,
+        has_user: ctx.user.is_some(),
+        visibility,
+        has_password,
+        domain_options,
+        show_domain_list: show_list,
+        show_domains: can_delete,
+    });
+    Html(templates::slug_page_with_title(&ctx.csrf, &title, slug_user(&ctx), "", body)).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct UpdateSettingsRequest {
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    thumbnail: String,
+    #[serde(default)]
+    visibility: String,
+    #[serde(default)]
+    password: String,
+}
+
+async fn update_settings(
+    State(s): State<AppState>,
+    Path((slug, token)): Path<(String, String)>,
+    axum::Json(req): axum::Json<UpdateSettingsRequest>,
+) -> impl IntoResponse {
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return json_err(StatusCode::NOT_FOUND, "Invalid settings link").into_response(),
+    };
+    let mut new_slug = if req.slug.is_empty() { p.slug.clone() } else { req.slug.trim().to_string() };
+    if new_slug != p.slug {
+        if !crate::validate::slug_format(&new_slug).is_empty() {
+            return json_err(StatusCode::BAD_REQUEST, "slug must contain only lowercase letters, numbers, and hyphens").into_response();
+        }
+        let pool = s.pool.clone();
+        let (sg, dm) = (new_slug.clone(), p.domain.clone());
+        let taken: bool = db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm))
+            .await
+            .unwrap_or(true);
+        if taken {
+            return json_err(StatusCode::CONFLICT, "Slug already taken").into_response();
+        }
+    } else {
+        new_slug = p.slug.clone();
+    }
+    if !crate::validate::visibility(&req.visibility).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "invalid visibility; must be public, unlisted, password, or private").into_response();
+    }
+    if !crate::validate::post_password(&req.visibility, &req.password, !p.password_hash.is_empty()).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "password is required for password-protected posts").into_response();
+    }
+    // Password hashing per v2 rules.
+    let mut password_hash = p.password_hash.clone();
+    match req.visibility.as_str() {
+        "password" => {
+            if !req.password.is_empty() && req.password != "-" {
+                match auth::password::hash(&req.password) {
+                    Ok(h) => password_hash = h,
+                    Err(e) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
+                }
+            } else if password_hash.is_empty() {
+                return json_err(StatusCode::BAD_REQUEST, "password is required for password-protected posts").into_response();
+            }
+        }
+        "public" | "unlisted" | "private" if req.password == "-" => password_hash.clear(),
+        _ => {}
+    }
+    let pool = s.pool.clone();
+    let id = p.id.clone();
+    let title = if req.title.is_empty() { p.title.clone() } else { req.title.clone() };
+    let new_slug_resp = new_slug.clone();
+    let res = db::blocking(&pool, move |c| {
+        db::posts::update_settings(
+            c,
+            &id,
+            &db::posts::SettingsUpdate {
+                slug: &new_slug,
+                title: &title,
+                description: &req.description,
+                thumbnail: &req.thumbnail,
+                visibility: if req.visibility.is_empty() { &p.visibility } else { &req.visibility },
+                password_hash: &password_hash,
+            },
+        )
+    })
+    .await;
+    match res {
+        Ok(()) => json_ok(serde_json::json!({"success": true, "message": "Settings updated successfully", "new_slug": new_slug_resp}))
+            .into_response(),
+        Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
+    }
+}
+
+// --- claim ---
+
+async fn claim(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>, Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+    let token = q.get("token").cloned().unwrap_or_default();
+    if token.is_empty() {
+        return (StatusCode::BAD_REQUEST, Html("<h1>Invalid claim link</h1>".to_string())).into_response();
+    }
+    let pool = s.pool.clone();
+    let p = match post_by_slug_token(&pool, &slug, &token).await {
+        Ok(p) => p,
+        Err(_) => return (StatusCode::NOT_FOUND, Html("<h1>Invalid claim link</h1>".to_string())).into_response(),
+    };
+    let Some(uid) = ctx.user.as_ref().map(|u| u.id) else {
+        let dest = format!("/register?next=/claim/{slug}?token={token}");
+        return redirect(&dest, HeaderMap::new()).into_response();
+    };
+    // Already claimed (by anyone): just go to the editor.
+    if p.author_id.is_some() {
+        return redirect(&format!("/{slug}/edit/{token}"), HeaderMap::new()).into_response();
+    }
+    let pool = s.pool.clone();
+    let id = p.id.clone();
+    let _ = db::blocking(&pool, move |c| db::posts::claim(c, &id, uid)).await;
+    audit::log(&s.cfg.db_path, "claim", &slug, &uid.to_string(), &client_ip(&ctx, &s), &user_agent(&ctx));
+    redirect(&format!("/{slug}/edit/{token}"), HeaderMap::new()).into_response()
+}
+
+// --- my posts ---
+
+/// Visibility badge HTML (server-rendered so icons stay exact).
+fn vis_badge(v: &str) -> String {
+    let (label, icon, cls) = match v {
+        "unlisted" => (
+            "Unlisted",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/></svg>",
+            "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20",
+        ),
+        "password" => (
+            "Password",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/></svg>",
+            "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-500/20",
+        ),
+        "private" => (
+            "Private",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/></svg>",
+            "bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700",
+        ),
+        _ => (
+            "Public",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/></svg>",
+            "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20",
+        ),
+    };
+    format!("<span class=\"inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border backdrop-blur-sm {cls}\">{icon}{label}</span>")
+}
+
+/// "5m ago" style relative time (mirrors v2 formatRelative).
+fn rel_time(sqlite_dt: &str) -> String {
+    let now = now_secs();
+    let t = parse_sqlite_ts(sqlite_dt).unwrap_or(now);
+    let diff = now.saturating_sub(t);
+    if diff < 60 {
+        return "just now".to_string();
+    }
+    if diff < 3600 {
+        return format!("{}m ago", diff / 60);
+    }
+    if diff < 86400 {
+        return format!("{}h ago", diff / 3600);
+    }
+    let days = diff / 86400;
+    if days < 7 {
+        return format!("{days}d ago");
+    }
+    // Absolute fallback (SQLite has no tz name; render UTC date).
+    templates::fmt_date(sqlite_dt)
+}
+
+fn parse_sqlite_ts(s: &str) -> Option<i64> {
+    // "YYYY-MM-DD HH:MM:SS" UTC -> epoch. Manual math, no chrono.
+    let (d, t) = s.split_once([' ', 'T'])?;
+    let mut di = d.split('-');
+    let (y, m, day): (i64, i64, i64) =
+        (di.next()?.parse().ok()?, di.next()?.parse().ok()?, di.next()?.parse().ok()?);
+    let mut ti = t.split(':');
+    let (hh, mm, ss): (i64, i64, i64) =
+        (ti.next()?.parse().ok()?, ti.next().unwrap_or("0").parse().ok()?, ti.next().unwrap_or("0").parse().unwrap_or(0));
+    let days = days_since_epoch(y, m, day)?;
+    Some(days * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
+fn days_since_epoch(y: i64, m: i64, d: i64) -> Option<i64> {
+    if !(1970..=2100).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let (y, m) = if m <= 2 { (y - 1, m + 12) } else { (y, m) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m - 3) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146097 + doe - 719468)
+}
+
+async fn my_posts(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    let u = ctx.user.clone().unwrap();
+    let pool = s.pool.clone();
+    let uid = u.id;
+    let rows = db::blocking(&pool, move |c| db::posts::list_by_author(c, uid)).await.unwrap_or_default();
+    let total_views: i64 = rows.iter().map(|r| r.view_count).sum();
+    let items: Vec<templates::MyPostItem> = rows
+        .iter()
+        .map(|r| {
+            let mut v = r.visibility.clone();
+            if v.is_empty() {
+                v = "public".to_string();
+            }
+            let title_or_untitled = if r.title.trim().is_empty() { "Untitled".to_string() } else { r.title.clone() };
+            let fallback = if r.domain.is_empty() {
+                format!("{}/{}", main_host(&s.cfg.base_url), r.slug)
+            } else {
+                format!("{}/{}", r.domain, r.slug)
+            };
+            let desc_or_fallback = if r.description.trim().is_empty() { fallback } else { r.description.clone() };
+            templates::MyPostItem {
+                id: r.id.clone(),
+                slug: r.slug.clone(),
+                title: r.title.clone(),
+                title_or_untitled: title_or_untitled.clone(),
+                title_attr: title_or_untitled,
+                description: r.description.clone(),
+                desc_or_fallback,
+                thumbnail: r.thumbnail.clone(),
+                format: r.format.clone(),
+                status: r.status.clone(),
+                visibility: v.clone(),
+                vis_badge: vis_badge(&v),
+                domain: r.domain.clone(),
+                view_count: r.view_count,
+                edit_token: r.edit_token.clone(),
+                public_url: if r.domain.is_empty() {
+                    format!("/{}", r.slug)
+                } else {
+                    format!("https://{}/{}", r.domain, r.slug)
+                },
+                search_text: format!("{} {}", r.title.to_lowercase(), r.slug.to_lowercase()),
+                created_at: r.created_at.clone(),
+                updated_at: r.updated_at.clone(),
+                created_rfc: templates::fmt_rfc3339(&r.created_at),
+                updated_rfc: templates::fmt_rfc3339(&r.updated_at),
+                updated_rel: rel_time(&r.updated_at),
+            }
+        })
+        .collect();
+    // Edit tokens are bearer secrets: only the page owner (require_auth)
+    // sees them, scoped to their own posts.
+    let has_posts = !items.is_empty();
+    let total_posts = items.len();
+    let total_suffix = if total_posts == 1 { String::new() } else { "s".to_string() };
+    let body = templates::s(templates::MyPostsT {
+        items,
+        has_posts,
+        total_posts,
+        total_suffix,
+        total_views,
+    });
+    Html(templates::slug_page_with_title(&ctx.csrf, "My Posts — SlugPost", slug_user(&ctx), "posts", body)).into_response()
+}
+
+// --- author-guarded delete + domain move (dashboard / settings) ---
+
+async fn destroy(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) -> impl IntoResponse {
+    let Some(uid) = ctx.user.as_ref().map(|u| u.id) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required").into_response();
+    };
+    let pool = s.pool.clone();
+    let pid = id.clone();
+    let removed: bool = db::blocking(&pool, move |c| db::posts::delete_owned(c, &pid, uid))
+        .await
+        .unwrap_or(false);
+    if !removed {
+        return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
+    }
+    audit::log(&s.cfg.db_path, "delete", &id, &uid.to_string(), &client_ip(&ctx, &s), &user_agent(&ctx));
+    json_ok(serde_json::json!({"success": true, "message": "Post deleted successfully"})).into_response()
+}
+
+#[derive(Deserialize)]
+struct MoveDomainRequest {
+    #[serde(default)]
+    domain: String,
+}
+
+async fn move_domain(
+    State(s): State<AppState>,
+    ctx: Ctx,
+    Path(id): Path<String>,
+    axum::Json(req): axum::Json<MoveDomainRequest>,
+) -> impl IntoResponse {
+    let Some(uid) = ctx.user.as_ref().map(|u| u.id) else {
+        return json_err(StatusCode::UNAUTHORIZED, "Authentication required").into_response();
+    };
+    let dest = db::domains::normalize(&req.domain);
+    if !dest.is_empty() {
+        let pool = s.pool.clone();
+        let dd = dest.clone();
+        let owner: Option<i64> = db::blocking(&pool, move |c| {
+            Ok::<_, rusqlite::Error>(db::domains::by_host(c, &dd)?.map(|d| d.user_id))
+        })
+        .await
+        .unwrap_or(None);
+        match owner {
+            None => return json_err(StatusCode::NOT_FOUND, "Destination domain not found or not verified").into_response(),
+            Some(o) if o != uid => {
+                return json_err(StatusCode::FORBIDDEN, "You do not own the destination domain").into_response()
+            }
+            _ => {}
+        }
+    }
+    let pool = s.pool.clone();
+    let pid = id.clone();
+    let post = db::blocking(&pool, move |c| db::posts::by_id(c, &pid)).await.unwrap_or(None);
+    let Some(p) = post else {
+        return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
+    };
+    if p.author_id != Some(uid) {
+        return json_err(StatusCode::FORBIDDEN, "you can only move your own posts").into_response();
+    }
+    let pool = s.pool.clone();
+    let moved: bool = db::blocking(&pool, move |c| db::posts::move_domain(c, &id, &dest))
+        .await
+        .unwrap_or(false);
+    if !moved {
+        return json_err(
+            StatusCode::CONFLICT,
+            "Slug already taken in the destination domain; rename the post slug first",
+        )
+        .into_response();
+    }
+    json_ok(serde_json::json!({"success": true})).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testsupport;
+    use super::*;
+    use axum::http::StatusCode;
+
+    fn body(slug: &str, extra: &str) -> String {
+        format!("{{\"content\":\"# Hi\\n\\nbody\",\"slug\":\"{slug}\",\"format\":\"markdown\"{extra}}}")
+    }
+
+    async fn publish_anon(t: &mut testsupport::T, slug: &str) -> (StatusCode, serde_json::Value) {
+        let (s, _, b) = t.post_json("/publish", &body(slug, "")).await;
+        (s, serde_json::from_str(&b).unwrap())
+    }
+
+    #[tokio::test]
+    async fn publish_page_renders() {
+        let mut t = testsupport::T::new(true);
+        let (s, b) = t.get("/publish").await;
+        assert!(s == StatusCode::OK && b.contains("New Post") && b.contains("id=\"content\""), "{b}");
+        assert!(b.contains("csrf-token") && b.contains("/static/publish.js"), "{b}");
+        // No domains for a fresh user: no dropdown.
+        let mut t = testsupport::T::login("pub@t.id").await;
+        let (s, b) = t.get("/publish").await;
+        assert!(s == StatusCode::OK && !b.contains("Publish to"), "{b}");
+        // With a verified domain the dropdown appears.
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
+        let (s, b) = t.get("/publish").await;
+        assert!(s == StatusCode::OK && b.contains("Publish to") && b.contains("blog.example.com"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn form_publish_anon_flow() {
+        let mut t = testsupport::T::new(true);
+        let (s, v) = publish_anon(&mut t, "hello-world").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["success"], true);
+        assert_eq!(v["slug"], "hello-world");
+        assert_eq!(v["public_url"], "/hello-world");
+        let token = v["edit_token"].as_str().unwrap();
+        assert_eq!(token.len(), 32);
+        assert_eq!(v["edit_url"], format!("/hello-world/edit/{token}"));
+        // View renders markdown with title + excerpt + meta.
+        let (s, b) = t.get("/hello-world").await;
+        assert!(s == StatusCode::OK && b.contains("<h1>Hi</h1>"), "{b}");
+        assert!(b.contains("post-excerpt") || b.contains("body"), "{b}");
+        assert!(b.contains("og-image.webp") && b.contains("canonical"), "{b}");
+        // View count increments (fire-and-forget: poll briefly).
+        for _ in 0..50 {
+            let n: i64 = testsupport::q(&t.state, "SELECT view_count FROM posts WHERE slug='hello-world'").await;
+            if n >= 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let n: i64 = testsupport::q(&t.state, "SELECT view_count FROM posts WHERE slug='hello-world'").await;
+        assert!(n >= 1, "view count incremented, got {n}");
+        // Success page shows both links (no claim box for anon).
+        let (s, b) = t.get(&format!("/success?slug=hello-world&token={token}")).await;
+        assert!(s == StatusCode::OK && b.contains("Post published"), "{b}");
+        assert!(b.contains("/hello-world/edit/") && !b.contains("Claim this post"), "{b}");
+        // Bare /success redirects home.
+        let (s, h, _) = t.get_full("/success").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
+    }
+
+    #[tokio::test]
+    async fn publish_validation() {
+        // Authenticated (50/hr budget): validation failures also consume
+        // quota, like v2 where the limiter middleware runs first.
+        let mut t = testsupport::T::login("val@t.id").await;
+        let (s, _, b) = t.post_json("/publish", "{\"content\":\"\",\"slug\":\"x\"}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("content is required"), "{b}");
+        let (s, _, b) = t.post_json("/publish", "{\"content\":\"hi\",\"slug\":\"\"}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("slug is required"), "{b}");
+        let (s, _, b) = t.post_json("/publish", "{\"content\":\"hi\",\"slug\":\"BAD!\"}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("lowercase"), "{b}");
+        let (s, _, b) = t.post_json("/publish", "{\"content\":\"hi\",\"slug\":\"ok-one\",\"format\":\"pdf\"}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("invalid format"), "{b}");
+        // Same slug is taken (global namespace).
+        publish_anon(&mut t, "taken-slug").await;
+        let (s, _, b) = t.post_json("/publish", &body("taken-slug", "")).await;
+        assert!(s == StatusCode::CONFLICT && b.contains("already taken"), "{b}");
+        // Missing post is 404.
+        let (s, b) = t.get("/nope").await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("Post not found"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn api_publish_auto_slug() {
+        let mut t = testsupport::T::login("api@t.id").await;
+        let (s, h, b) = {
+            let r = t.post_json("/api/publish", "{\"content\":\"# Auto Title\\n\\nbody\"}").await;
+            (r.0, r.1, r.2)
+        };
+        assert_eq!(s, StatusCode::CREATED);
+        assert_eq!(h.get(header::CONTENT_TYPE).unwrap(), "application/json");
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!(v["success"], true);
+        assert_eq!(v["post"]["slug"], "auto-title");
+        assert_eq!(v["post"]["title"], "Auto Title");
+        assert_eq!(v["post"]["author_id"], 1);
+        // Second publish with the same title gets a suffixed slug.
+        let (s, _, b) = t.post_json("/api/publish", "{\"content\":\"# Auto Title\\n\\nmore\"}").await;
+        assert_eq!(s, StatusCode::CREATED);
+        let v2: serde_json::Value = serde_json::from_str(&b).unwrap();
+        let s2 = v2["post"]["slug"].as_str().unwrap();
+        assert!(s2.starts_with("auto-title-") && s2.len() > "auto-title-".len(), "{s2}");
+        // Custom domain without ownership fails for anon; works for owner.
+        let mut a = testsupport::T::new(true);
+        let (s, _, b) = a.post_json("/api/publish", "{\"content\":\"x\",\"slug\":\"d1\",\"domain\":\"blog.example.com\"}").await;
+        assert!(s == StatusCode::UNAUTHORIZED, "{b}");
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
+        let (s, _, b) =
+            t.post_json("/api/publish", "{\"content\":\"x\",\"slug\":\"d1\",\"domain\":\"blog.example.com\"}").await;
+        assert_eq!(s, StatusCode::CREATED);
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!(v["post"]["public_url"], "https://blog.example.com/d1");
+        // Main-namespace lookup ignores domain posts.
+        let (s, _) = t.get("/d1").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn check_slug_and_preview() {
+        let mut t = testsupport::T::new(true);
+        let (s, b) = t.get_json("/api/check-slug/ok-slug-1").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"available\":true") && b.contains("available"), "{b}");
+        publish_anon(&mut t, "ok-slug-1").await;
+        let (s, b) = t.get_json("/api/check-slug/ok-slug-1").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"available\":false") && b.contains("already taken"), "{b}");
+        let (s, b) = t.get_json("/api/check-slug/BAD").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"available\":false") && b.contains("lowercase"), "{b}");
+        let (s, b) = t.get_json("/api/check-slug/ok-slug-1?domain=blog.example.com").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"available\":true"), "{b}");
+        // Preview renders + returns highlight CSS for both themes.
+        let (s, _, b) = t.post_json("/api/preview", "{\"content\":\"# T\\n\\n```rust\\nfn a(){}\\n```\",\"format\":\"markdown\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("hlcode") && b.contains("chroma_css") && b.contains("tok-"), "{b}");
+        let (s, _, b) = t.post_json("/api/preview", "{\"content\":\"<h1>Raw</h1>\",\"format\":\"html\"}").await;
+        assert!(s == StatusCode::OK && b.contains("<h1>Raw</h1>"), "{b}");
+        let (s, _, _) = t.post_json("/api/preview", "{\"content\":\"\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn visibility_gates() {
+        let mut t = testsupport::T::login("vis@t.id").await;
+        // Private: anon 404, author 200.
+        let (s, v) = publish_anon(&mut t, "priv-post").await;
+        assert_eq!(s, StatusCode::OK);
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='priv-post'").await;
+        let pool = t.state.pool.clone();
+        let id2 = id.clone();
+        db::blocking(&pool, move |c| {
+            db::posts::update_settings(
+                c,
+                &id2,
+                &db::posts::SettingsUpdate {
+                    slug: "priv-post",
+                    title: "P",
+                    description: "secret dek",
+                    thumbnail: "",
+                    visibility: "private",
+                    password_hash: "",
+                },
+            )
+        })
+        .await
+        .unwrap();
+        let (s, b) = t.get("/priv-post").await;
+        assert!(s == StatusCode::OK && b.contains("noindex"), "{b}");
+        let mut anon = testsupport::T::anon(&t.state);
+        let (s, _) = anon.get("/priv-post").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let _ = v;
+        // Password: prompt page, wrong 401, correct sets cookie then 200.
+        let (s, v) = publish_anon(&mut t, "pw-post").await;
+        assert_eq!(s, StatusCode::OK);
+        let hash = crate::auth::password::hash("s3cret").unwrap();
+        let pool = t.state.pool.clone();
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='pw-post'").await;
+        db::blocking(&pool, move |c| {
+            db::posts::update_settings(
+                c,
+                &id,
+                &db::posts::SettingsUpdate {
+                    slug: "pw-post",
+                    title: "PW",
+                    description: "",
+                    thumbnail: "",
+                    visibility: "password",
+                    password_hash: &hash,
+                },
+            )
+        })
+        .await
+        .unwrap();
+        let (s, b) = anon.get("/pw-post").await;
+        assert!(s == StatusCode::OK && b.contains("Password required"), "{b}");
+        let (s, _, b) = anon.post_json("/pw-post/password", "{\"password\":\"nope\"}").await;
+        assert!(s == StatusCode::UNAUTHORIZED && b.contains("Incorrect"), "{b}");
+        let (s, h, _) = anon.post_json("/pw-post/password", "{\"password\":\"s3cret\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(h.get_all(header::SET_COOKIE).iter().any(|v| v.to_str().unwrap().contains("post_pw_pw-post")), "{h:?}");
+        let (s, b) = anon.get("/pw-post").await;
+        assert!(s == StatusCode::OK && b.contains("PW"), "{b}");
+        let _ = v;
+    }
+
+    #[tokio::test]
+    async fn html_posts_serve_raw_without_csp() {
+        let mut t = testsupport::T::new(true);
+        let (s, _, _) =
+            t.post_json("/publish", "{\"content\":\"<h1>Raw</h1><script>alert(1)</script>\",\"slug\":\"raw-one\",\"format\":\"html\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, h, b) = t.get_full("/raw-one").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("<h1>Raw</h1><script>alert(1)</script>"), "{b}");
+        assert!(h.get("content-security-policy").is_none(), "raw HTML posts bypass CSP like v2");
+    }
+
+    #[tokio::test]
+    async fn publish_rate_limited() {
+        let mut t = testsupport::T::new(true);
+        for i in 0..5 {
+            let (s, _) = publish_anon(&mut t, &format!("rl-{i}")).await;
+            assert_eq!(s, StatusCode::OK);
+        }
+        let (s, b) = publish_anon(&mut t, "rl-5").await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+        assert!(b["error"].as_str().unwrap().contains("Sign in to raise your limit"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn main_host_parsing() {
+        assert_eq!(super::main_host("https://slugpost.com"), "slugpost.com");
+        assert_eq!(super::main_host("http://localhost:8080"), "localhost:8080");
+        assert_eq!(super::main_host("https://example.com/a/b"), "example.com");
+        assert_eq!(super::main_host(""), "");
+    }
+
+    async fn publish_owned(t: &mut testsupport::T, slug: &str) -> (String, String) {
+        let (s, v) = publish_anon(t, slug).await;
+        assert_eq!(s, StatusCode::OK);
+        let token = v["edit_token"].as_str().unwrap().to_string();
+        (v["post_id"].as_str().unwrap().to_string(), token)
+    }
+
+    #[tokio::test]
+    async fn edit_page_and_update() {
+        let mut t = testsupport::T::login("ed@t.id").await;
+        let (_id, token) = publish_owned(&mut t, "edit-me").await;
+        // Markdown post gets the markdown editor shell.
+        let (s, b) = t.get("/edit-me/edit/invalidtoken1234567890123456").await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("Invalid edit link"), "{b}");
+        let (s, b) = t.get(&format!("/edit-me/edit/{token}")).await;
+        assert!(s == StatusCode::OK && b.contains("editor-host") && b.contains("id=\"editor-host\""), "{b}");
+        assert!(b.contains("/static/edit.js") && b.contains("Save"), "{b}");
+        // Update content + title re-extract.
+        let (s, _, b) = t.post_json(
+            &format!("/edit-me/edit/{token}"),
+            "{\"content\":\"# New Title\\n\\nbody two\",\"format\":\"markdown\"}",
+        )
+        .await;
+        assert!(s == StatusCode::OK && b.contains("updated"), "{b}");
+        let title: String = testsupport::q(&t.state, "SELECT title FROM posts WHERE slug='edit-me'").await;
+        assert_eq!(title, "New Title");
+        // Bad updates.
+        let (s, _, _) = t.post_json(&format!("/edit-me/edit/{token}"), "{\"content\":\"\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _, _) =
+            t.post_json(&format!("/edit-me/edit/{token}"), "{\"content\":\"x\",\"format\":\"pdf\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // HTML post gets the dark IDE editor.
+        let (s, _) = publish_anon(&mut t, "html-one").await;
+        assert_eq!(s, StatusCode::OK);
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='html-one'").await;
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, move |c| {
+            db::posts::update_content(
+                c,
+                &id,
+                &db::posts::ContentUpdate { content: "<h1>H</h1>", title: "H", format: "html", status: "published", scheduled_at: None, expires_at: None },
+            )
+        })
+        .await
+        .unwrap();
+        let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='html-one'").await;
+        let (s, b) = t.get(&format!("/html-one/edit/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("bg-[#282c34]") && b.contains("/static/html_editor.js"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn settings_page_and_update() {
+        let mut t = testsupport::T::login("set@t.id").await;
+        let (_id, token) = publish_owned(&mut t, "set-me").await;
+        let (s, b) = t.get("/set-me/settings/badtoken00000000000000000000").await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("Invalid settings link"), "{b}");
+        let (s, b) = t.get(&format!("/set-me/settings/{token}")).await;
+        assert!(s == StatusCode::OK && b.contains("Post Settings") && b.contains("/static/settings.js"), "{b}");
+        assert!(b.contains("Claimed") && b.contains("Delete this post"), "{b}");
+        // Update title + description.
+        let (s, _, b) = t.post_json(
+            &format!("/set-me/settings/{token}"),
+            "{\"title\":\"T2\",\"description\":\"D2\",\"visibility\":\"unlisted\"}",
+        )
+        .await;
+        assert!(s == StatusCode::OK && b.contains("new_slug"), "{b}");
+        let v: String = testsupport::q(&t.state, "SELECT visibility FROM posts WHERE slug='set-me'").await;
+        assert_eq!(v, "unlisted");
+        // Rename slug: view moves, old 404s.
+        let (s, _, b) = t.post_json(&format!("/set-me/settings/{token}"), "{\"slug\":\"set-me-2\"}").await;
+        assert!(s == StatusCode::OK && b.contains("set-me-2"), "{b}");
+        let (s, _) = t.get("/set-me").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, b) = t.get("/set-me-2").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("noindex"), "{b}");
+        // Slug taken + bad slug + bad visibility.
+        publish_anon(&mut t, "other-one").await;
+        let (s, _, _) = t.post_json(&format!("/set-me-2/settings/{token}"), "{\"slug\":\"other-one\"}").await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        let (s, _, _) = t.post_json(&format!("/set-me-2/settings/{token}"), "{\"slug\":\"BAD\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _, _) = t.post_json(&format!("/set-me-2/settings/{token}"), "{\"visibility\":\"nope\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // Password protect then clear.
+        let (s, _, _) =
+            t.post_json(&format!("/set-me-2/settings/{token}"), "{\"visibility\":\"password\"}").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _, _) = t.post_json(
+            &format!("/set-me-2/settings/{token}"),
+            "{\"visibility\":\"password\",\"password\":\"pw123\"}",
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, b) = t.get("/set-me-2").await;
+        assert!(s == StatusCode::OK && b.contains("Password required"), "{b}");
+        let (s, _, _) = t.post_json(
+            &format!("/set-me-2/settings/{token}"),
+            "{\"visibility\":\"public\",\"password\":\"-\"}",
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = t.get("/set-me-2").await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn my_posts_lists_owned() {
+        let mut t = testsupport::T::login("mp@t.id").await;
+        let (s, b) = t.get("/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("No posts yet"), "{b}");
+        publish_owned(&mut t, "mp-one").await;
+        publish_owned(&mut t, "mp-two").await;
+        let (s, b) = t.get("/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains("2 posts") && b.contains("mp-one"), "{b}");
+        assert!(b.contains("total views") || b.contains("total Views") || b.contains("views"), "{b}");
+        // Anon bounces to login.
+        let mut anon = testsupport::T::anon(&t.state);
+        let (s, h, _) = anon.get_full("/my-posts").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/login");
+    }
+
+    #[tokio::test]
+    async fn claim_flow() {
+        let mut anon = testsupport::T::new(true);
+        let (s, v) = publish_anon(&mut anon, "claim-me").await;
+        assert_eq!(s, StatusCode::OK);
+        let token = v["edit_token"].as_str().unwrap().to_string();
+        // Anon claim redirects to register with return URL.
+        let (s, h, _) = anon.get_full(&format!("/claim/claim-me?token={token}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert!(h.get(header::LOCATION).unwrap().to_str().unwrap().contains("/register?next="), "{h:?}");
+        // Bad token 404s.
+        let (s, _) = anon.get("/claim/claim-me?token=bad").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // Authed claim assigns + redirects to editor (same DB: register on
+        // the anon client's state, since T::login makes a fresh DB).
+        let mut t = testsupport::T::anon(&anon.state);
+        let (s, _, _) = t.post("/register", "email=claim%40t.id&password=password123").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        let (raw, hash) = crate::auth::token::new_token();
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, move |c| {
+            let uid: i64 = c.query_row("SELECT id FROM users WHERE email='claim@t.id'", [], |r| r.get(0))?;
+            crate::db::resets::create_verification(c, &hash, uid)?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .await
+        .unwrap();
+        let (s, _) = t.get(&format!("/verify?token={raw}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        let (s, _, _) = t.post("/login", "email=claim%40t.id&password=password123").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        let (s, h, _) = t.get_full(&format!("/claim/claim-me?token={token}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), &format!("/claim-me/edit/{token}"));
+        let owner: Option<i64> =
+            testsupport::q(&t.state, "SELECT author_id FROM posts WHERE slug='claim-me'").await;
+        assert!(owner.is_some());
+        // Re-claim is idempotent (already claimed -> editor).
+        let (s, _, _) = t.get_full(&format!("/claim/claim-me?token={token}")).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        // Logged-in user's own my-posts now lists it with working edit links.
+        let (s, b) = t.get("/my-posts").await;
+        assert!(s == StatusCode::OK && b.contains(&format!("/claim-me/edit/{token}")), "{b}");
+        // Author can delete; anon/other cannot.
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='claim-me'").await;
+        let (s, _, _) = anon.post_json(&format!("/api/posts/{id}/delete"), "").await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _, b) = t.post_json(&format!("/api/posts/{id}/delete"), "").await;
+        assert!(s == StatusCode::OK && b.contains("deleted"), "{b}");
+        let (s, _) = t.get("/claim-me").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn move_domain_guards() {
+        let mut t = testsupport::T::login("mv@t.id").await;
+        let (pid, token) = publish_owned(&mut t, "mv-post").await;
+        let _ = token;
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, |c| db::domains::create(c, "mv.example.com", 1)).await.unwrap();
+        // Anon cannot move.
+        let mut anon = testsupport::T::anon(&t.state);
+        let (s, _, _) = anon.put_json(&format!("/api/posts/{pid}/domain"), "{\"domain\":\"mv.example.com\"}").await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        // Move works for owner+owned domain.
+        let (s, _, b) = t.put_json(&format!("/api/posts/{pid}/domain"), "{\"domain\":\"mv.example.com\"}").await;
+        assert!(s == StatusCode::OK && b.contains("true"), "{b}");
+        let (s, _) = t.get("/mv-post").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // Unknown destination 404s.
+        let (s, _, _) = t.put_json(&format!("/api/posts/{pid}/domain"), "{\"domain\":\"nope.example\"}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // Settings page offers the domain radio for the owner.
+        let tok: String = testsupport::q(&t.state, "SELECT edit_token FROM posts WHERE slug='mv-post'").await;
+        let (s, b) = t.get(&format!("/mv-post/settings/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("mv.example.com"), "{b}");
+    }
+}

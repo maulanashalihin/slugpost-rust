@@ -1,0 +1,188 @@
+<!DOCTYPE html><html lang="en" class="h-full"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Edit: <%= post.title_or_untitled %> - SlugPost</title>
+<meta name="csrf-token" content="<%= csrf %>"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<script defer src="<%= crate::assets::path("alpine.js") %>"></script>
+<script src="<%= crate::assets::path("app.js") %>"></script>
+<link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
+<style>
+.toolbar-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;color:#525252;transition:all .15s}
+.toolbar-btn:hover{background-color:#f3f4f6;color:#111827}
+.dark .toolbar-btn{color:#a3a3a3}
+.dark .toolbar-btn:hover{background-color:rgba(255,255,255,.08);color:#fafafa}
+.toolbar-btn:disabled{opacity:.35;cursor:not-allowed}
+.toolbar-btn:disabled:hover{background-color:transparent;color:inherit}
+.dark .toolbar-btn:disabled:hover{background-color:transparent;color:#a3a3a3}
+.viewmode-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:500;color:#737373;transition:all .15s}
+.viewmode-btn:hover{color:#262626}
+.viewmode-btn.active{background-color:#fff;color:#3b82f6;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.dark .viewmode-btn{color:#a3a3a3}
+.dark .viewmode-btn:hover{color:#fafafa}
+.dark .viewmode-btn.active{background-color:#262626;color:#60a5fa}
+.cm-editor{height:100%}
+.cm-scroller{overflow:auto}
+.prose-slugpost{--sp-fg:#1a1a1a;--sp-muted:#6b7280;--sp-border:#e5e7eb;--sp-code-bg:#f6f8fa;--sp-link:#2563eb;--sp-link-hover:#1d4ed8;font-size:16px;line-height:1.7;color:var(--sp-fg)}
+.dark .prose-slugpost{--sp-fg:#e6edf3;--sp-muted:#8b949e;--sp-border:#30363d;--sp-code-bg:#161b22;--sp-link:#58a6ff;--sp-link-hover:#79c0ff}
+.prose-slugpost h1,.prose-slugpost h2,.prose-slugpost h3,.prose-slugpost h4,.prose-slugpost h5,.prose-slugpost h6{font-weight:600;line-height:1.25;margin-top:1.8em;margin-bottom:.6em;color:var(--sp-fg)}
+.prose-slugpost h1{font-size:1.8em}
+.prose-slugpost h2{font-size:1.5em;border-bottom:1px solid var(--sp-border);padding-bottom:.3em}
+.prose-slugpost h3{font-size:1.25em}
+.prose-slugpost h4,.prose-slugpost h5,.prose-slugpost h6{font-size:1.1em}
+.prose-slugpost p{margin:1em 0}
+.prose-slugpost a{color:var(--sp-link);text-decoration:none}
+.prose-slugpost a:hover{color:var(--sp-link-hover);text-decoration:underline}
+.prose-slugpost ul,.prose-slugpost ol{margin:1em 0;padding-left:2em}
+.prose-slugpost li{margin:.3em 0}
+.prose-slugpost blockquote{border-left:4px solid var(--sp-border);margin:1.2em 0;padding:.4em 1em;color:var(--sp-muted)}
+.prose-slugpost code{font-family:"SF Mono",Monaco,"Cascadia Code","Roboto Mono",Consolas,monospace;font-size:.88em;background:var(--sp-code-bg);padding:.18em .4em;border-radius:4px}
+.prose-slugpost pre{background:var(--sp-code-bg);padding:16px;border-radius:8px;overflow-x:auto;margin:1.2em 0;border:1px solid var(--sp-border)}
+.prose-slugpost pre code{background:transparent;padding:0;font-size:.9em}
+.prose-slugpost img{max-width:100%;height:auto;border-radius:8px;margin:1.2em 0}
+.prose-slugpost table{border-collapse:collapse;margin:1.2em 0;width:100%}
+.prose-slugpost th,.prose-slugpost td{border:1px solid var(--sp-border);padding:8px 12px;text-align:left}
+.prose-slugpost th{background:var(--sp-code-bg);font-weight:600}
+.prose-slugpost hr{border:none;border-top:1px solid var(--sp-border);margin:2em 0}
+.prose-slugpost input[type="checkbox"]{margin-right:.4em}
+</style>
+</head><body class="h-full">
+<div class="h-[100dvh] flex flex-col bg-white dark:bg-neutral-950 overflow-hidden" x-data="mdEditor()" data-md-editor data-post="<%= post_json %>" data-edit-token="<%= edit_token %>" data-main-domain="<%= main_domain %>" data-back-href="<%= back_href %>" data-has-user="<%= has_user %>" data-post-url="<%= post.public_url %>">
+<div class="shrink-0 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950">
+<div class="px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<a :href="backHref" class="flex items-center gap-2 shrink-0 text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors" :title="hasUser ? 'Back to My Posts' : 'View post'">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" class="h-5 w-auto hidden sm:block"/>
+</a>
+<div class="h-6 w-px bg-neutral-200 dark:bg-neutral-800 hidden lg:block"></div>
+<div class="hidden lg:flex flex-col min-w-0">
+<h1 class="text-sm font-medium text-neutral-900 dark:text-white truncate max-w-[280px] leading-tight" x-text="post.title || 'Untitled'"></h1>
+<div class="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+<span class="truncate max-w-[160px]" x-text="post.domain ? post.domain + '/' + post.slug : mainDomain + '/' + post.slug"></span>
+<span class="text-neutral-300 dark:text-neutral-700">•</span>
+<span class="flex items-center gap-1 whitespace-nowrap">
+<span class="w-1.5 h-1.5 rounded-full" :class="saveState === 'saved' ? 'bg-emerald-500' : saveState === 'saving' ? 'bg-blue-500 animate-pulse' : 'bg-amber-500'"></span>
+<span x-text="saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved changes'"></span>
+</span>
+</div>
+</div>
+<div class="flex lg:hidden items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400 min-w-0">
+<span class="shrink-0">/</span>
+<span class="truncate" x-text="post.slug"></span>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<a :href="postUrl" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+<span class="hidden sm:inline">View</span>
+</a>
+<a :href="'/' + post.slug + '/settings/' + editToken" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
+<span class="hidden sm:inline">Settings</span>
+</a>
+</div>
+</div>
+</div>
+<div class="shrink-0 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60">
+<div class="px-4 sm:px-6 py-2 flex items-center gap-3 flex-wrap">
+<div class="flex items-center gap-0.5">
+<button type="button" @click="doUndo()" :disabled="!canUndo" title="Undo (⌘Z)" class="toolbar-btn" aria-label="Undo">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+</button>
+<button type="button" @click="doRedo()" :disabled="!canRedo" title="Redo (⌘⇧Z)" class="toolbar-btn" aria-label="Redo">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+</button>
+<div class="w-px h-5 bg-neutral-200 dark:bg-neutral-700 mx-1"></div>
+<button type="button" @click="linePrefix('# ')" title="Heading 1" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="m17 12 3-2v8"/></svg></button>
+<button type="button" @click="linePrefix('## ')" title="Heading 2" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/></svg></button>
+<button type="button" @click="linePrefix('### ')" title="Heading 3" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2"/><path d="M17 17.5c2 1 3.5.5 3.5-1.5a2 2 0 0 0-2-1.5"/></svg></button>
+<div class="w-px h-5 bg-neutral-200 dark:bg-neutral-700 mx-1"></div>
+<button type="button" @click="wrap('**')" title="Bold (⌘B)" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+<button type="button" @click="wrap('*')" title="Italic (⌘I)" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg></button>
+<div class="w-px h-5 bg-neutral-200 dark:bg-neutral-700 mx-1"></div>
+<button type="button" @click="linePrefix('> ')" title="Quote" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+<button type="button" @click="wrap('`')" title="Inline code" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></button>
+<button type="button" @click="block('```\n','\n```')" title="Code block" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 9-3 3 3 3"/><path d="m14 15 3-3-3-3"/><rect width="18" height="18" x="3" y="3" rx="2"/></svg></button>
+<div class="w-px h-5 bg-neutral-200 dark:bg-neutral-700 mx-1"></div>
+<button type="button" @click="insertLink()" title="Link (⌘K)" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
+<button type="button" @click="insertImage()" title="Image" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></button>
+<div class="w-px h-5 bg-neutral-200 dark:bg-neutral-700 mx-1"></div>
+<button type="button" @click="linePrefix('- ')" title="Bullet list" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg></button>
+<button type="button" @click="linePrefix('1. ')" title="Numbered list" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10"/><path d="M11 12h10"/><path d="M11 19h10"/><path d="M4 4h1v5"/><path d="M4 9h2"/><path d="M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02"/></svg></button>
+<button type="button" @click="insertHr()" title="Horizontal rule" class="toolbar-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
+</div>
+<div class="flex-1"></div>
+<div class="inline-flex p-0.5 rounded-lg bg-neutral-200/60 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/60">
+<button type="button" @click="setMode('edit')" class="viewmode-btn" :class="viewMode === 'edit' && 'active'" title="Edit only (⌘E)">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
+<span class="hidden sm:inline">Edit</span>
+</button>
+<button type="button" @click="setMode('split')" class="viewmode-btn" :class="viewMode === 'split' && 'active'" title="Split view">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>
+<span class="hidden sm:inline">Split</span>
+</button>
+<button type="button" @click="setMode('preview')" class="viewmode-btn" :class="viewMode === 'preview' && 'active'" title="Preview only (⌘P)">
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+<span class="hidden sm:inline">Preview</span>
+</button>
+</div>
+<button type="button" @click="save(false)" :disabled="!dirty && !saving" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-[0.98]" :class="saveState === 'unsaved' ? 'bg-slugpost-600 hover:bg-slugpost-700 text-white shadow-sm shadow-slugpost-600/20' : saveState === 'saving' ? 'bg-slugpost-600 text-white opacity-80' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
+<span x-show="saving" class="inline-flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Saving…</span></span>
+<span x-show="!saving && saveState === 'saved'" class="inline-flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span>Saved</span></span>
+<span x-show="!saving && saveState !== 'saved'" class="inline-flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span>Save</span><span class="hidden sm:inline text-[10px] font-normal opacity-60 ml-0.5">⌘S</span></span>
+</button>
+</div>
+</div>
+<div x-show="draft" class="shrink-0 px-4 sm:px-6 py-2.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/20 flex items-center gap-3 text-sm">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-600 dark:text-amber-400 shrink-0"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+<span class="text-amber-800 dark:text-amber-300 flex-1">Unsaved draft from <strong x-text="draftTime"></strong>. Restore it?</span>
+<button type="button" @click="restoreDraft()" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors">Restore</button>
+<button type="button" @click="discardDraft()" class="px-3 py-1 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/10 text-xs font-medium transition-colors">Discard</button>
+</div>
+<div x-show="error" class="shrink-0 mx-4 sm:mx-6 mt-3 flex items-start gap-2.5 p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-700 dark:text-red-400">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+<p class="text-sm flex-1" x-text="error"></p>
+</div>
+<div x-show="notice" class="shrink-0 mx-4 sm:mx-6 mt-3 flex items-center gap-2 p-3 rounded-xl bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/20 text-green-700 dark:text-green-400">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><path d="M20 6 9 17l-5-5"/></svg>
+<p class="text-sm" x-text="notice"></p>
+</div>
+<div class="flex-1 min-h-0 flex overflow-hidden">
+<div class="flex-1 min-w-0 flex flex-col" :class="showPreview ? 'border-r border-neutral-200 dark:border-neutral-800' : ''" x-show="showEditor">
+<div x-show="!editorFailed" id="editor-host" class="flex-1 min-h-0 overflow-hidden bg-white dark:bg-neutral-925 text-neutral-900 dark:text-neutral-100" :style="gutterStyle"></div>
+<textarea x-show="editorFailed" x-model="content" @input="onInput" placeholder="# Your markdown here…" class="flex-1 w-full px-5 py-4 bg-white dark:bg-neutral-950 text-sm text-neutral-900 dark:text-neutral-100 font-mono resize-none focus:outline-none placeholder:text-neutral-400 dark:placeholder:text-neutral-600 leading-relaxed"></textarea>
+</div>
+<div class="flex-1 min-w-0 flex flex-col bg-neutral-50 dark:bg-neutral-925" x-show="showPreview">
+<div class="flex-1 min-h-0 overflow-auto">
+<div x-show="viewMode === 'preview' && loadingPreview && !previewHtml" class="flex items-center justify-center py-20 text-neutral-400 dark:text-neutral-600">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+</div>
+<div class="px-6 sm:px-10 py-8 max-w-3xl mx-auto">
+<div class="prose-slugpost" x-html="viewMode === 'split' ? splitHtml : previewHtml"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="shrink-0 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60">
+<div class="px-4 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px] text-neutral-500 dark:text-neutral-400 font-mono">
+<div class="flex items-center gap-3 sm:gap-4 min-w-0">
+<span class="shrink-0" x-text="'Ln ' + cursor.line + ', Col ' + cursor.col"></span>
+<span class="shrink-0 hidden sm:inline" x-text="wordCount.toLocaleString() + ' words'"></span>
+<span class="shrink-0 hidden md:inline" x-text="charCount.toLocaleString() + ' chars'"></span>
+<span class="shrink-0 hidden md:inline" x-text="readMins + ' min read'"></span>
+<span class="shrink-0 hidden lg:inline" x-text="lineCount + ' lines · ' + sizeKb + ' KB'"></span>
+</div>
+<div class="flex items-center gap-3 shrink-0">
+<button type="button" @click="toggleWrap()" class="hover:text-neutral-900 dark:hover:text-white transition-colors" :class="wordWrap && 'text-slugpost-600 dark:text-slugpost-400'" title="Toggle word wrap">Wrap</button>
+<button type="button" @click="toggleAutosave()" class="hover:text-neutral-900 dark:hover:text-white transition-colors" :class="autosave && 'text-slugpost-600 dark:text-slugpost-400'" title="Toggle auto-save (3s debounce)">Autosave</button>
+<span class="hidden sm:inline opacity-60">·</span>
+<span class="hidden sm:inline" x-show="saveState === 'saving'">saving…</span>
+<span class="hidden sm:inline" x-show="saveState !== 'saving' && dirty"><span class="text-amber-600 dark:text-amber-400">unsaved</span></span>
+<span class="hidden sm:inline" x-show="saveState === 'saved'">saved <span x-text="lastSavedTime"></span></span>
+</div>
+</div>
+</div>
+</div>
+<script src="<%= crate::assets::path("edit.js") %>"></script>
+</body></html>

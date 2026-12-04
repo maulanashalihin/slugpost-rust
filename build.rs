@@ -15,9 +15,25 @@ fn main() {
     println!("cargo:rerun-if-changed={dir}/app.css");
     println!("cargo:rerun-if-changed={dir}/app.js");
     println!("cargo:rerun-if-changed={dir}/theme.js");
+    println!("cargo:rerun-if-changed={dir}/alpine.js");
+    println!("cargo:rerun-if-changed={dir}/post.js");
+    println!("cargo:rerun-if-changed={dir}/landing.js");
+    println!("cargo:rerun-if-changed={dir}/publish.js");
+    println!("cargo:rerun-if-changed={dir}/success.js");
+    println!("cargo:rerun-if-changed={dir}/password.js");
+    println!("cargo:rerun-if-changed={dir}/my_posts.js");
+    println!("cargo:rerun-if-changed={dir}/edit.js");
+    println!("cargo:rerun-if-changed={dir}/html_editor.js");
+    println!("cargo:rerun-if-changed={dir}/settings.js");
+    println!("cargo:rerun-if-changed=web/assets/editor-md.ts");
+    println!("cargo:rerun-if-changed=web/assets/editor-html.ts");
+    println!("cargo:rerun-if-changed=web/assets/package.json");
+    println!("cargo:rerun-if-changed=web/assets/package-lock.json");
     println!("cargo:rerun-if-changed={dir}/favicon.svg");
     println!("cargo:rerun-if-changed=web/assets/app.js");
     println!("cargo:rerun-if-changed=web/assets/theme.js");
+    println!("cargo:rerun-if-changed=web/assets/post.js");
+    println!("cargo:rerun-if-changed=web/assets/landing.js");
     println!("cargo:rerun-if-changed=web/templates");
 
     if profile != "release" {
@@ -36,7 +52,7 @@ fn main() {
     }
 
     let mut manifest = HashMap::new();
-    for name in ["app.css", "app.js", "theme.js", "favicon.svg"] {
+    for name in ["app.css", "app.js", "theme.js", "alpine.js", "post.js", "landing.js", "publish.js", "success.js", "password.js", "my_posts.js", "edit.js", "html_editor.js", "settings.js", "favicon.svg"] {
         let src = format!("{dir}/{name}");
         let Ok(bytes) = std::fs::read(&src) else { continue };
         let mut h = sha2::Sha256::new();

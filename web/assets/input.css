@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/*
+ * SlugPost brand tokens (ported from v2 frontend/src/app.css).
+ * Blue primary + navy-tinted neutrals. Dark mode via the `.dark`
+ * class strategy (see @custom-variant below + web/assets/theme.js).
+ */
+@theme {
+	--color-slugpost-50:  #eff6ff;
+	--color-slugpost-100: #dbeafe;
+	--color-slugpost-200: #bfdbfe;
+	--color-slugpost-300: #93c5fd;
+	--color-slugpost-400: #60a5fa;
+	--color-slugpost-500: #3b82f6;
+	--color-slugpost-600: #2563eb;
+	--color-slugpost-700: #1d4ed8;
+	--color-slugpost-800: #1e40af;
+	--color-slugpost-900: #1e3a8e;
+	--color-slugpost-950: #172554;
+
+	--color-neutral-50:  #f8fafc;
+	--color-neutral-100: #f1f5f9;
+	--color-neutral-200: #e2e8f0;
+	--color-neutral-300: #cbd5e1;
+	--color-neutral-400: #94a3b8;
+	--color-neutral-500: #64748b;
+	--color-neutral-600: #475569;
+	--color-neutral-700: #334155;
+	--color-neutral-800: #1e293b;
+	--color-neutral-850: #172033;
+	--color-neutral-900: #0f172a;
+	--color-neutral-925: #0b111f;
+	--color-neutral-950: #070b16;
+}
+
 /* Class-based dark mode (manual toggle): `dark:` follows `.dark` on <html>.
    Initial value is set by web/static/theme.js (sync, pre-paint) from
    localStorage, else OS prefers-color-scheme. */

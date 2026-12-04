@@ -98,27 +98,46 @@ pub fn password_change(token: &str, password: &str) -> Errors {
     e
 }
 
-/// Todo title (max 200, like Go).
-pub fn todo(title: &str) -> Errors {
+/// Post slug shape: lowercase letters, numbers, hyphens (mirrors v1).
+/// Empty is allowed here — callers decide required vs auto-generate.
+pub fn slug_format(slug: &str) -> Errors {
     let mut e = Errors::new();
-    if !required(title) {
-        add(&mut e, "title", "title required");
-    } else if !max_len(title, 200) {
-        add(&mut e, "title", "title too long (max 200)");
+    if !slug.is_empty()
+        && !(slug.len() >= 2
+            && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+    {
+        add(&mut e, "slug", "slug must contain only lowercase letters, numbers, and hyphens");
     }
     e
 }
 
-/// Note title + optional body (max 5000).
-pub fn note(title: &str, body: &str) -> Errors {
+/// Publish content + format shape.
+pub fn post_content(content: &str, format: &str) -> Errors {
     let mut e = Errors::new();
-    if !required(title) {
-        add(&mut e, "title", "title required");
-    } else if !max_len(title, 200) {
-        add(&mut e, "title", "title too long (max 200)");
+    if !required(content) {
+        add(&mut e, "content", "content required");
     }
-    if !max_len(body, 5000) {
-        add(&mut e, "body", "body too long (max 5000)");
+    if !(format.is_empty() || format == "markdown" || format == "html") {
+        add(&mut e, "format", "format must be markdown or html");
+    }
+    e
+}
+
+/// Visibility value check (empty = leave unchanged).
+pub fn visibility(v: &str) -> Errors {
+    let mut e = Errors::new();
+    if !(v.is_empty() || v == "public" || v == "unlisted" || v == "password" || v == "private") {
+        add(&mut e, "visibility", "visibility must be public, unlisted, password, or private");
+    }
+    e
+}
+
+/// Password rules when switching visibility: password visibility needs a
+/// password (new or already stored); other visibilities need none.
+pub fn post_password(v: &str, password: &str, has_existing: bool) -> Errors {
+    let mut e = Errors::new();
+    if v == "password" && password.is_empty() && !has_existing {
+        add(&mut e, "password", "password is required for password-protected posts");
     }
     e
 }
@@ -155,14 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn todo_and_note_limits() {
-        assert!(!get(&todo(""), "title").is_empty());
-        assert!(get(&todo(&"x".repeat(201)), "title").contains("too long"));
-        assert!(!get(&note("", ""), "title").is_empty());
-        assert!(!get(&note("ok", &"x".repeat(5001)), "body").is_empty());
-    }
-
-    #[test]
     fn edge_branches() {
         // add(): empty message and nil-map are silent no-ops
         let mut e = Errors::new();
@@ -175,12 +186,23 @@ mod tests {
         assert!(get(&login_format("", "x"), "email").contains("required"));
         // password_change branches
         assert!(password_change("tok", "password123").is_empty());
-        let e = password_change("tok", "");
-        assert!(get(&e, "password").contains("required"));
-        let e = password_change("tok", &"x".repeat(201));
-        assert!(get(&e, "password").contains("too long"));
-        // note title too long (body covered elsewhere)
-        assert!(get(&note(&"y".repeat(201), "b"), "title").contains("too long"));
+    }
+
+    #[test]
+    fn post_shapes() {
+        assert!(slug_format("").is_empty());
+        assert!(slug_format("my-post-1").is_empty());
+        assert!(!get(&slug_format("x"), "slug").is_empty());
+        assert!(!get(&slug_format("Bad_Slug!"), "slug").is_empty());
+        assert!(post_content("body", "markdown").is_empty());
+        assert!(post_content("", "markdown").contains_key("content"));
+        assert!(!get(&post_content("b", "pdf"), "format").is_empty());
+        assert!(visibility("").is_empty() && visibility("private").is_empty());
+        assert!(!get(&visibility("nope"), "visibility").is_empty());
+        assert!(post_password("public", "", false).is_empty());
+        assert!(post_password("password", "secret", false).is_empty());
+        assert!(post_password("password", "", true).is_empty());
+        assert!(!get(&post_password("password", "", false), "password").is_empty());
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub struct User {
     pub email: String,
     pub name: String,
     pub role: String,
+    pub avatar: String,
 }
 
 impl User {
@@ -42,7 +43,7 @@ pub async fn load_user(State(pool): State<db::Pool>, mut req: Request, next: Nex
                     let _ = db::blocking(&pool3, move |c| db::sessions::delete(c, &h)).await;
                 }
                 Some(u) => {
-                    req.extensions_mut().insert(User { id: u.id, email: u.email, name: u.name, role: u.role });
+                    req.extensions_mut().insert(User { id: u.id, email: u.email, name: u.name, role: u.role, avatar: u.avatar });
                 }
                 None => {}
             }

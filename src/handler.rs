@@ -1,8 +1,7 @@
 pub mod admin;
 pub mod auth;
 pub mod errors;
-pub mod todos;
-pub mod notes;
+pub mod posts;
 #[cfg(test)]
 pub mod testsupport;
 
@@ -26,6 +25,8 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub mail: Arc<dyn mail::Sender>,
     pub static_dir: String,
+    /// Two-tier publish limiter (5/hr anon per IP, 50/hr auth per user).
+    pub publish_limit: mw::publish_limit::PublishLimit,
     /// Boot time for /healthz uptime. Zero-ish in tests (Instant::now at setup).
     pub started_at: std::time::Instant,
 }
@@ -45,10 +46,22 @@ impl AppState {
         let mail: Arc<dyn mail::Sender> = new_log_sender();
         let tmp_static = dir.path().join("static");
         std::fs::create_dir_all(&tmp_static).unwrap();
-        std::fs::write(tmp_static.join("app.js"), "x").unwrap();
-        std::fs::write(tmp_static.join("theme.js"), "x").unwrap();
+        for f in ["app.js", "theme.js", "post.js", "landing.js", "publish.js", "success.js", "password.js"] {
+            std::fs::write(tmp_static.join(f), "x").unwrap();
+        }
         std::fs::write(tmp_static.join("favicon.svg"), "<svg/>").unwrap();
-        (Self { pool, cfg: Arc::new(cfg), mail, static_dir: tmp_static.to_str().unwrap().to_string(), started_at: std::time::Instant::now() }, dir)
+        std::fs::write(tmp_static.join("slugpost-icon-new-48.png"), "x").unwrap();
+        (
+            Self {
+                pool,
+                cfg: Arc::new(cfg),
+                mail,
+                static_dir: tmp_static.to_str().unwrap().to_string(),
+                publish_limit: mw::publish_limit::PublishLimit::new(),
+                started_at: std::time::Instant::now(),
+            },
+            dir,
+        )
     }
 }
 
@@ -63,19 +76,13 @@ fn new_log_sender() -> Arc<dyn mail::Sender> {
     Arc::new(L)
 }
 
-pub fn display_user(req: &Request) -> Option<crate::templates::DisplayUser> {
-    mw::session::current(req).map(|u| crate::templates::DisplayUser::new(u.display(), u.email.clone(), u.is_admin()))
-}
-
 /// Ctx: per-request summary for handlers (no body — safe to combine with Form).
 /// User/CSRF/flash come from middleware; headers are for cookies + TLS detection.
-/// `query` is the raw query string (for `?format=json` detection).
 pub struct Ctx {
     pub user: Option<mw::session::User>,
     pub csrf: String,
     pub flash: Option<mw::flash::Flash>,
     pub headers: axum::http::HeaderMap,
-    pub query: Option<String>,
 }
 
 impl Ctx {
@@ -85,7 +92,6 @@ impl Ctx {
             csrf: mw::csrf::current(req),
             flash: mw::flash::current(req),
             headers: req.headers().clone(),
-            query: req.uri().query().map(str::to_string),
         }
     }
 }
@@ -102,7 +108,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Ctx {
                 .unwrap_or_default(),
             flash: parts.extensions.get::<mw::flash::Flash>().cloned(),
             headers: parts.headers.clone(),
-            query: parts.uri.query().map(str::to_string),
         })
     }
 }
@@ -116,7 +121,10 @@ pub fn router(state: AppState) -> Router {
     let rl = mw::ratelimit::RateLimit::new(20).with_trust_proxy(state.cfg.trust_proxy);
     let machine = Router::new()
         .route("/healthz", get(healthz))
-        .route("/events", get(events))
+        .route(
+            "/public/{*path}",
+            get(serve_static).route_layer(middleware::from_fn(mw::security::cache_static)),
+        )
         .route(
             "/static/{*path}",
             get(serve_static).route_layer(middleware::from_fn(mw::security::cache_static)),
@@ -136,8 +144,7 @@ pub fn router(state: AppState) -> Router {
         )))
         .merge(admin_router)
         .merge(errors::routes())
-        .merge(todos::routes().route_layer(middleware::from_fn(require_auth)))
-        .merge(notes::routes().route_layer(middleware::from_fn(require_auth)))
+        .merge(posts::routes())
         .layer(middleware::from_fn(mw::flash::load_flash))
         .layer(middleware::from_fn_with_state(state.pool.clone(), mw::session::load_user))
         .layer(middleware::from_fn_with_state(enforce_csrf, mw::csrf::csrf))
@@ -159,6 +166,7 @@ fn mime_for(path: &str) -> &'static str {
         "js" => "application/javascript",
         "svg" => "image/svg+xml",
         "png" => "image/png",
+        "webp" => "image/webp",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
@@ -183,7 +191,7 @@ async fn serve_static(State(s): State<AppState>, Path(path): Path<String>) -> im
     }
 }
 
-async fn require_auth(req: Request, next: middleware::Next) -> impl IntoResponse {
+pub(crate) async fn require_auth(req: Request, next: middleware::Next) -> impl IntoResponse {
     if req.extensions().get::<mw::session::User>().is_some() {
         next.run(req).await
     } else {
@@ -218,16 +226,8 @@ async fn favicon(State(s): State<AppState>) -> impl IntoResponse {
     }
 }
 
-async fn home(req: Request) -> impl IntoResponse {
-    let ctx = templates::Ctx {
-        title: "home",
-        desc: "Rust starter: axum, SQLite, askama.",
-        user: display_user(&req),
-        csrf: mw::csrf::current(&req),
-        flash: mw::flash::current(&req),
-    };
-    let body = templates::s(templates::HomeT { user: ctx.user.clone() });
-    Html(templates::page(&ctx, body))
+async fn home() -> impl IntoResponse {
+    Html(templates::s(templates::LandingT))
 }
 
 async fn healthz(axum::extract::State(s): axum::extract::State<AppState>, req: Request) -> impl IntoResponse {
@@ -272,11 +272,6 @@ pub(crate) fn wants_json(query: Option<&str>, headers: &axum::http::HeaderMap) -
         .any(|part| part.trim().split(';').next().unwrap_or("").trim() == "application/json")
 }
 
-/// JSON envelope (mirrors Go writeJSON): status + application/json body.
-pub(crate) fn json(status: StatusCode, v: serde_json::Value) -> impl IntoResponse {
-    (status, [(header::CONTENT_TYPE, "application/json")], v.to_string()).into_response()
-}
-
 /// Truncated-second uptime like Go (`1m2s`, never sub-second noise).
 fn uptime(s: &AppState) -> String {
     fmt_uptime(s.started_at.elapsed().as_secs())
@@ -292,60 +287,22 @@ fn fmt_uptime(secs: u64) -> String {
     }
 }
 
-/// Payload for one SSE `health` event (also unit-tested directly).
-async fn health_payload(s: &AppState) -> String {
-    let pool = s.pool.clone();
-    let depth = db::blocking(&pool, |c| db::jobs::count(c)).await.unwrap_or(-1);
-    format!("{{\"uptime\":{:?},\"queue_depth\":{depth}}}", uptime(s))
-}
-
-/// Lightweight stats stream: first event immediate, then every 5s
-/// (mirrors Go Events). Plain EventSource, no HTMX extension needed.
-async fn events(State(s): State<AppState>) -> impl IntoResponse {
-    let first =
-        axum::response::sse::Event::default().event("health").data(health_payload(&s).await);
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-    let s2 = s.clone();
-    tokio::spawn(async move {
-        if tx.send(Ok::<_, std::convert::Infallible>(first)).await.is_err() {
-            return;
-        }
-        let mut t = tokio::time::interval(std::time::Duration::from_secs(5));
-        t.tick().await; // consume the immediate tick; loop ticks every 5s after
-        loop {
-            t.tick().await;
-            let ev =
-                axum::response::sse::Event::default().event("health").data(health_payload(&s2).await);
-            if tx.send(Ok(ev)).await.is_err() {
-                return;
-            }
-        }
-    });
-    let mut resp = axum::response::Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
-        .into_response();
-    resp.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    resp.headers_mut().insert("x-accel-buffering", "no".parse().unwrap());
-    resp
-}
-
 #[cfg(test)]
 mod tests {
     use super::testsupport;
     use axum::http::StatusCode;
 
     #[tokio::test]
-    async fn home_anon() {
+    async fn home_is_landing() {
         let mut t = testsupport::T::new(true);
         let (s, b) = t.get("/").await;
-        assert!(s == StatusCode::OK && b.contains("fondasi starter"), "{b}");
-        assert!(b.contains("/login"), "{b}");
-    }
-
-    #[tokio::test]
-    async fn home_logged_in() {
+        assert!(s == StatusCode::OK && b.contains("Publish") && b.contains("markdown"), "{b}");
+        assert!(b.contains("/publish") && b.contains("SlugPost"), "{b}");
+        // No-JS fallback: direct links work standalone.
         let mut t = testsupport::T::login("home@t.id").await;
         let (s, b) = t.get("/").await;
-        assert!(s == StatusCode::OK && b.contains("Logged in as") && b.contains("home@t.id"), "{b}");
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("/publish"), "{b}");
     }
 
     #[tokio::test]
@@ -381,76 +338,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_payload_carries_stats() {
-        let t = testsupport::T::new(true);
-        let p = super::health_payload(&t.state).await;
-        assert!(p.contains("queue_depth"), "{p}");
-        assert!(p.contains("uptime"), "{p}");
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn events_first_send_failure_returns() {
-        // drop the stream immediately: the first send fails, handler returns
-        use axum::http::Request;
-        use tower::ServiceExt;
-        let t = testsupport::T::new(true);
-        let req = Request::builder().uri("/events").body(axum::body::Body::empty()).unwrap();
-        let resp = t.app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        drop(resp.into_body());
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn events_second_send_failure_returns() {
-        // read the first frame, then drop: the 5s tick send fails
-        use axum::http::Request;
-        use tower::ServiceExt;
-        use http_body_util::BodyExt;
-        let t = testsupport::T::new(true);
-        let req = Request::builder().uri("/events").body(axum::body::Body::empty()).unwrap();
-        let resp = t.app.clone().oneshot(req).await.unwrap();
-        let mut body = resp.into_body();
-        let f = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
-            .await
-            .expect("first frame")
-            .expect("stream open")
-            .expect("decodable");
-        assert!(String::from_utf8_lossy(&f.into_data().expect("data")).contains("queue_depth"));
-        drop(body);
-        tokio::time::sleep(std::time::Duration::from_millis(6100)).await;
-    }
-
-    #[tokio::test]
-    async fn events_stream_first_event() {
-        use axum::http::Request;
-        use http_body_util::BodyExt;
-        use tower::ServiceExt;
-        let t = testsupport::T::new(true);
-        let req = Request::builder().uri("/events").body(axum::body::Body::empty()).unwrap();
-        let resp = t.app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(resp.headers()["content-type"], "text/event-stream");
-        // first frame arrives immediately and carries the stats payload
-        let mut body = resp.into_body();
-        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
-            .await
-            .expect("first SSE event must be immediate")
-            .expect("stream must not end")
-            .expect("frame must decode");
-        let bytes = frame.into_data().expect("data frame");
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        assert!(text.contains("event: health"), "{text}");
-        assert!(text.contains("queue_depth"), "{text}");
-    }
-
-    #[tokio::test]
     async fn theme_toggle_present() {
+        // Slug shell pages carry the dark toggle + pre-paint script.
         let mut t = testsupport::T::new(true);
-        let (s, b) = t.get("/").await;
+        let (s, b) = t.get("/publish").await;
         assert_eq!(s, StatusCode::OK);
-        for want in ["theme.js", "id=\"theme-toggle\"", "aria-label=\"toggle dark mode\""] {
-            assert!(b.contains(want), "home must contain {want}");
+        for want in ["theme.js", "id=\"theme-toggle\"", "aria-label=\"Toggle dark mode\""] {
+            assert!(b.contains(want), "publish must contain {want}");
         }
     }
 
@@ -463,18 +357,6 @@ mod tests {
             let (s, b) = t.get(uri).await;
             assert!(s == StatusCode::OK && b.contains("novalidate"), "{uri}: {b}");
         }
-    }
-
-    #[tokio::test]
-    async fn nav_underline_marks_current_page() {
-        let mut t = testsupport::T::login("nav@t.id").await;
-        let (s, b) = t.get("/todos").await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(b.contains("<a href=\"/todos\" aria-current=\"page\""), "{b}");
-        assert!(!b.contains("<a href=\"/notes\" aria-current"), "{b}");
-        let (s, b) = t.get("/notes").await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(b.contains("<a href=\"/notes\" aria-current=\"page\""), "{b}");
     }
 
     #[tokio::test]
@@ -519,7 +401,7 @@ mod tests {
         assert!(h.get("content-security-policy").is_some(), "HTML must carry CSP");
         assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
         // Machine endpoints: minimal headers, no cookies, no CSP.
-        for uri in ["/healthz", "/.well-known/security.txt", "/static/app.js", "/favicon.ico"] {
+        for uri in ["/healthz", "/.well-known/security.txt", "/static/app.js", "/public/slugpost-icon-new-48.png", "/favicon.ico"] {
             let (s, h, _) = t.get_full(uri).await;
             assert_eq!(s, StatusCode::OK, "{uri}");
             assert!(h.get("content-security-policy").is_none(), "{uri} must not carry CSP");

@@ -1,0 +1,349 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SlugPost — Publish Markdown Instantly</title>
+<meta name="description" content="SlugPost — publish markdown and HTML instantly. No signup required. Custom domains, password protection, scheduling, REST API, AI writing assistant, and SEO tools."/>
+<meta name="keywords" content="markdown, html, publish, blog, paste, share, slugpost, custom domain, api, ai writing, seo, rss, sitemap"/>
+<meta name="author" content="SlugPost"/>
+<meta name="theme-color" content="#3b82f6"/>
+<meta property="og:title" content="SlugPost — Publish Markdown Instantly"/>
+<meta property="og:description" content="Publish markdown and HTML instantly. Custom domains, password protection, AI writing, API, scheduling. No signup required."/>
+<meta property="og:type" content="website"/>
+<meta property="og:image" content="/public/og-image.webp"/>
+<meta property="og:image:type" content="image/webp"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta name="twitter:image" content="/public/og-image.webp"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="SlugPost — Publish Markdown Instantly"/>
+<meta name="twitter:description" content="Publish markdown and HTML instantly. Custom domains, password protection, AI writing, API, scheduling. No signup required."/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+<style>
+html { scroll-behavior: smooth; }
+body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+@keyframes fade-in-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.6s ease-out, transform 0.6s ease-out; }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+.hero-enter { animation: fade-in-up 0.7s ease-out both; }
+.hero-enter-delay-1 { animation: fade-in-up 0.7s ease-out 0.1s both; }
+.hero-enter-delay-2 { animation: fade-in-up 0.7s ease-out 0.2s both; }
+.hero-enter-delay-3 { animation: fade-in-up 0.7s ease-out 0.3s both; }
+.live-dot { animation: pulse-dot 2s ease-in-out infinite; }
+@keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+.cursor-blink { animation: blink 1s step-end infinite; }
+@media (prefers-reduced-motion: reduce) {
+*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+.reveal { opacity: 1; transform: none; }
+}
+</style>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
+</head><body class="bg-white text-neutral-900 antialiased">
+<nav class="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-neutral-200/60">
+<div class="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between">
+<a href="/" class="flex items-center gap-2 font-semibold text-neutral-900">
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22" class="shrink-0" style="height:22px;width:auto"/>
+<span class="font-bold tracking-tight text-neutral-900 text-lg leading-none">Slug<span class="text-blue-500">Post</span></span>
+</a>
+<div class="flex items-center gap-1 sm:gap-2">
+<a href="#features" class="hidden sm:inline-flex px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Features</a>
+<a href="#how-it-works" class="hidden sm:inline-flex px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900 transition-colors">How it works</a>
+<a href="/assets" class="hidden sm:inline-flex px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Assets</a>
+<a href="/publish" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium transition-colors">Publish</a>
+</div>
+</div>
+</nav>
+<section class="relative overflow-hidden">
+<div class="absolute inset-0 -z-10 opacity-[0.03]" style="background-image: linear-gradient(#000 1px, transparent 1px), linear-gradient(90deg, #000 1px, transparent 1px); background-size: 32px 32px;"></div>
+<div class="absolute top-0 left-1/2 -translate-x-1/2 -z-10 w-[600px] h-[400px] bg-blue-500/10 blur-3xl rounded-full"></div>
+<div class="mx-auto max-w-6xl px-4 sm:px-6 pt-16 sm:pt-24 pb-16 sm:pb-24">
+<div class="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+<div>
+<div class="hero-enter inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-100 text-blue-700 text-xs font-medium mb-6">
+<span class="w-1.5 h-1.5 rounded-full bg-blue-500 live-dot"></span>
+No signup required
+</div>
+<h1 class="hero-enter-delay-1 text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-neutral-900 leading-[1.05]">
+Publish <span id="dynamic-format" class="inline-block text-blue-500" style="transition: opacity 0.4s ease, transform 0.4s ease;">markdown</span><br/>
+instantly.
+</h1>
+<p class="hero-enter-delay-2 mt-5 text-lg text-neutral-600 max-w-md leading-relaxed">
+Write markdown or paste raw HTML, pick a slug, hit publish. Get a secure edit link to make changes later. No account needed.
+</p>
+<div class="hero-enter-delay-3 mt-8 flex flex-col sm:flex-row gap-3">
+<a href="/publish" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-semibold transition-all shadow-lg shadow-blue-500/25 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98]">
+Start publishing
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+</a>
+<a href="#how-it-works" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-neutral-50 text-neutral-700 border border-neutral-200 font-semibold transition-colors">
+How it works
+</a>
+</div>
+<div class="hero-enter-delay-3 mt-10 flex items-center gap-6 text-sm text-neutral-500">
+<div><div class="text-2xl font-bold text-neutral-900">0s</div><div>setup time</div></div>
+<div class="w-px h-10 bg-neutral-200"></div>
+<div><div class="text-2xl font-bold text-neutral-900">∞</div><div>free posts</div></div>
+<div class="w-px h-10 bg-neutral-200"></div>
+<div><div class="text-2xl font-bold text-neutral-900">MD+HTML</div><div>formats</div></div>
+</div>
+</div>
+<div class="hero-enter-delay-2 relative">
+<div class="bg-white rounded-2xl border border-neutral-200 shadow-2xl shadow-neutral-300/30 overflow-hidden">
+<div class="flex items-center gap-2 px-4 py-3 border-b border-neutral-100 bg-neutral-50">
+<div class="flex gap-1.5"><div class="w-3 h-3 rounded-full bg-neutral-300"></div><div class="w-3 h-3 rounded-full bg-neutral-300"></div><div class="w-3 h-3 rounded-full bg-neutral-300"></div></div>
+<div class="flex-1 text-center text-xs text-neutral-400 font-mono">slugpost.com/my-post</div>
+</div>
+<div class="p-5 font-mono text-sm leading-relaxed">
+<div class="text-neutral-400"># <span class="text-neutral-900">My Awesome Post</span></div>
+<div class="mt-3 text-neutral-600">Write your markdown content here...</div>
+<div class="mt-3 text-neutral-600">- Support for <span class="text-blue-600">**bold**</span></div>
+<div class="text-neutral-600">- Code blocks with syntax highlighting</div>
+<div class="text-neutral-600">- Tables, lists, and more!</div>
+<div class="mt-4 text-neutral-400">## Subheading</div>
+<div class="mt-2 text-neutral-600">More content here<span class="cursor-blink text-blue-500">▋</span></div>
+</div>
+<div class="flex items-center justify-between px-4 py-3 border-t border-neutral-100 bg-neutral-50">
+<div class="flex items-center gap-2 text-xs text-neutral-500"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>slug available</div>
+<div class="px-3 py-1 rounded-md bg-blue-500 text-white text-xs font-semibold">Publish</div>
+</div>
+</div>
+<div class="absolute -bottom-4 -left-4 bg-white rounded-xl border border-neutral-200 shadow-lg px-4 py-3 hidden sm:block">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center text-green-600">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+</div>
+<div><div class="text-xs font-semibold text-neutral-900">Published</div><div class="text-[10px] text-neutral-500">in 0.3s</div></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section id="features" class="py-20 sm:py-28 bg-neutral-50 border-y border-neutral-200">
+<div class="mx-auto max-w-6xl px-4 sm:px-6">
+<div class="reveal text-center mb-14">
+<h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-900">Everything you need to publish</h2>
+<p class="mt-3 text-neutral-600 max-w-xl mx-auto">Simple enough for a quick paste, powerful enough for a landing page.</p>
+</div>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Instant publishing</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Paste markdown or HTML, pick a slug, hit publish. Your post is live in under a second — no accounts, no waiting.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Secure edit links</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Every post gets a secret edit link. No password to forget — just save the link and come back anytime to update your content.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Claim ownership</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Sign in with Google to claim your posts. They'll appear in your dashboard and you can manage them without the edit link.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-neutral-100 text-neutral-700 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Markdown &amp; HTML</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Write in markdown for blog posts, or paste raw HTML for landing pages. Code blocks, tables, images — all supported.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-pink-100 text-pink-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Visual builder</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Don't want to write HTML by hand? Use the drag-and-drop visual builder to craft landing pages without code.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-green-100 text-green-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Image assets</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Upload images and get CDN-backed URLs to embed in your posts. Automatic optimization and thumbnail generation.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Custom domains</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Publish under your own domain. Add a CNAME record, verify ownership in 5 seconds, and every post you publish lives at <span class="text-neutral-900 font-mono text-xs">yourdomain.com/slug</span>.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v4l2.5 2.5"/><path d="M8 3v2"/><path d="M16 3v2"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Password protection &amp; scheduling</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Set a password on any post — visitors enter it to view. Or schedule posts to go live at a future date. Unlisted and private visibility options give you fine-grained control.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-cyan-100 text-cyan-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">REST API &amp; API keys</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Generate a personal API key and publish posts programmatically. Full CRUD: create, read, update, and delete posts from your CLI, CI/CD pipeline, or automation scripts.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 2-2 4-4 6-2-2-4-4-4-6a4 4 0 0 1 4-4Z"/><path d="M12 12v6"/><path d="M8 22h8"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">AI writing assistant</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Connect your own LLM provider (OpenAI, Anthropic, Groq, OpenRouter, or any OpenAI-compatible API). Improve, rewrite, shorten, expand, or fix grammar — all inline in the editor with streaming output.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-teal-100 text-teal-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">SEO &amp; syndication</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Auto-generated sitemap.xml, RSS feed, and robots.txt for every site — including per-custom-domain feeds. Each post gets OG meta tags with custom thumbnails for rich social sharing.</p>
+</div>
+<div class="reveal bg-white rounded-2xl border border-neutral-200 p-6 hover:shadow-lg hover:shadow-neutral-300/30 transition-shadow">
+<div class="w-11 h-11 rounded-xl bg-red-100 text-red-600 flex items-center justify-center mb-4">
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+</div>
+<h3 class="text-base font-semibold text-neutral-900 mb-2">Abuse protection</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Append-only audit log records every publish (timestamp, slug, IP, user-agent). Two-tier rate limiting — 5/hour anonymous, 50/hour authenticated — keeps the platform spam-free.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="how-it-works" class="py-20 sm:py-28">
+<div class="mx-auto max-w-4xl px-4 sm:px-6">
+<div class="reveal text-center mb-14">
+<h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-900">How it works</h2>
+<p class="mt-3 text-neutral-600">Three steps. No friction.</p>
+</div>
+<div class="space-y-4">
+<div class="reveal flex items-start gap-5 p-6 rounded-2xl border border-neutral-200 hover:border-blue-200 transition-colors">
+<div class="w-10 h-10 rounded-xl bg-blue-500 text-white flex items-center justify-center font-bold shrink-0">1</div>
+<div><h3 class="text-base font-semibold text-neutral-900 mb-1">Paste your content</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Write markdown directly, paste HTML, or upload a <code class="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-xs font-mono">.md</code> file. Pick a URL slug — we'll check if it's available.</p></div>
+</div>
+<div class="reveal flex items-start gap-5 p-6 rounded-2xl border border-neutral-200 hover:border-blue-200 transition-colors">
+<div class="w-10 h-10 rounded-xl bg-blue-500 text-white flex items-center justify-center font-bold shrink-0">2</div>
+<div><h3 class="text-base font-semibold text-neutral-900 mb-1">Hit publish</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Your post is live instantly at <code class="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-xs font-mono">slugpost.com/your-slug</code>. No review queue, no waiting.</p></div>
+</div>
+<div class="reveal flex items-start gap-5 p-6 rounded-2xl border border-neutral-200 hover:border-blue-200 transition-colors">
+<div class="w-10 h-10 rounded-xl bg-blue-500 text-white flex items-center justify-center font-bold shrink-0">3</div>
+<div><h3 class="text-base font-semibold text-neutral-900 mb-1">Save your edit link</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">You'll get a secret edit link. Save it — that's your key to update the post later. Sign in with Google to claim it to your account.</p></div>
+</div>
+</div>
+<div class="reveal text-center mt-10">
+<a href="/publish" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-semibold transition-all shadow-lg shadow-blue-500/25 active:scale-[0.98]">
+Try it now
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+</a>
+</div>
+</div>
+</section>
+<section id="faq" class="py-20 sm:py-28 bg-neutral-50 border-y border-neutral-200">
+<div class="mx-auto max-w-3xl px-4 sm:px-6">
+<div class="reveal text-center mb-12"><h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-neutral-900">FAQ</h2></div>
+<div class="space-y-4">
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Do I need an account?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">No. You can publish anonymously — no signup, no email. Sign in with Google only if you want to claim posts, raise your rate limit, and manage everything from a dashboard.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">What if I lose my edit link?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">If you claimed the post to your account, you can access it from <a href="/my-posts" class="text-blue-600 hover:underline">My Posts</a>. Anonymous posts can only be edited with the link — there's no recovery, so save it somewhere safe.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">What formats are supported?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Markdown (with code blocks, tables, images) and raw HTML. For landing pages, use the visual builder to drag-and-drop without writing code.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Are there rate limits?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes — to keep spam off the platform. Anonymous publishing is capped at <strong>5 posts per hour per IP</strong>. Signed-in users get <strong>50 posts per hour</strong>. Hit the limit and you'll get a clear error; it resets hourly.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Do you log my IP address?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes — every publish is recorded to an append-only audit log with timestamp, slug, IP, and user-agent. This is for abuse response and legal compliance only. We never sell or share this data, and anonymous posts are not linked to your identity unless you claim them.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">How do I sign in?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Google OAuth only — no separate password to manage. We read just your name and email to create the account. <a href="/login" class="text-blue-600 hover:underline">Sign in here</a>.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Is there a content limit?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Posts can be up to a few megabytes. Images uploaded to Assets are optimized and served from S3-compatible storage.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Can I use my own domain?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes. Add a CNAME record pointing to <code class="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-xs font-mono">cname.slugpost.com</code>, then verify ownership in your settings. You can set a default domain so all new posts publish there, pick a homepage post for the root URL, and move existing posts between domains.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Can I password-protect a post?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes. Set a password in the post settings. Visitors must enter it to view the content — the password is remembered via a cookie so they don't have to re-enter on every visit.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Can I schedule posts for later?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes. Set a future publish date when creating or editing a post. It stays as "scheduled" until the timestamp passes, then it goes live automatically. You can also set an expiration date to auto-unpublish content.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Is there an API I can use?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes. Generate a personal API key from your settings and use our REST API to create, read, update, and delete posts programmatically. Full docs at <a href="/docs" class="text-blue-600 hover:underline">/docs</a>.</p>
+</div>
+<div class="reveal bg-white rounded-xl border border-neutral-200 p-5">
+<h3 class="text-sm font-semibold text-neutral-900 mb-2">Does SlugPost have an AI writing feature?</h3>
+<p class="text-sm text-neutral-600 leading-relaxed">Yes — bring your own LLM provider. Connect OpenAI, Anthropic, Groq, OpenRouter, or any OpenAI-compatible API in your settings. Then select text in the editor and improve, rewrite, shorten, expand, or fix grammar — all streamed inline with no context switching.</p>
+</div>
+</div>
+</div>
+</section>
+<footer class="border-t border-neutral-200 bg-white">
+<div class="mx-auto max-w-6xl px-4 sm:px-6 py-12">
+<div class="grid sm:grid-cols-4 gap-8">
+<div>
+<a href="/" class="flex items-center gap-2 font-semibold text-neutral-900 mb-3">
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22" class="shrink-0" style="height:22px;width:auto"/>
+<span class="font-bold tracking-tight text-neutral-900 text-lg leading-none">Slug<span class="text-blue-500">Post</span></span>
+</a>
+<p class="text-sm text-neutral-500 max-w-xs">Publish markdown and HTML instantly. No signup required.</p>
+</div>
+<div>
+<h4 class="text-xs font-semibold text-neutral-900 uppercase tracking-wide mb-3">Product</h4>
+<ul class="space-y-2">
+<li><a href="/publish" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Publish</a></li>
+<li><a href="#features" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Features</a></li>
+<li><a href="#how-it-works" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">How it works</a></li>
+<li><a href="#faq" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">FAQ</a></li>
+</ul>
+</div>
+<div>
+<h4 class="text-xs font-semibold text-neutral-900 uppercase tracking-wide mb-3">Resources</h4>
+<ul class="space-y-2">
+<li><a href="/about" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">About</a></li>
+<li><a href="/docs" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">API Docs</a></li>
+<li><a href="/assets" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Assets</a></li>
+<li><a href="/my-posts" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">My Posts</a></li>
+</ul>
+</div>
+<div>
+<h4 class="text-xs font-semibold text-neutral-900 uppercase tracking-wide mb-3">Legal</h4>
+<ul class="space-y-2">
+<li><a href="/terms" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Terms of Service</a></li>
+<li><a href="/privacy" class="text-sm text-neutral-600 hover:text-neutral-900 transition-colors">Privacy Policy</a></li>
+</ul>
+</div>
+</div>
+<div class="mt-10 pt-6 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+<p class="text-xs text-neutral-500">© SlugPost — Publish Markdown Instantly SlugPost. All rights reserved.</p>
+<p class="text-xs text-neutral-500">Built with Go Fiber, Svelte 5, and Badger KV.</p>
+</div>
+</div>
+</footer>
+<script src="<%= crate::assets::path("landing.js") %>"></script>
+</body></html>

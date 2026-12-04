@@ -11,4 +11,5 @@ deploy.env
 lcov.info
 web/static/*.*.*
 web/static/manifest.json
+web/assets/node_modules/
 .playwright-cli/

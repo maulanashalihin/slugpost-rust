@@ -1,4 +1,4 @@
--- 00008: async job queue (mail delivery). Claimed with
+-- 00005: async job queue (mail delivery). Claimed with
 -- UPDATE..RETURNING so concurrent pollers never double-send.
 CREATE TABLE jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

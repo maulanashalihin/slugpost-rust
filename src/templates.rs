@@ -49,7 +49,7 @@ pub struct FlashMsg {
     pub msg: String,
 }
 
-// askama needs pub fields; Flash middleware -> FlashMsg template.
+// sailfish needs pub fields; Flash middleware -> FlashMsg template.
 impl From<Flash> for FlashMsg {
     fn from(f: Flash) -> Self {
         Self { kind: f.kind, msg: f.msg }
@@ -73,12 +73,6 @@ pub fn page(ctx: &Ctx, body: String) -> String {    Layout {
 }
 
 #[derive(TemplateSimple)]
-#[template(path = "home.stpl")]
-pub struct HomeT {
-    pub user: Option<DisplayUser>,
-}
-
-#[derive(TemplateSimple)]
 #[template(path = "register.stpl")]
 pub struct RegisterT {
     pub csrf: String,
@@ -87,6 +81,7 @@ pub struct RegisterT {
     pub password_err: String,
     pub top: String,
     pub google_enabled: bool,
+    pub next: String,
 }
 
 #[derive(TemplateSimple)]
@@ -106,6 +101,7 @@ pub struct LoginT {
     pub password_err: String,
     pub top: String,
     pub google_enabled: bool,
+    pub next: String,
 }
 
 #[derive(TemplateSimple)]
@@ -134,76 +130,10 @@ pub struct VerifyT {
 }
 
 #[derive(TemplateSimple)]
-#[template(path = "error_fragment.stpl")]
-pub struct ErrorFragmentT {
-    pub msg: String,
-}
-
-#[derive(TemplateSimple)]
 #[template(path = "error.stpl")]
 pub struct ErrorT {
     pub code: u16,
     pub title: String,
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "todos.stpl")]
-pub struct TodosT {
-    pub csrf: String,
-    pub list: String,
-    pub is_empty: bool,
-    pub page: i64,
-    pub total_pages: i64,
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "todos_list.stpl")]
-pub struct TodoListT {
-    pub csrf: String,
-    pub items: Vec<TodoItem>,
-}
-
-#[derive(Clone, serde::Serialize)]
-pub struct TodoItem {
-    pub id: i64,
-    pub title: String,
-    pub done: bool,
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "notes.stpl")]
-pub struct NotesT {
-    pub csrf: String,
-    pub q: String,
-    pub list: String,
-    pub page: i64,
-    pub total_pages: i64,
-    pub base: String,
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "notes_list.stpl")]
-pub struct NoteListT {
-    pub csrf: String,
-    pub items: Vec<NoteItem>,
-    pub q: String,
-    pub is_empty: bool,
-}
-
-#[derive(TemplateSimple)]
-#[template(path = "notes_edit.stpl")]
-pub struct NoteEditT {
-    pub csrf: String,
-    pub id: i64,
-    pub title: String,
-    pub body: String,
-}
-
-#[derive(Clone, serde::Serialize)]
-pub struct NoteItem {
-    pub id: i64,
-    pub title: String,
-    pub body: String,
 }
 
 #[derive(Clone)]
@@ -211,6 +141,251 @@ pub struct AdminUser {
     pub email: String,
     pub role: String,
     pub verified: bool,
+}
+
+/// Display identity for the slugpost app shell (port of the Inertia
+/// shared `user` prop: name, email, avatar; initial for the fallback chip).
+#[derive(Clone)]
+pub struct SlugUser {
+    pub name: String,
+    pub email: String,
+    pub avatar: String,
+    pub initial: String,
+}
+
+impl SlugUser {
+    pub fn new(name: String, email: String, avatar: String) -> Self {
+        let base = if name.trim().is_empty() { email.clone() } else { name.clone() };
+        let initial = base
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".to_string());
+        Self { name, email, avatar, initial }
+    }
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "slug_layout.stpl")]
+struct SlugLayout {
+    title: String,
+    csrf: String,
+    user: Option<SlugUser>,
+    active: String,
+    body: String,
+}
+
+/// Slugpost app shell (header/nav/user menu/mobile drawer + dark toggle),
+/// mirroring SlugPostAppLayout.svelte. `active` marks the current nav item.
+pub fn slug_page(csrf: &str, user: Option<SlugUser>, active: &str, body: String) -> String {
+    slug_page_with_title(csrf, "SlugPost", user, active, body)
+}
+
+pub fn slug_page_with_title(csrf: &str, title: &str, user: Option<SlugUser>, active: &str, body: String) -> String {
+    s(SlugLayout { title: title.to_string(), csrf: csrf.to_string(), user, active: active.to_string(), body })
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "landing.stpl")]
+pub struct LandingT;
+
+#[derive(TemplateSimple)]
+#[template(path = "post_view.stpl")]
+pub struct PostViewT {
+    pub title: String,
+    pub description: String,
+    pub has_description: bool,
+    pub thumbnail: String,
+    pub has_thumbnail: bool,
+    pub html_content: String,
+    pub code_css: String,
+    pub code_css_dark: String,
+    pub noindex: bool,
+    pub view_count: i64,
+    pub created_fmt: String,
+    pub created_rfc: String,
+    pub updated_fmt: String,
+    pub show_updated: bool,
+    pub author_name: String,
+    pub has_author: bool,
+    pub author_website: String,
+    pub has_website: bool,
+    pub author_initial: String,
+    pub og_image: String,
+    pub is_default_og: bool,
+    pub canonical_url: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "publish.stpl")]
+pub struct PublishT {
+    pub main_domain: String,
+    pub domains: Vec<String>,
+    pub default_domain: String,
+    pub show_domains: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "success.stpl")]
+pub struct SuccessT {
+    pub slug: String,
+    pub edit_token: String,
+    pub public_url: String,
+    pub edit_url: String,
+    pub show_claim: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "password.stpl")]
+pub struct PasswordT {
+    pub slug: String,
+    pub csrf: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct EditPostPayload {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub title_or_untitled: String,
+    pub content: String,    pub format: String,
+    pub domain: String,
+    pub public_url: String,
+    pub view_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "edit.stpl")]
+pub struct EditT {
+    pub post: EditPostPayload,
+    pub post_json: String,
+    pub edit_token: String,
+    pub main_domain: String,
+    pub back_href: String,
+    pub has_user: bool,
+    pub csrf: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "html_editor.stpl")]
+pub struct HtmlEditorT {
+    pub post: EditPostPayload,
+    pub post_json: String,
+    pub slug: String,
+    pub edit_token: String,
+    pub main_domain: String,
+    pub back_href: String,
+    pub has_user: bool,
+    pub show_claim: bool,
+    pub user_initial: String,
+    pub csrf: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct SettingsPostPayload {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub thumbnail: String,
+    pub format: String,
+    pub domain: String,
+    pub view_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct DomainOpt {
+    pub value: String,
+    pub label: String,
+    pub is_main: bool,
+    pub is_active: bool,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "settings.stpl")]
+pub struct SettingsT {
+    pub post: SettingsPostPayload,
+    pub post_json: String,
+    pub edit_token: String,
+    pub edit_url: String,
+    pub main_domain: String,
+    pub is_claimed: bool,
+    pub can_delete: bool,
+    pub has_user: bool,
+    pub visibility: String,
+    pub has_password: bool,
+    pub domain_options: Vec<DomainOpt>,
+    pub show_domain_list: bool,
+    pub show_domains: bool,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct MyPostItem {
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    pub title_or_untitled: String,
+    pub title_attr: String,
+    pub description: String,
+    pub desc_or_fallback: String,
+    pub thumbnail: String,
+    pub format: String,
+    pub status: String,
+    pub visibility: String,
+    pub vis_badge: String,
+    pub domain: String,
+    pub view_count: i64,
+    pub edit_token: String,
+    pub public_url: String,
+    pub search_text: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub created_rfc: String,
+    pub updated_rfc: String,
+    pub updated_rel: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "my_posts.stpl")]
+pub struct MyPostsT {
+    pub items: Vec<MyPostItem>,
+    pub has_posts: bool,
+    pub total_posts: usize,
+    pub total_suffix: String,
+    pub total_views: i64,
+}
+
+const MONTHS: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// "YYYY-MM-DD HH:MM:SS" (SQLite CURRENT_TIMESTAMP, UTC) -> "January 2, 2006".
+/// Falls back to the raw string when unparseable.
+pub fn fmt_date(sqlite_dt: &str) -> String {
+    let (d, _) = sqlite_dt.split_once([' ', 'T']).unwrap_or((sqlite_dt, ""));
+    let mut it = d.split('-');
+    match (it.next(), it.next(), it.next()) {
+        (Some(y), Some(m), Some(day)) => {
+            let mi: usize = m.parse().unwrap_or(0);
+            let month = MONTHS.get(mi.wrapping_sub(1)).unwrap_or(&"");
+            let day_n: u32 = day.parse().unwrap_or(0);
+            if month.is_empty() || day_n == 0 {
+                sqlite_dt.to_string()
+            } else {
+                format!("{month} {day_n}, {y}")
+            }
+        }
+        _ => sqlite_dt.to_string(),
+    }
+}
+
+/// Same input -> RFC3339 UTC ("...+00:00" style with Z).
+pub fn fmt_rfc3339(sqlite_dt: &str) -> String {
+    let s = sqlite_dt.trim().replace(' ', "T");
+    if s.contains('T') { format!("{s}Z") } else { s }
 }
 
 #[cfg(test)]
@@ -243,6 +418,29 @@ mod tests {
         let msg = FlashMsg::from(Flash { kind: "error".into(), msg: "bad".into() });
         assert_eq!(msg.kind, "error");
         assert_eq!(msg.msg, "bad");
+    }
+
+    #[test]
+    fn slug_user_initials_and_dates() {
+        let u = SlugUser::new("Ada".into(), "a@b.c".into(), "".into());
+        assert_eq!(u.initial, "A");
+        let u = SlugUser::new("".into(), "b@c.d".into(), "http://img".into());
+        assert_eq!(u.initial, "B");
+        assert_eq!(fmt_date("2026-07-21 10:00:00"), "July 21, 2026");
+        assert_eq!(fmt_date("2026-01-05 00:00:00"), "January 5, 2026");
+        assert_eq!(fmt_date("nope"), "nope");
+        assert_eq!(fmt_rfc3339("2026-07-21 10:00:00"), "2026-07-21T10:00:00Z");
+    }
+
+    #[test]
+    fn slug_shell_renders_nav_states() {
+        let anon = slug_page("tok", None, "", "<p>x</p>".into());
+        assert!(anon.contains("Sign in") && anon.contains("/login"), "{anon}");
+        assert!(!anon.contains("/my-posts"), "{anon}");
+        let user = SlugUser::new("Ada".into(), "a@b.c".into(), "".into());
+        let authed = slug_page("tok", Some(user), "new", "<p>x</p>".into());
+        assert!(authed.contains("/my-posts") && authed.contains("/assets") && authed.contains("/domains"), "{authed}");
+        assert!(authed.contains("<p>x</p>"), "{authed}");
     }
 
     #[test]

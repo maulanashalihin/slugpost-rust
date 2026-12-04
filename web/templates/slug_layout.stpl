@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title><%= title %></title>
+<meta name="csrf-token" content="<%= csrf %>"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/public/slugpost-favicon-new-32.png"/>
+<link rel="icon" type="image/png" sizes="16x16" href="/public/slugpost-favicon-new-16.png"/>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<script defer src="<%= crate::assets::path("alpine.js") %>"></script>
+<script defer src="<%= crate::assets::path("app.js") %>"></script>
+<link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
+</head><body class="bg-white text-neutral-900 antialiased">
+<header class="sticky top-0 z-40 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-xl border-b border-neutral-200 dark:border-white/[0.06]">
+<div class="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+<a href="/" class="inline-flex items-center gap-2 no-underline" aria-label="SlugPost home">
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22" class="shrink-0" style="height:22px;width:auto"/>
+<span class="font-bold tracking-tight text-slate-900 dark:text-white leading-none text-base">Slug<span class="text-blue-500">Post</span></span>
+</a>
+<% if let Some(u) = &user { %><nav class="hidden md:flex items-center gap-1" aria-label="Primary">
+<a href="/my-posts" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors<% if active == "posts" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+My Posts</a>
+<a href="/domains" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors<% if active == "domains" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+Domains</a>
+<a href="/assets" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors<% if active == "assets" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+Assets</a>
+<a href="/publish" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors<% if active == "new" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>
+New Post</a>
+</nav>
+<% } %><div class="flex items-center gap-2" x-data="{ dark: document.documentElement.classList.contains('dark') }">
+<div class="hidden sm:block">
+<button id="theme-toggle" @click="dark = window.__fondasiTheme.toggle()" class="p-2 rounded-lg hover:bg-neutral-200/80 dark:hover:bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-700" aria-label="Toggle dark mode">
+<svg x-show="dark" x-cloak xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 text-neutral-800 dark:text-neutral-200"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+<svg x-show="!dark" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 text-neutral-800 dark:text-neutral-200"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+</button>
+</div>
+<% if let Some(u) = &user { %><div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+<button @click="open = !open" class="flex items-center gap-2 p-1 pr-2 rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors" aria-label="User menu" :aria-expanded="open.toString()">
+<% if u.avatar != "" { %><img src="<%= u.avatar %>" alt="<%= u.name %>" class="w-8 h-8 rounded-full object-cover ring-2 ring-neutral-200 dark:ring-neutral-700"/>
+<% } else { %><div class="w-8 h-8 rounded-full bg-slugpost-500 flex items-center justify-center text-white font-bold text-xs ring-2 ring-neutral-200 dark:ring-neutral-700"><%= u.initial %></div>
+<% } %></button>
+<div x-show="open" x-cloak x-transition:enter="transition ease-out duration-180" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" class="absolute right-0 mt-2 w-56 bg-white dark:bg-neutral-925 rounded-xl shadow-xl border border-neutral-200 dark:border-white/[0.06] overflow-hidden ring-1 ring-black/5 dark:ring-white/10">
+<div class="px-4 py-3 border-b border-neutral-200 dark:border-white/[0.06]">
+<p class="text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Signed in as</p>
+<p class="text-sm font-semibold text-neutral-900 dark:text-white truncate mt-0.5"><%= u.name %></p>
+<% if u.email != "" { %><p class="text-xs text-neutral-500 dark:text-neutral-400 truncate"><%= u.email %></p>
+<% } %></div>
+<div class="p-1.5">
+<a href="/setting" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+Setting</a>
+<a href="/setting/api-key" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>
+API Key</a>
+<a href="/setting/ai" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>
+AI Providers</a>
+<a href="/setting/domains" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+Custom Domain</a>
+<form method="POST" action="/logout" class="m-0"><input type="hidden" name="csrf_token" value="<%= csrf %>"/>
+<button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+Logout</button></form>
+</div>
+</div>
+</div>
+<% } else { %><a href="/login" class="hidden sm:inline-flex items-center px-4 py-2 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white text-sm font-semibold transition-colors shadow-sm shadow-slugpost-600/20">Sign in</a>
+<% } %><% if user.is_some() { %><div x-data="{ open: false }">
+<button @click="open = !open" class="md:hidden p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition-colors" aria-label="Toggle menu" :aria-expanded="open.toString()">
+<svg x-show="!open" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>
+<svg x-show="open" x-cloak xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+</button>
+<div x-show="open" x-cloak class="md:hidden fixed inset-0 z-50">
+<button @click="open = false" class="absolute inset-0 bg-neutral-900/40 backdrop-blur-sm" aria-label="Close menu"></button>
+<div x-show="open" x-transition:enter="transition ease-out duration-280" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0" class="absolute right-0 top-0 h-full w-[80%] max-w-[300px] bg-white dark:bg-neutral-925 shadow-2xl border-l border-neutral-200 dark:border-white/[0.06] flex flex-col">
+<div class="flex items-center justify-between p-4 border-b border-neutral-200 dark:border-white/[0.06]">
+<a href="/" class="inline-flex items-center gap-2 no-underline" aria-label="SlugPost home">
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22" class="shrink-0" style="height:22px;width:auto"/>
+<span class="font-bold tracking-tight text-slate-900 dark:text-white leading-none text-base">Slug<span class="text-blue-500">Post</span></span>
+</a>
+<button @click="open = false" class="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors" aria-label="Close">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+</button>
+</div>
+<nav class="flex-1 overflow-y-auto p-4 space-y-1" aria-label="Mobile">
+<a href="/my-posts" @click="open = false" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors<% if active == "posts" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+My Posts</a>
+<a href="/domains" @click="open = false" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors<% if active == "domains" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+Domains</a>
+<a href="/assets" @click="open = false" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors<% if active == "assets" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+Assets</a>
+<a href="/publish" @click="open = false" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors<% if active == "new" { %> text-slugpost-600 dark:text-slugpost-400 bg-slugpost-50 dark:bg-slugpost-500/10<% } else { %> text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/60<% } %>">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>
+New Post</a>
+</nav>
+<div class="p-4 border-t border-neutral-200 dark:border-white/[0.06] space-y-3">
+<div class="flex items-center gap-2">
+<button @click="dark = window.__fondasiTheme.toggle()" class="p-2 rounded-lg hover:bg-neutral-200/80 dark:hover:bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-700" aria-label="Toggle dark mode">
+<svg x-show="dark" x-cloak xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 text-neutral-800 dark:text-neutral-200"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+<svg x-show="!dark" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 text-neutral-800 dark:text-neutral-200"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+</button>
+<% if let Some(u2) = &user { %><form method="POST" action="/logout" class="flex-1 m-0"><input type="hidden" name="csrf_token" value="<%= csrf %>"/>
+<button class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-medium text-sm transition-colors">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+Logout</button></form>
+<% } else { %><a href="/login" class="flex-1 text-center px-4 py-2.5 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white font-semibold text-sm transition-colors">Sign in</a>
+<% } %></div>
+</div>
+</div>
+</div>
+</div>
+<% } %></div>
+</div>
+</header>
+<div class="min-h-[calc(100dvh-4rem)] bg-white dark:bg-neutral-950">
+<%- body %>
+</div>
+</body></html>

@@ -18,17 +18,19 @@ r2d2_sqlite = "0.38"
 rusqlite_migration = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+syntect = "5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 tower-http = { version = "0.6", features = ["trace", "catch-panic"] }
 argon2 = "0.5"
+comrak = { version = "1", default-features = false, features = ["shortcodes"] }
 rand = "0.8"
 base64 = "0.22"
 sha2 = "0.10"
 lettre = "0.11"
 reqwest = { version = "0.12", features = ["blocking", "json"] }
-tokio-stream = "0.1"
 sailfish = { version = "0.11", features = ["derive"] }
+ulid = "3"
 
 [dev-dependencies]
 tempfile = "3.27.0"

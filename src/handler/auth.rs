@@ -74,17 +74,38 @@ fn logged_in(ctx: &Ctx) -> bool {
     ctx.user.is_some()
 }
 
+/// Post-auth redirect target. Only same-origin absolute paths (never
+/// `//evil` or schemes) — used by the claim flow (`/claim/:slug?token=`).
+fn safe_next(raw: &str) -> &str {
+    let t = raw.trim();
+    if t.starts_with('/') && !t.starts_with("//") {
+        t
+    } else {
+        "/"
+    }
+}
+
 // --- register ---
 async fn register_page(State(s): State<AppState>, req: Request) -> axum::response::Response {
     let ctx = Ctx::from_request(&req);
+    let next = req
+        .uri()
+        .query()
+        .and_then(|q| {
+            q.split('&').find_map(|p| {
+                let mut kv = p.splitn(2, '=');
+                (kv.next() == Some("next")).then(|| kv.next().unwrap_or("").to_string())
+            })
+        })
+        .unwrap_or_default();
     if logged_in(&ctx) {
         let h = HeaderMap::new();
-        return redirect("/todos", h).into_response();
+        return redirect(safe_next(&next), h).into_response();
     }
     page("register", "", &ctx, templates::s(templates::RegisterT {
         csrf: ctx.csrf.clone(), email: String::new(),
         email_err: String::new(), password_err: String::new(), top: String::new(),
-        google_enabled: s.cfg.google_enabled(),
+        google_enabled: s.cfg.google_enabled(), next,
     }))
 }
 
@@ -96,6 +117,8 @@ struct RegisterForm {
     name: String,
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    next: String,
 }
 
 async fn register_post(
@@ -111,7 +134,7 @@ async fn register_post(
             email_err: crate::validate::get(&errs, "email").to_string(),
             password_err: crate::validate::get(&errs, "password").to_string(),
             top: String::new(),
-            google_enabled: s.cfg.google_enabled(),
+            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
         });
         return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "register", ""), b)));
     }
@@ -132,7 +155,7 @@ async fn register_post(
                 csrf: ctx.csrf.clone(), email: f.email.clone(),
                 email_err: "email already taken".into(),
                 password_err: String::new(), top: String::new(),
-                google_enabled: s.cfg.google_enabled(),
+                google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
             });
             return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "register", ""), b)));
         }
@@ -147,7 +170,8 @@ async fn register_post(
         }
         set_session(&mut headers, &raw, exp, &s.cfg, &ctx.headers);
         mw::flash::set_flash(&mut headers, "success", "Welcome, you are registered!");
-        return redirect("/todos", headers);
+        let dest = safe_next(&f.next).to_string();
+        return redirect(&dest, headers);
     }
     let (raw, hash_tok) = auth::token::new_token();
     let pool2 = s.pool.clone();
@@ -175,14 +199,24 @@ fn ctx_of(ctx: &Ctx, title: &'static str, desc: &'static str) -> templates::Ctx 
 // --- login ---
 async fn login_page(State(s): State<AppState>, req: Request) -> axum::response::Response {
     let ctx = Ctx::from_request(&req);
+    let next = req
+        .uri()
+        .query()
+        .and_then(|q| {
+            q.split('&').find_map(|p| {
+                let mut kv = p.splitn(2, '=');
+                (kv.next() == Some("next")).then(|| kv.next().unwrap_or("").to_string())
+            })
+        })
+        .unwrap_or_default();
     if logged_in(&ctx) {
         let h = HeaderMap::new();
-        return redirect("/todos", h).into_response();
+        return redirect(safe_next(&next), h).into_response();
     }
     page("login", "", &ctx, templates::s(templates::LoginT {
         csrf: ctx.csrf.clone(), email: String::new(),
         email_err: String::new(), password_err: String::new(), top: String::new(),
-        google_enabled: s.cfg.google_enabled(),
+        google_enabled: s.cfg.google_enabled(), next,
     }))
 }
 
@@ -194,6 +228,8 @@ struct LoginForm {
     password: String,
     #[serde(default)]
     remember: String,
+    #[serde(default)]
+    next: String,
 }
 
 async fn login_post(
@@ -210,7 +246,7 @@ async fn login_post(
             email_err: crate::validate::get(&shape, "email").to_string(),
             password_err: crate::validate::get(&shape, "password").to_string(),
             top: String::new(),
-            google_enabled: s.cfg.google_enabled(),
+            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
         });
         return (StatusCode::OK, headers, Html(templates::page(&ctx_of(&ctx, "login", ""), b)));
     }
@@ -218,7 +254,7 @@ async fn login_post(
         let b = templates::s(templates::LoginT {
             csrf: ctx.csrf.clone(), email: f.email.clone(),
             email_err: String::new(), password_err: String::new(), top: msg.into(),
-            google_enabled: s.cfg.google_enabled(),
+            google_enabled: s.cfg.google_enabled(), next: f.next.clone(),
         });
         (StatusCode::OK, HeaderMap::new(), Html(templates::page(&ctx_of(c, "login", ""), b)))
     };
@@ -245,7 +281,8 @@ async fn login_post(
         return (StatusCode::INTERNAL_SERVER_ERROR, headers, Html("login failed".to_string()));
     }
     set_session(&mut headers, &raw, exp, &s.cfg, &ctx.headers);
-    redirect("/todos", headers)
+    let dest = safe_next(&f.next).to_string();
+    redirect(&dest, headers)
 }
 
 async fn logout(State(s): State<AppState>, req: Request) -> Resp {
@@ -498,13 +535,13 @@ async fn google_callback(
     // Re-set the session cookie AFTER clearing oauth state: two Set-Cookie
     // headers coexist fine (append, not insert).
     set_session(&mut headers, &raw, exp, &s.cfg, &ctx.headers);
-    redirect("/todos", headers)
+    redirect("/", headers)
 }
 // --- forgot / reset ---
 async fn forgot_page(req: Request) -> axum::response::Response {
     let ctx = Ctx::from_request(&req);
     if logged_in(&ctx) {
-        return redirect("/todos", HeaderMap::new()).into_response();
+        return redirect("/", HeaderMap::new()).into_response();
     }
     page("forgot", "", &ctx, templates::s(templates::ForgotT {
         sent: false, csrf: ctx.csrf.clone(), email: String::new(), email_err: String::new(),
@@ -675,7 +712,7 @@ async fn verify_resend_page(State(s): State<AppState>, req: Request) -> axum::re
         return redirect("/register", HeaderMap::new()).into_response();
     }
     if logged_in(&ctx) {
-        return redirect("/todos", HeaderMap::new()).into_response();
+        return redirect("/", HeaderMap::new()).into_response();
     }
     page("verify", "", &ctx, templates::s(templates::VerifyT { err: String::new(), csrf: ctx.csrf.clone() }))
 }
@@ -799,7 +836,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (s, h, _) = req(&app, "POST", "/login", &mut jar, Some("email=a%40t.id&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        assert_eq!(h.get(header::LOCATION).unwrap(), "/todos");
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         // wrong password
         let (s, _, b) = req(&app, "POST", "/login", &mut Jar(HashMap::new()), Some("email=a%40t.id&password=wrongpass")).await;
         assert!(s == StatusCode::OK && b.contains("wrong email"), "{b}");
@@ -838,7 +875,7 @@ mod tests {
         let mut jar = Jar(HashMap::new());
         let (s, h, _) = req(&app, "POST", "/register", &mut jar, Some("email=p%40t.id&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        assert_eq!(h.get(header::LOCATION).unwrap(), "/todos");
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         assert!(jar.0.contains_key("fondasi_session"));
         let (s, _, _) = req(&app, "GET", "/verify?token=x", &mut Jar(HashMap::new()), None).await;
         assert!(s == StatusCode::SEE_OTHER || s == StatusCode::FOUND);
@@ -949,7 +986,7 @@ mod tests {
         for uri in ["/register", "/login", "/forgot", "/verify-resend"] {
             let (s, h, _) = req(&app, "GET", uri, &mut jar, None).await;
             assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
-            assert_eq!(h.get(header::LOCATION).unwrap(), "/todos", "{uri}");
+            assert_eq!(h.get(header::LOCATION).unwrap(), "/", "{uri}");
         }
     }
 
@@ -989,12 +1026,12 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (s, _, _) = req(&app, "POST", "/login", &mut jar, Some("email=named%40t.id&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        let (s, _, b) = req(&app, "GET", "/", &mut jar, None).await;
+        let (s, _, b) = req(&app, "GET", "/publish", &mut jar, None).await;
         assert!(s == StatusCode::OK && b.contains("Ada Lovelace"), "{b}");
         // without name: nav falls back to email
         let mut jar2 = Jar(HashMap::new());
         register_verify_login(&app, &state, &mut jar2, "plain%40t.id", "plain").await;
-        let (s, _, b) = req(&app, "GET", "/", &mut jar2, None).await;
+        let (s, _, b) = req(&app, "GET", "/publish", &mut jar2, None).await;
         assert!(s == StatusCode::OK && b.contains("plain@t.id"), "{b}");
     }
 
@@ -1009,7 +1046,7 @@ mod tests {
         assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         assert!(!jar.0.contains_key("fondasi_session"));
         // session is gone server-side: protected pages bounce to login
-        let (s, h, _) = req(&app, "GET", "/todos", &mut jar, None).await;
+        let (s, h, _) = req(&app, "GET", "/admin", &mut jar, None).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
         assert_eq!(h.get(header::LOCATION).unwrap(), "/login");
     }
@@ -1390,8 +1427,8 @@ mod oauth_tests {
         let state = start_oauth(&mut t).await;
         let (s, h, _) = t.get_full(&format!("/auth/google/callback?code=authcode&state={state}")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        assert_eq!(h.get(axum::http::header::LOCATION).unwrap(), "/todos");
-        let (s, b) = t.get("/todos").await;
+        assert_eq!(h.get(axum::http::header::LOCATION).unwrap(), "/");
+        let (s, b) = t.get("/publish").await;
         assert_eq!(s, StatusCode::OK);
         assert!(b.contains("guser@example.com"), "{b}");
         // Verified + linked in the DB (email lowercased like dulak).

@@ -1,6 +1,7 @@
 pub mod csrf;
 pub mod flash;
 pub mod ip;
+pub mod publish_limit;
 pub mod ratelimit;
 pub mod recover;
 pub mod requestid;

@@ -16,8 +16,7 @@ pub async fn page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         Ok::<_, rusqlite::Error>((rows, total, depth))
     })
     .await
-    .unwrap_or_default();
-    let items = users
+    .unwrap_or_default();    let items = users
         .into_iter()
         .map(|x| templates::AdminUser { email: x.email, role: x.role, verified: x.verified })
         .collect();
@@ -63,7 +62,7 @@ mod tests {
         promote(&t.state, "adm@t.id").await;
         let (s, h, _) = t.post("/login", "email=adm@t.id&password=password123").await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        assert_eq!(h.get(header::LOCATION).unwrap(), "/todos");
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         let (s, b) = t.get("/admin").await;
         assert!(s == StatusCode::OK && b.contains("queue depth") && b.contains("adm@t.id"), "{b}");
     }

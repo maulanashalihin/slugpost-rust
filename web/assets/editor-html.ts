@@ -1,0 +1,337 @@
+// HTML editor bundle entry. Ported 1:1 from slugpost v2 HtmlEditor
+// (CodeMirror 6 oneDark IDE chrome + device-framed iframe preview).
+// Bundled by esbuild (tools/dev `just js`) into web/static/html_editor.js.
+import { basicSetup } from "codemirror";
+import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { html } from "@codemirror/lang-html";
+import { oneDark } from "@codemirror/theme-one-dark";
+
+interface Post {
+	slug: string;
+	title: string;
+	content: string;
+	format: string;
+	domain?: string;
+	public_url?: string;
+	updated_at?: string;
+}
+
+// Alpine data function, called as x-data="htmlEditor()".
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function normalizeTs(s: string): string {
+	let t = String(s).replace(" ", "T");
+	if (t && t.charAt(t.length - 1) !== "Z" && t.indexOf("+") === -1) t += "Z";
+	return t;
+}
+
+(window as any).htmlEditor = function () {
+	const root = document.querySelector("[data-html-editor]");
+	const post = JSON.parse((root && root.getAttribute("data-post")) || "{}") as Post;
+	const editToken = (root && root.getAttribute("data-edit-token")) || "";
+	const mainDomain = (root && root.getAttribute("data-main-domain")) || window.location.host;
+	const backHref = (root && root.getAttribute("data-back-href")) || "/" + post.slug;
+	const hasUser = (root && root.getAttribute("data-has-user")) === "1";
+	const userInitial = (root && root.getAttribute("data-user-initial")) || "";
+	const showClaim = (root && root.getAttribute("data-show-claim")) === "1";
+	const csrfToken = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content || "";
+	const PREFS_KEY = "htmleditor:prefs";
+	const DRAFT_KEY = "htmleditor:draft:" + post.slug;
+
+	let view: EditorView | null = null;
+	let previewTimer: ReturnType<typeof setTimeout> | null = null;
+	let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+	let draftTimer: ReturnType<typeof setTimeout> | null = null;
+	const wrapBox = new Compartment();
+
+	const state = {
+		post,
+		editToken,
+		mainDomain,
+		backHref,
+		hasUser,
+		userInitial,
+		showClaim,
+		postUrl: post.public_url || "/" + post.slug,
+		content: post.content || "",
+		savedContent: post.content || "",
+		lastSaved: post.updated_at || "",
+		saving: false,
+		error: null as string | null,
+		viewMode: "split",
+		device: "desktop" as string,
+		splitPct: 50,
+		live: true,
+		wordWrap: true,
+		autosave: false,
+		previewDoc: post.content || "",
+		cursor: { line: 1, col: 1 },
+		draft: null as string | null,
+		draftTime: "",
+		isNarrow: window.matchMedia("(max-width: 1023px)").matches,
+		editorReady: false,
+		editorFailed: false,
+		canUndo: false,
+		canRedo: false,
+		get dirty(): boolean {
+			return this.content !== this.savedContent;
+		},
+		get saveState(): string {
+			return this.saving ? "saving" : this.dirty ? "unsaved" : "saved";
+		},
+		get effMode(): string {
+			return this.isNarrow && this.viewMode === "split" ? "code" : this.viewMode;
+		},
+		get showEditor(): boolean {
+			const m = this.effectiveMode;
+			return m === "code" || m === "split";
+		},
+		get showPreview(): boolean {
+			const m = this.effectiveMode;
+			return m === "preview" || m === "split";
+		},
+		get effectiveMode(): string {
+			return this.effMode;
+		},
+		get lineCount(): number {
+			return this.content.split("\n").length;
+		},
+		get sizeKb(): string {
+			return (new TextEncoder().encode(this.content).length / 1024).toFixed(1);
+		},
+		get savedTime(): string {
+			try {
+				return new Date(normalizeTs(this.lastSaved)).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+			} catch {
+				return "";
+			}
+		},
+		setView(m: string) {
+			this.viewMode = m;
+			this.savePrefs();
+		},
+		setDevice(d: string) {
+			this.device = d;
+			this.savePrefs();
+		},
+		toggleLive() {
+			this.live = !this.live;
+			this.savePrefs();
+			if (this.live) this.refreshPreview();
+		},
+		refreshPreview() {
+			this.previewDoc = this.content;
+		},
+		doUndo() {
+			if (view) {
+				undo(view);
+				view.focus();
+			}
+		},
+		doRedo() {
+			if (view) {
+				redo(view);
+				view.focus();
+			}
+		},
+		toggleWrap() {
+			this.wordWrap = !this.wordWrap;
+			this.savePrefs();
+			if (view) view.dispatch({ effects: wrapBox.reconfigure(this.wordWrap ? EditorView.lineWrapping : []) });
+		},
+		startResize(e: PointerEvent) {
+			e.preventDefault();
+			const main = document.getElementById("main-el");
+			if (!main) return;
+			const rect = main.getBoundingClientRect();
+			const move = (ev: PointerEvent) => {
+				const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+				this.splitPct = Math.min(80, Math.max(20, pct));
+			};
+			const up = () => {
+				window.removeEventListener("pointermove", move);
+				window.removeEventListener("pointerup", up);
+				this.savePrefs();
+			};
+			window.addEventListener("pointermove", move);
+			window.addEventListener("pointerup", up);
+		},
+		onInput() {
+			this.flushDraftSoon();
+			if (this.live && this.showPreview) this.refreshPreview();
+			if (this.autosave && this.dirty && !this.saving) {
+				clearTimeout(autosaveTimer);
+				autosaveTimer = setTimeout(() => this.save(true), 2000);
+			}
+		},
+		save(isAuto: boolean) {
+			if (this.saving || !this.dirty) return;
+			this.saving = true;
+			this.error = null;
+			fetch("/" + post.slug + "/edit/" + editToken, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+				body: JSON.stringify({ content: this.content, format: "html" }),
+			})
+				.then((r) => r.json().then((d) => ({ ok: r.ok, data: d as { success?: boolean; error?: string } })))
+				.then((res) => {
+					this.saving = false;
+					if (res.ok) {
+						this.savedContent = this.content;
+						this.lastSaved = new Date().toISOString();
+						this.clearDraft();
+					} else {
+						this.error = res.data.error || "Failed to save.";
+					}
+				})
+				.catch(() => {
+					this.saving = false;
+					this.error = "Network error. Please try again.";
+				});
+		},
+		savePrefs() {
+			try {
+				localStorage.setItem(
+					PREFS_KEY,
+					JSON.stringify({ viewMode: this.viewMode, device: this.device, splitPct: this.splitPct, live: this.live, wordWrap: this.wordWrap, autosave: this.autosave }),
+				);
+			} catch {
+				/* ignore */
+			}
+		},
+		loadPrefs() {
+			try {
+				const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+				if (!p) return;
+				if (p.viewMode) this.viewMode = p.viewMode;
+				if (p.device) this.device = p.device;
+				if (typeof p.splitPct === "number") this.splitPct = p.splitPct;
+				if (typeof p.live === "boolean") this.live = p.live;
+				if (typeof p.wordWrap === "boolean") this.wordWrap = p.wordWrap;
+				if (typeof p.autosave === "boolean") this.autosave = p.autosave;
+			} catch {
+				/* ignore */
+			}
+		},
+		flushDraftSoon() {
+			clearTimeout(draftTimer);
+			if (this.content === this.savedContent) return;
+			draftTimer = setTimeout(() => this.flushDraft(), 1000);
+		},
+		flushDraft() {
+			if (this.draft || this.content === this.savedContent) return;
+			try {
+				localStorage.setItem(DRAFT_KEY, JSON.stringify({ content: this.content, savedAt: new Date().toISOString() }));
+			} catch {
+				/* ignore */
+			}
+		},
+		clearDraft() {
+			try {
+				localStorage.removeItem(DRAFT_KEY);
+			} catch {
+				/* ignore */
+			}
+		},
+		checkDraft() {
+			try {
+				const raw = localStorage.getItem(DRAFT_KEY);
+				if (!raw) return;
+				const d = JSON.parse(raw);
+				if (d.content && d.content !== post.content && d.content !== this.content) {
+					this.draft = d.content;
+					try {
+						this.draftTime = new Date(d.savedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+					} catch {
+						this.draftTime = "";
+					}
+				}
+			} catch {
+				/* ignore */
+			}
+		},
+		restoreDraft() {
+			if (!this.draft) return;
+			this.content = this.draft;
+			if (view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: this.content } });
+			this.draft = null;
+			this.clearDraft();
+			this.refreshPreview();
+		},
+		discardDraft() {
+			this.draft = null;
+			this.clearDraft();
+		},
+		refreshHistory() {
+			if (!view) return;
+			this.canUndo = undoDepth(view.state) > 0;
+			this.canRedo = redoDepth(view.state) > 0;
+		},
+		init() {
+			this.loadPrefs();
+			this.checkDraft();
+			this.refreshPreview();
+			const mq = window.matchMedia("(max-width: 1023px)");
+			mq.addEventListener("change", (e: MediaQueryListEvent) => {
+				this.isNarrow = e.matches;
+			});
+			window.addEventListener("keydown", (e: KeyboardEvent) => {
+				if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+					e.preventDefault();
+					this.save(false);
+				}
+			});
+			window.addEventListener("beforeunload", (e: BeforeUnloadEvent) => {
+				if (this.dirty) {
+					this.flushDraft();
+					e.preventDefault();
+					e.returnValue = "";
+				}
+			});
+			const host = document.getElementById("editor-host");
+			if (!host) {
+				this.editorFailed = true;
+				return;
+			}
+			try {
+				view = new EditorView({
+					state: EditorState.create({
+						doc: this.content,
+						extensions: [
+							basicSetup,
+							keymap.of([indentWithTab]),
+							html(),
+							oneDark,
+							wrapBox.of(this.wordWrap ? EditorView.lineWrapping : []),
+							EditorView.updateListener.of((update) => {
+								if (update.docChanged) {
+									this.content = update.state.doc.toString();
+									const head = update.state.selection.main.head;
+									const line = update.state.doc.lineAt(head);
+									this.cursor = { line: line.number, col: head - line.from + 1 };
+									this.refreshHistory();
+									this.onInput();
+								} else if (update.selectionSet) {
+									const head = update.state.selection.main.head;
+									const line = update.state.doc.lineAt(head);
+									this.cursor = { line: line.number, col: head - line.from + 1 };
+								}
+								if (update.historyUpdated) this.refreshHistory();
+							}),
+						],
+					}),
+					parent: host,
+				});
+			} catch {
+				view = null;
+				this.editorFailed = true;
+				return;
+			}
+			this.editorReady = true;
+			this.refreshHistory();
+		},
+	};
+
+	return state;
+};

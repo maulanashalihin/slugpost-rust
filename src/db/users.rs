@@ -19,8 +19,7 @@ pub fn create_google(conn: &Connection, email: &str, name: &str, google_id: &str
     Ok(conn.last_insert_rowid())
 }
 
-pub fn by_email(conn: &Connection, email: &str) -> rusqlite::Result<Option<UserRow>> {
-    conn.query_row(
+pub fn by_email(conn: &Connection, email: &str) -> rusqlite::Result<Option<UserRow>> {    conn.query_row(
         "SELECT id, email, name, password_hash, google_id, email_verified_at IS NOT NULL, role FROM users WHERE email=?",
         params![email],
         |r| {
@@ -101,6 +100,21 @@ pub fn mark_verified(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 pub fn update_password(conn: &Connection, id: i64, hash: &str) -> rusqlite::Result<()> {
     conn.execute("UPDATE users SET password_hash=? WHERE id=?", params![hash, id])?;
     Ok(())
+}
+
+/// Default publish domain for the publish form ("" = main app).
+pub fn default_domain(conn: &Connection, id: i64) -> rusqlite::Result<String> {
+    conn.query_row("SELECT COALESCE(default_domain,'') FROM users WHERE id=?", params![id], |r| r.get(0))
+}
+
+/// Author display for post bylines: (name, website).
+pub fn author_display(conn: &Connection, id: i64) -> rusqlite::Result<Option<(String, String)>> {
+    conn.query_row(
+        "SELECT name, COALESCE(website,'') FROM users WHERE id=?",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
 }
 
 #[cfg(test)]

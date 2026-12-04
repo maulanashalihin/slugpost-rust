@@ -1,4 +1,5 @@
 mod assets;
+mod audit;
 mod auth;
 mod config;
 mod cookies;
@@ -6,6 +7,7 @@ mod db;
 mod handler;
 mod jobs;
 mod mail;
+mod markdown;
 mod middleware;
 mod templates;
 mod validate;
@@ -42,7 +44,8 @@ async fn main() {
     db::migrate(&pool);
     db::set_slow_threshold(cfg.slow_query_ms);
     assets::load("./web/static");
-    // Purge expired/used tokens on every boot (daily cron covers the rest).
+    // Purge expired/used tokens + scheduled/expired posts on every boot
+    // (daily cron covers the rest).
     {
         let p = pool.clone();
         match db::blocking(&p, |c| db::purge::purge(c)).await {
@@ -52,6 +55,17 @@ async fn main() {
             Err(e) => tracing::warn!("purge failed: {e}"),
             _ => {}
         }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        match db::blocking(&p, move |c| db::posts::sweep(c, now)).await {
+            Ok((promoted, deleted)) if promoted + deleted > 0 => {
+                tracing::info!("sweep: promoted={promoted} expired={deleted}")
+            }
+            Err(e) => tracing::warn!("sweep failed: {e}"),
+            _ => {}
+        }
     }
 
     let state = handler::AppState {
@@ -59,10 +73,30 @@ async fn main() {
         cfg: Arc::new(cfg.clone()),
         mail: mail::new_sender(&cfg).into(),
         static_dir: "./web/static".to_string(),
+        publish_limit: middleware::publish_limit::PublishLimit::new(),
         started_at: std::time::Instant::now(),
     };
     // Async mail queue (drains jobs.mail in the background, 1s poll).
     tokio::spawn(jobs::start(pool.clone(), state.mail.clone()));
+    // Promote due schedules + delete expired posts every hour (v2 parity).
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            t.tick().await;
+            let p = pool.clone();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            match db::blocking(&p, move |c| db::posts::sweep(c, now)).await {
+                Ok((promoted, deleted)) if promoted + deleted > 0 => {
+                    tracing::info!("sweep: promoted={promoted} expired={deleted}")
+                }
+                Err(e) => tracing::warn!("sweep failed: {e}"),
+                _ => {}
+            }
+        }
+    });
     let app = handler::router(state)
         .layer(crate::middleware::recover::layer())
         .layer(axmw::from_fn(crate::middleware::requestid::request_id))

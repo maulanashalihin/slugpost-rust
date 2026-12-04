@@ -49,7 +49,7 @@ pub struct Config {
     /// All DB access funnels through `db::blocking()`, which does the timing.
     pub slow_query_ms: i64,
     /// Serve JSON when `Accept: application/json` on list pages
-    /// (todos/notes). Same handlers, no extra routes.
+    /// Same handlers, no extra routes.
     /// `ENABLE_JSON_API=true` opts in (default off: HTML-first starter).
     pub enable_json_api: bool,
     /// Tracing verbosity (`error|warn|info|debug|trace`, full EnvFilter

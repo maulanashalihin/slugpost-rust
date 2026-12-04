@@ -86,33 +86,37 @@ impl T {
         self.call("POST", uri, Some(form), false, false).await
     }
 
-    pub async fn hx_post(&mut self, uri: &str, form: &str) -> (StatusCode, String) {
-        let (s, _, b) = self.call("POST", uri, Some(form), true, false).await;
-        (s, b)
-    }
-
-    pub async fn hx_get(&mut self, uri: &str) -> (StatusCode, String) {
-        let (s, _, b) = self.call("GET", uri, None, true, false).await;
-        (s, b)
-    }
-
     pub async fn get_json(&mut self, uri: &str) -> (StatusCode, String) {
         let (s, _, b) = self.call("GET", uri, None, false, true).await;
         (s, b)
     }
 
-    pub async fn post_json(&mut self, uri: &str, form: &str) -> (StatusCode, String) {
-        let (s, _, b) = self.call("POST", uri, Some(form), false, true).await;
-        (s, b)
+    /// Raw JSON PUT (used by small REST-ish endpoints).
+    pub async fn put_json(&mut self, uri: &str, body: &str) -> (StatusCode, HeaderMap, String) {
+        let mut b = Request::builder().uri(uri).method("PUT");
+        if let Some(h) = self.jar_header() {
+            b = b.header(header::COOKIE, h);
+        }
+        b = b.header(header::CONTENT_TYPE, "application/json");
+        let resp = self.app.clone().oneshot(b.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        set_cookies(&mut self.jar, &headers);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
     }
-
-    /// Opt into ENABLE_JSON_API for this test (rebuilds the router on the new cfg).
-    pub fn enable_json_api(&mut self) {
-        self.state.cfg = std::sync::Arc::new(crate::config::Config {
-            enable_json_api: true,
-            ..(*self.state.cfg).clone()
-        });
-        self.app = super::router(self.state.clone());
+    pub async fn post_json(&mut self, uri: &str, body: &str) -> (StatusCode, HeaderMap, String) {
+        let mut b = Request::builder().uri(uri).method("POST");
+        if let Some(h) = self.jar_header() {
+            b = b.header(header::COOKIE, h);
+        }
+        b = b.header(header::CONTENT_TYPE, "application/json");
+        let resp = self.app.clone().oneshot(b.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        set_cookies(&mut self.jar, &headers);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        (status, headers, String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// Register + verify + login (mirror loginTestUser).
@@ -134,7 +138,7 @@ impl T {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (s, h, _) = t.post("/login", &format!("email={email}&password=password123")).await;
         assert_eq!(s, StatusCode::SEE_OTHER);
-        assert_eq!(h.get(header::LOCATION).unwrap(), "/todos");
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         t
     }
 

@@ -5,7 +5,7 @@ Guidelines for AI coding agents working on this repository.
 ## Stack
 
 - **Rust 1.85** — axum 0.8 router, rusqlite (bundled, no system libs) + r2d2 pool (10).
-- **askama + HTMX + Alpine.js** — type-checked server templates, hypermedia partials, tiny client interactivity.
+- **sailfish + HTMX + Alpine.js** — type-checked server templates, hypermedia partials, tiny client interactivity.
 - **rusqlite_migration** — migrations in `migrations/` (`00001_users.sql` style, one table per file, `M::up(include_str!(...))` per file in `src/db.rs`), embedded in the binary (no codegen, no `make gen` step).
 - **argon2** (RustCrypto PHC `$argon2id$v=19$m=65536,t=3,p=1` — keep these params, hashes must stay verifiable); DB sessions + HttpOnly cookies.
 - **dulak pattern, NOT sqlc**: `src/db/<domain>.rs` holds ONE typed function per query over raw SQL. New query = new function + test in the same file.
@@ -16,20 +16,20 @@ Guidelines for AI coding agents working on this repository.
 src/main.rs        # entry: load config → validate → migrate → purge → serve + graceful shutdown
 src/config.rs      # env config (PORT, DB_PATH, BASE_URL, EMAIL_*, TRUST_PROXY, ACCESS_LOG, LOG_LEVEL, SLOW_QUERY_MS) + Problems()/format_problems() table on boot fail
 src/db.rs          # open + migrate + blocking() helper (slow-query warn past threshold); Pool type; REGISTERED list (drift-catch: every migrations/*.sql must be registered)
-src/db/<domain>.rs # users, sessions, resets, verifications, todos, notes (LIKE + FTS5), jobs, purge — hand-written, ONE typed fn per query + test (dulak pattern, no codegen)
+src/db/<domain>.rs # users, sessions, resets, verifications, posts, domains, assets, ai_providers, jobs, purge — hand-written, ONE typed fn per query + test (dulak pattern, no codegen)
 src/jobs.rs        # async mail queue: enqueue_mail + send_mail (async w/ sync fallback) + run_once/poison-drop + Start poller
 src/auth/          # argon2 hash/verify, session + reset tokens (LOGIN_TTL 24h, REMEMBER_TTL 90d)
 src/cookies.rs     # cookie parsing helpers
 src/mail.rs        # drivers: log | smtp | resend | cloudflare
-src/validate.rs    # form shape: Errors map, Required/IsEmail/MinLen/MaxLen + Register/LoginFormat/PasswordChange/Todo/Note
+src/validate.rs    # form shape: Errors map, Required/IsEmail/MinLen/MaxLen + Register/LoginFormat/PasswordChange/Post
 src/assets.rs      # prod hash manifest (path/file/hashed), plain fallback in dev
-src/templates.rs   # Ctx + askama template structs (one per page/partial)
+src/templates.rs   # Ctx + sailfish template structs (one per page/partial)
 src/middleware/    # flash, session, csrf, security, ratelimit, requestid, recover + ip (real_ip: CF-Connecting-IP > XFF > peer, only when TRUST_PROXY=true)
-src/handler/       # one file per domain: auth, todos, notes, admin (role-gated), errors (+ testsupport for tests)
+src/handler/       # one file per domain: auth, admin (role-gated), errors (+ posts, domains, ... as features land; testsupport for tests)
 migrations/        # rusqlite_migration: 00001_name.sql, one table per file, one M::up entry per file in src/db.rs
-web/assets/       # sources, edited: input.css + app.js (ESM ok, vendor via relative import) + theme.js (sync pre-paint, never bundled)
+web/assets/       # sources, edited: input.css + app.js (ESM ok, vendor via relative import) + theme.js (sync pre-paint, never bundled) + editor-*.ts (CodeMirror, bundled) + package.json (npm deps for bundling)
 web/static/       # build outputs, committed: app.css (via `just css`) + app.js + theme.js (via `just js`) + favicon.svg + hashed copies + manifest.json (release-only, gitignored)
-web/templates/    # *.html: layout + pages + _list partials (askama, compiled)
+web/templates/    # *.stpl: layout + pages + _list partials (sailfish, compiled)
 tools/new          # `fondasi-new` app scaffolder (install time only)
 tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/css/js, pure Rust, cross-platform)
 tools/backup       # `just backup`: VACUUM INTO snapshot + gzip + prune + S3 hint (see litestream.example.yml)
@@ -74,7 +74,7 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p fondasi-dev -- <cm
 
 ## HTMX vs Alpine (decision rule)
 
-- **HTMX (default):** anything needing the server — form submits, live search, pagination (`?page=N`), toggles/deletes, partial loads (`todos_list`), polling. Rule of thumb: *touches the database or needs fresh HTML from the server → HTMX.*
+- **HTMX (default):** anything needing the server — form submits, live search, pagination (`?page=N`), toggles/deletes, partial loads (`posts_list`), polling. Rule of thumb: *touches the database or needs fresh HTML from the server → HTMX.*
 - **Alpine.js (sprinkles only):** purely local UI state with no round-trip — dropdowns, modals, tabs, show/hide, dismissible alerts, confirm dialogs, character counters. Rule: *no server data + nothing to persist → Alpine.* Alpine-gated markup MUST carry `x-cloak` (+ the `[x-cloak]` CSS rule) so nothing flashes unstyled before Alpine boots.
 - **Never:** render lists from client-side JSON fetch (duplicates the partials — use HTMX partials), client-side routing, or business logic / security-relevant validation in Alpine (validate server-side; Alpine is progressive enhancement only). No `onclick="..."` attributes and no inline `<script>` blocks — both are blocked by our Content-Security-Policy; use external files + `hx-on:` handlers instead.
 
@@ -93,7 +93,7 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p fondasi-dev -- <cm
 - Tests run in dev mode (CSRF not enforced, so `post()` needs no token). Prod CSRF is tested by swapping `state.cfg` to `env="prod"` + a non-`log` email driver, rebuilding the router, and expecting 400 (see `prod_csrf` in `handler/auth.rs`).
 - Test DB = temp file per test (`test_pool` / `AppState::test_with`), NEVER `:memory:` (each pool connection = a different DB). Static dir is also temp (`AppState.static_dir`).
 - `handler::router()` is shared by main and tests — new routes/middleware are automatically covered, no drift possible.
-- `cargo test --workspace` stays green; new features MUST add tests following the `T` pattern (register → act → assert DB + response, see `todos_ops`/`notes_ops`).
+- `cargo test --workspace` stays green; new features MUST add tests following the `T` pattern (register → act → assert DB + response).
 
 ## Adding a feature (example: Posts)
 
@@ -102,13 +102,13 @@ Same 6 steps every time. Example: CRUD posts.
 1. **DB**: `migrations/00007_posts.sql` + one `M::up(include_str!(...))` entry in `src/db.rs` (`Migrations::new`), then typed functions in `src/db/posts.rs` + unit tests in the same file (dulak pattern — one function per query, raw SQL). NEVER edit a shipped migration (`00001_users.sql` is immutable once deployed) — always add a new `0000N_name.sql`, e.g. adding a column:
    ```sql
    -- migrations/00007_todo_due_date.sql
-   ALTER TABLE todos ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
+   ALTER TABLE posts ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
    ```
    then append `M::up(include_str!("../migrations/00007_todo_due_date.sql"))` to `Migrations::new` in `src/db.rs`. SQLite `ALTER TABLE` is limited (no DROP COLUMN on old versions, no IF NOT EXISTS for ADD COLUMN) — one statement per file keeps failures obvious.
 2. **Handlers**: `src/handler/posts.rs` — handler fns ONLY (take `State<AppState>` + `Ctx`, use `db::blocking`), no route registration.
 3. **Routes**: merge ~5 lines inline in `handler::router()` (the single registry — never create per-file registration, never register elsewhere). One URL namespace per file; wrap private pages with the `require_auth` layer.
 4. **Templates**: `templates/posts.html` (+ `templates/posts_list.html` partial for HTMX swaps). New pages use `templates::Ctx` + `page()`; every POST form gets the hidden `csrf_token` input.
-5. **Tests**: `src/handler/` test using `testsupport::T` (`T::login` → act → assert DB + response, see `todos_ops`).
+5. **Tests**: `src/handler/` test using `testsupport::T` (`T::login` → act → assert DB + response).
 6. **Verify**: `cargo clippy --workspace --all-targets --tests -- -D warnings`, `cargo test --workspace`, manual check on dev server (auto-reloads — just wait 2-3s and refresh).
 
 ## Design judgment (port, don't photocopy)
@@ -188,12 +188,12 @@ the agent generates MUST meet this bar:
 
 ## File splitting rules
 
-- `src/handler/`: one file per domain (`auth.rs`, `todos.rs`, `notes.rs`, `errors.rs`). Split past ±500 lines of non-test code — tests stay colocated in the same file (idiomatic Rust); all auth flows live in `auth.rs` as one unit, don't split by flow.
-- `web/templates/`: one file per domain + `_list` partials for HTMX (`todos.html` vs `todos_list.html`). Full page vs partial: distinct suffixes, never generic names.
-- CSS: source lives only in `web/assets/input.css`; `web/static/app.css` is build output (committed, rebuilt via `just css`) — never edit it by hand. Only `web/templates/**/*.html` is scanned (explicit `@source` + `@source not` for everything else in `input.css`); if you add a new text extension tailwind can read, add its `@source not` glob too, or prose words leak into `app.css` as junk utilities.
-- JS: sources live only in `web/assets/app.js` (+ `theme.js`, sync pre-paint, never bundled); `web/static/app.js` + `web/static/theme.js` are build outputs (committed, rebuilt via `just js` — esbuild binary auto-downloads to `.tools/` on first run, like tailwind; bundling falls back to plain copy so it never blocks dev) — never edit them by hand. Vendor a lib by dropping its file under `web/assets/vendor/` and importing it relatively.
+- `src/handler/`: one file per domain (`auth.rs`, `posts.rs`, `domains.rs`, `errors.rs`). Split past ±500 lines of non-test code — tests stay colocated in the same file (idiomatic Rust); all auth flows live in `auth.rs` as one unit, don't split by flow.
+- `web/templates/`: one file per domain + `_list` partials for HTMX (`posts.stpl` vs `posts_list.stpl`). Full page vs partial: distinct suffixes, never generic names.
+- CSS: source lives only in `web/assets/input.css`; `web/static/app.css` is build output (committed, rebuilt via `just css`) — never edit it by hand. Only `web/templates/**/*.stpl` is scanned (explicit `@source` + `@source not` for everything else in `input.css`); if you add a new text extension tailwind can read, add its `@source not` glob too, or prose words leak into `app.css` as junk utilities.
+- JS: page scripts (`post.js`, `publish.js`, …) + `app.js` (ESM ok) + `theme.js` (sync pre-paint, never bundled) + editor entries (`editor-md.ts`, `editor-html.ts` — bundled by esbuild from `web/assets/node_modules` into `edit.js`/`html_editor.js`); `web/static/*` are build outputs (committed, rebuilt via `just js`) — never edit them by hand. Vendor a lib by dropping its file under `web/assets/vendor/` and importing it relatively. Editor deps live in `web/assets/package.json` + lockfile (one-time `npm install` in `web/assets/`; `node_modules/` gitignored) — `just js` refuses to bundle without them.
 - Scaffolder `tools/new` mirrors this layout: new gitignored build-output dirs or repo-only files go in its strip list; new build-relevant renames go in its `rename_crate` (currently `Cargo.toml` + `justfile` + `Dockerfile` + workspace members); new prose-heavy dirs also go in `input.css` `@source not`.
-- Production assets: `build.rs` hashes `app.css`/`app.js`/`favicon.svg` → `manifest.json` ONLY on release builds; templates use `assets::path()` so output is plain (dev) or hashed (prod). Hashed files + `manifest.json` are build output — don't commit or edit them. `build.rs` MUST keep `cargo:rerun-if-changed=web/templates` (cargo doesn't know askama reads `.html` — without this the binary goes stale!).
+- Production assets: `build.rs` hashes css/js/favicon (`app.css`, `app.js`, `theme.js`, `alpine.js`, page scripts, both editor bundles, `favicon.svg`) → `manifest.json` ONLY on release builds; templates use `assets::path()` so output is plain (dev) or hashed (prod). Hashed files + `manifest.json` are build output — don't commit or edit them. `build.rs` MUST keep `cargo:rerun-if-changed=web/templates` (cargo doesn't know sailfish reads `.stpl` — without this the binary goes stale!).
 
 ## Deploy
 

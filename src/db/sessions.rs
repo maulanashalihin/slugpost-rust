@@ -5,6 +5,7 @@ pub struct SessionUser {
     pub email: String,
     pub name: String,
     pub role: String,
+    pub avatar: String,
     pub expires_at: i64,
 }
 
@@ -29,7 +30,7 @@ pub fn create(conn: &Connection, token_hash: &str, user_id: i64, expires_at: i64
 
 pub fn user_by_token(conn: &Connection, token_hash: &str) -> rusqlite::Result<Option<SessionUser>> {
     conn.query_row(
-        "SELECT u.id, u.email, u.name, u.role, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+        "SELECT u.id, u.email, u.name, u.role, u.avatar, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
         params![token_hash],
         |r| {
             Ok(SessionUser {
@@ -37,7 +38,8 @@ pub fn user_by_token(conn: &Connection, token_hash: &str) -> rusqlite::Result<Op
                 email: r.get(1)?,
                 name: r.get(2)?,
                 role: r.get(3)?,
-                expires_at: r.get(4)?,
+                avatar: r.get(4)?,
+                expires_at: r.get(5)?,
             })
         },
     )

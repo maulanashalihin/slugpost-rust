@@ -1,4 +1,4 @@
-#[allow(dead_code)] // email is read in the todos/notes phase
+#[allow(dead_code)] // email is also read by session display
 pub struct UserRow {
     pub id: i64,
     pub email: String,

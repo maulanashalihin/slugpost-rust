@@ -1,0 +1,163 @@
+<!DOCTYPE html><html lang="en" class="h-full"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Edit: <%= post.title_or_untitled %> - SlugPost</title>
+<meta name="csrf-token" content="<%= csrf %>"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
+<script src="<%= crate::assets::path("theme.js") %>"></script>
+<script defer src="<%= crate::assets::path("alpine.js") %>"></script>
+<script src="<%= crate::assets::path("app.js") %>"></script>
+<link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
+<style>
+.cm-editor{height:100%}
+.cm-scroller{overflow:auto}
+.cm-scroller::-webkit-scrollbar{width:10px;height:10px}
+.cm-scroller::-webkit-scrollbar-track{background:transparent}
+.cm-scroller::-webkit-scrollbar-thumb{background:#4b5263;border-radius:5px;border:2px solid #282c34}
+.cm-scroller::-webkit-scrollbar-thumb:hover{background:#5c6370}
+</style>
+</head><body class="h-full">
+<div class="h-screen flex flex-col bg-[#282c34] text-[#abb2bf] overflow-hidden" x-data="htmlEditor()" data-html-editor data-post="<%= post_json %>" data-edit-token="<%= edit_token %>" data-main-domain="<%= main_domain %>" data-back-href="<%= back_href %>" data-has-user="<%= has_user %>" data-user-initial="<%= user_initial %>">
+<header class="flex-shrink-0 h-14 bg-[#21252b] border-b border-[#181a1f] flex items-center gap-3 px-3 sm:px-4">
+<div class="flex items-center gap-3 min-w-0">
+<a :href="backHref" class="flex items-center gap-2 text-[#7f848e] hover:text-white transition-colors flex-shrink-0" :title="hasUser ? 'Back to dashboard' : 'View post'">
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+<img src="/public/slugpost-icon-new-48.png" alt="SlugPost" class="h-6 w-auto hidden sm:block"/>
+</a>
+<div class="h-6 w-px bg-[#3e4451] hidden lg:block"></div>
+<div class="hidden lg:flex flex-col min-w-0">
+<h1 class="text-sm font-medium text-slate-200 truncate max-w-[280px] leading-tight" x-text="post.title || 'Untitled'"></h1>
+<div class="flex items-center gap-1.5 text-[11px] text-[#7f848e]">
+<span class="truncate max-w-[160px]" x-text="(post.domain || mainDomain) + '/' + post.slug"></span>
+<span class="text-[#3e4451]">•</span>
+<span class="flex items-center gap-1 whitespace-nowrap">
+<span class="w-1.5 h-1.5 rounded-full" :class="saveState === 'saved' ? 'bg-emerald-400' : saveState === 'saving' ? 'bg-blue-400 animate-pulse' : 'bg-amber-400'"></span>
+<span x-text="saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : 'Unsaved changes'"></span>
+</span>
+</div>
+</div>
+</div>
+<div class="flex-1 flex justify-center">
+<div class="flex items-center bg-[#181a1f] rounded-lg p-1 gap-0.5">
+<button @click="setView('code')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all" :class="effMode === 'code' ? 'bg-[#3e4451] text-white shadow-sm' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Code only">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+<span class="hidden md:inline">Code</span>
+</button>
+<button x-show="!isNarrow" @click="setView('split')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all" :class="effMode === 'split' ? 'bg-[#3e4451] text-white shadow-sm' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Side-by-side">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="12" y1="3" x2="12" y2="21"></line></svg>
+<span class="hidden md:inline">Split</span>
+</button>
+<button @click="setView('preview')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all" :class="effMode === 'preview' ? 'bg-[#3e4451] text-white shadow-sm' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Preview only">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+<span class="hidden md:inline">Preview</span>
+</button>
+</div>
+</div>
+<div class="flex items-center gap-1.5 sm:gap-2">
+<div class="flex items-center gap-0.5">
+<button type="button" @click="doUndo()" :disabled="!canUndo" title="Undo (⌘Z)" aria-label="Undo" class="p-1.5 rounded-lg text-[#7f848e] hover:text-white hover:bg-[#3e4451] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+</button>
+<button type="button" @click="doRedo()" :disabled="!canRedo" title="Redo (⇧⌘Z)" aria-label="Redo" class="p-1.5 rounded-lg text-[#7f848e] hover:text-white hover:bg-[#3e4451] transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+</button>
+</div>
+<div class="h-5 w-px bg-[#3e4451]"></div>
+<button @click="autosave = !autosave; savePrefs()" class="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors" :class="autosave ? 'text-slugpost-300 bg-slugpost-500/10' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Autosave — save automatically 2s after you stop typing" role="switch" :aria-checked="autosave">
+<span class="relative w-7 h-4 rounded-full transition-colors" :class="autosave ? 'bg-slugpost-500' : 'bg-[#3e4451]'">
+<span class="absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all" :class="autosave ? 'left-3.5' : 'left-0.5'"></span>
+</span>
+Autosave</button>
+<div class="h-5 w-px bg-[#3e4451] hidden md:block"></div>
+<a :href="'/' + post.slug + '/settings/' + editToken" class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#abb2bf] hover:text-white hover:bg-[#3e4451] rounded-lg transition-colors" title="Post settings">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+Settings</a>
+<% if show_claim { %><a href="/claim/<%= slug %>?token=<%= edit_token %>" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slugpost-400 hover:text-slugpost-300 hover:bg-slugpost-500/10 rounded-lg transition-colors" title="Claim this post to your account">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" x2="19" y1="8" y2="14"></line><line x1="22" x2="16" y1="11" y2="11"></line></svg>
+Claim</a>
+<% } %><a :href="postUrl" target="_blank" rel="noopener" class="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#abb2bf] hover:text-white hover:bg-[#3e4451] rounded-lg transition-colors" title="Open live page in a new tab">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+<span class="hidden sm:inline">View</span>
+</a>
+<div class="h-5 w-px bg-[#3e4451]"></div>
+<button @click="save(false)" :disabled="saving || !dirty" class="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-all" :class="dirty && !saving ? 'bg-slugpost-600 text-white hover:bg-slugpost-500 shadow-sm' : 'bg-[#2c313a] text-[#7f848e] cursor-default'" title="Save (⌘S)">
+<span x-show="saving" class="inline-flex items-center gap-1.5"><svg class="animate-spin" width="14" height="14" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Saving…</span></span>
+<span x-show="!saving && dirty" class="inline-flex items-center gap-1.5"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg><span>Save</span></span>
+<span x-show="!saving && !dirty" class="inline-flex items-center gap-1.5"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Saved</span></span>
+</button>
+<% if has_user { %><a href="/my-posts" class="w-8 h-8 bg-gradient-to-br from-slugpost-500 to-slugpost-600 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0" title="Dashboard"><span x-text="userInitial"></span></a>
+<% } %></div>
+</header>
+<div x-show="draft" class="flex-shrink-0 bg-amber-500/10 border-b border-amber-500/30 px-4 py-2.5 flex items-center gap-3 text-sm z-30">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-400 flex-shrink-0"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+<span class="text-amber-200 flex-1 min-w-0 truncate">A local draft from <strong x-text="draftTime"></strong> is newer than the saved version.</span>
+<button @click="restoreDraft()" class="px-3 py-1 text-xs font-semibold bg-amber-500 text-amber-950 rounded-md hover:bg-amber-400 transition-colors flex-shrink-0">Restore draft</button>
+<button @click="discardDraft()" class="px-3 py-1 text-xs font-medium text-amber-300 hover:text-amber-100 transition-colors flex-shrink-0">Discard</button>
+</div>
+<main class="flex-1 flex overflow-hidden" id="main-el">
+<div class="flex flex-col min-w-0 bg-[#282c34]" x-show="showEditor" :style="'width:' + (effMode === 'split' ? splitPct + '%' : '100%')">
+<div class="flex-1 min-h-0 relative">
+<div id="editor-host" class="absolute inset-0" :class="editorReady ? '' : 'opacity-0'"></div>
+<div x-show="editorFailed">
+<textarea x-model="content" @input="onInput" spellcheck="false" class="absolute inset-0 w-full h-full p-4 bg-[#282c34] text-[#abb2bf] text-sm leading-relaxed font-mono resize-none focus:outline-none" placeholder="<!DOCTYPE html>&#10;<html>&#10;  <head>&#10;    <title>My Page</title>&#10;  </head>&#10;  <body>&#10;    <h1>Hello World</h1>&#10;  </body>&#10;</html>"></textarea>
+</div>
+<div x-show="!editorReady && !editorFailed" class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[#5c6370]">
+<svg class="animate-spin h-6 w-6 text-slugpost-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+<span class="text-xs">Loading editor…</span>
+</div>
+</div>
+</div>
+<div x-show="effMode === 'split'" @pointerdown="startResize($event)" @dblclick="splitPct = 50" class="w-1.5 flex-shrink-0 bg-[#181a1f] hover:bg-slugpost-500/60 active:bg-slugpost-500 cursor-col-resize transition-colors" title="Drag to resize • double-click to reset 50/50"></div>
+<div class="flex-1 flex flex-col min-w-0 bg-[#1b1e24]" x-show="showPreview">
+<div class="flex-shrink-0 h-10 bg-[#21252b] border-b border-[#181a1f] flex items-center gap-2 px-3">
+<span class="text-xs font-medium text-[#7f848e] hidden sm:inline">Preview</span>
+<div class="flex items-center bg-[#181a1f] rounded-md p-0.5 gap-0.5">
+<button @click="device = 'desktop'" class="p-1.5 rounded transition-colors" :class="device === 'desktop' ? 'bg-[#3e4451] text-white' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Desktop width">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+</button>
+<button @click="device = 'tablet'" class="p-1.5 rounded transition-colors" :class="device === 'tablet' ? 'bg-[#3e4451] text-white' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Tablet width (768px)">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+</button>
+<button @click="device = 'mobile'" class="p-1.5 rounded transition-colors" :class="device === 'mobile' ? 'bg-[#3e4451] text-white' : 'text-[#7f848e] hover:text-[#abb2bf]'" title="Phone width (390px)">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+</button>
+</div>
+<div class="flex-1"></div>
+<button @click="live = !live; savePrefs()" class="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors" :class="live ? 'text-emerald-400' : 'text-[#7f848e] hover:text-[#abb2bf]'" :title="live ? 'Live preview on — updates as you type' : 'Live preview paused'" role="switch" :aria-checked="live">
+<span class="w-1.5 h-1.5 rounded-full" :class="live ? 'bg-emerald-400 animate-pulse' : 'bg-[#5c6370]'"></span>
+<span x-text="live ? 'Live' : 'Paused'"></span>
+</button>
+<button @click="refreshPreview()" class="p-1.5 rounded-md text-[#7f848e] hover:text-white hover:bg-[#3e4451] transition-colors" title="Refresh preview now">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>
+</button>
+</div>
+<div class="flex-1 min-h-0 overflow-auto" :class="device === 'desktop' ? 'bg-white' : 'bg-[#16181d] p-4 sm:p-6'">
+<div x-show="device === 'desktop'"><iframe :srcdoc="previewDoc" class="w-full h-full border-0 bg-white" style="min-height:100%" title="Page preview" sandbox="allow-scripts"></iframe></div>
+<div x-show="device !== 'desktop'" class="mx-auto h-full bg-white rounded-xl shadow-2xl ring-1 ring-white/10 overflow-hidden flex flex-col" :style="'width:' + (device === 'tablet' ? '768px' : '390px') + ';max-width:100%'">
+<div class="flex-shrink-0 h-7 bg-[#21252b] flex items-center justify-center gap-2">
+<span class="w-2 h-2 rounded-full bg-[#3e4451]"></span>
+<span class="w-16 h-1.5 rounded-full bg-[#3e4451]"></span>
+</div>
+<iframe :srcdoc="previewDoc" class="w-full flex-1 border-0 bg-white" :title="'Page preview (' + device + ')'" sandbox="allow-scripts"></iframe>
+</div>
+</div>
+</div>
+</main>
+<footer class="flex-shrink-0 h-8 bg-[#21252b] border-t border-[#181a1f] flex items-center gap-3 px-3 sm:px-4 text-[11px] text-[#7f848e]">
+<div x-show="showEditor" class="flex items-center gap-3">
+<span class="whitespace-nowrap" x-text="'Ln ' + cursor.line + ', Col ' + cursor.col"></span>
+<span class="text-[#3e4451] hidden sm:inline">•</span>
+<span class="hidden sm:inline whitespace-nowrap" x-text="lineCount + ' lines · ' + sizeKb + ' KB'"></span>
+<span class="text-[#3e4451] hidden md:inline">•</span>
+<span class="hidden md:inline">HTML</span>
+<button @click="wordWrap = !wordWrap; savePrefs()" class="hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors" :class="wordWrap ? 'text-slugpost-300 bg-slugpost-500/10' : 'hover:text-[#abb2bf]'" title="Toggle word wrap">
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"></line><path d="M3 12h15a3 3 0 1 1 0 6h-4"></path><polyline points="16 16 14 18 16 20"></polyline><line x1="3" y1="18" x2="7" y2="18"></line></svg>
+Wrap</button>
+</div>
+<div class="flex-1"></div>
+<span class="hidden lg:inline whitespace-nowrap"><kbd class="px-1 py-0.5 bg-[#2c313a] rounded border border-[#3e4451] text-[10px]">⌘S</kbd> save <kbd class="px-1 py-0.5 bg-[#2c313a] rounded border border-[#3e4451] text-[10px] ml-2">⌘F</kbd> find</span>
+<span class="text-[#3e4451] hidden lg:inline">•</span>
+<span class="whitespace-nowrap" :class="saveState === 'unsaved' ? 'text-amber-400/80' : ''" x-text="saveState === 'saved' ? 'Saved ' + savedTime : saveState === 'saving' ? 'Saving…' : 'Unsaved'"></span>
+</footer>
+</div>
+<script src="<%= crate::assets::path("html_editor.js") %>"></script>
+</body></html>
