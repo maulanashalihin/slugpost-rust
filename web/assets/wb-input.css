@@ -1,5 +1,8 @@
-/* Published builder-page stylesheet (mirrors pursae live/site.css: one per
+/* Published + editor builder stylesheet (mirrors pursae live/site.css: one per
  * builder release, hashed immutable via build.rs). Utilities come from the
- * tailwind scan declared inside site.css (@source sections/Decor/Custom).
+ * tailwind scan declared inside site.css (page renderers) PLUS the whole
+ * builder dir below (editor chrome: panels, top bar, dialogs — the upstream
+ * vite build scans everything; without this the panel layouts collapse).
  * Built by `just css` -> web/static/wb.css. */
 @import "./vendor/builder/builder/live/site.css";
+@source "./vendor/builder/builder";
