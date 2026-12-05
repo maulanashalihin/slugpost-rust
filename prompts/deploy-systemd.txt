@@ -129,15 +129,25 @@ Steps:
     ```
     (crontab -l 2>/dev/null; echo '0 3 * * * sqlite3 /var/lib/slugpost-rust/app.db "DELETE FROM sessions WHERE expires_at < strftime('\''\%s'\'','\''now'\''); DELETE FROM password_resets WHERE expires_at < strftime('\''\%s'\'','\''now'\'') OR used_at IS NOT NULL; DELETE FROM email_verifications WHERE expires_at < strftime('\''\%s'\'','\''now'\'') OR used_at IS NOT NULL;" && sqlite3 /var/lib/slugpost-rust/app.db ".backup /var/backups/slugpost-rust-daily-$(date +\%F).db" && ls -1t /var/backups/slugpost-rust-daily-* | tail -n +8 | xargs -r rm -f') | crontab -
     ```
-    Keeps 7 daily dumps. Offsite copy (rclone/restic) strongly recommended.
-13. Save these four lines to `deploy.env` in the project root (gitignored):
+    Keeps 7 daily dumps. Those stay on the same disk, so they are NOT
+    disaster recovery — step 13 is.
+13. Set up litestream (offsite DR, RPO seconds — follow
+    `litestream.example.yml` exactly): install the binary, build
+    /etc/litestream.yml (mode 600) from the Wasabi keys already in
+    /etc/slugpost-rust.env, install the unit, enable + start. Then
+    PROVE it with a restore test to /tmp + `PRAGMA integrity_check`
+    (green logs are not proof). Install the `litestream-check.sh`
+    monitor + `*/10` cron from the example file. First sync ships on
+    the first DB write — trigger one (e.g. POST /api/views/<slug>)
+    if the DB is idle.
+14. Save these four lines to `deploy.env` in the project root (gitignored):
     ```
     DEPLOY_SSH=<USER@SERVER_IP>
     DEPLOY_PATH=/opt/slugpost-rust
     DEPLOY_SERVICE=slugpost-rust
     DEPLOY_PORT=<port>
     ```
-14. Tell me the status, the port used, and any issues.
+15. Tell me the status, the port used, and any issues.
 
 # After the agent finishes, your app is live on the chosen port.
 # For HTTPS, put Cloudflare (or Caddy) in front like the Go demo.

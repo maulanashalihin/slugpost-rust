@@ -1,24 +1,64 @@
-# Litestream replication (opt-in): continuous SQLite -> S3/R2 with
-# lower disk usage than daily `just backup` snapshots.
-# Install: https://litestream.io/installs/
+# Litestream replication (opt-in, v0.5.x): continuous SQLite -> S3-compatible
+# storage, RPO in seconds. This is the DISASTER-recovery layer (offsite);
+# keep the local `sqlite3 .backup` snapshots too — they are the fast
+# rollback path for deploys (server.prev + pre-update snapshot).
 #
-# Usage:
-#   litestream replicate -config litestream.example.yml
-# Or copy the relevant section into /etc/litestream.yml on your server.
+# Proven setup (prod, Dec 2026): Wasabi bucket, e.g. slugpost-data.
+# Endpoint/region/keys already live in /etc/slugpost-rust.env as
+# WASABI_ENDPOINT / WASABI_REGION / WASABI_ACCESS_KEY / WASABI_SECRET_KEY
+# (shared with the cdn-proxy service). Build /etc/litestream.yml from
+# those values server-side — never commit secrets.
 #
-# This file is an example only — copy and fill S3_* then run litestream
-# alongside slugpost-rust.
-
-dbs:
-  - path: ./data/app.db
-    replicas:
-      # Primary: S3 or R2 (same API). Fill via env or replace inline.
-      - url: s3://slugpost-backups/app.db
-        endpoint: ${S3_ENDPOINT}
-        access-key-id: ${S3_ACCESS_KEY}
-        secret-access-key: ${S3_SECRET_KEY}
-        # R2 example: https://<account>.r2.cloudflarestorage.com
-        # region: auto
-        sync-interval: 10s
-        retention: 72h
-        retention-check-interval: 1h
+# Server install (root):
+#   1. Binary: download litestream-<ver>-linux-x86_64.tar.gz from
+#      github.com/benbjohnson/litestream/releases, extract `litestream`
+#      to /usr/local/bin.
+#   2. Write /etc/litestream.yml (mode 600) — v0.5 format, singular
+#      `replica:`, S3 options as URL query params:
+#
+#      access-key-id: <WASABI_ACCESS_KEY>
+#      secret-access-key: <WASABI_SECRET_KEY>
+#
+#      dbs:
+#        - path: /var/lib/slugpost-rust/app.db
+#          replica:
+#            url: s3://<bucket>/slugpost-rust/app.db?endpoint=<host>&region=<region>
+#            # Wasabi example host: s3.ap-southeast-1.wasabisys.com
+#            # (bare host, no scheme; https is assumed)
+#
+#   3. Unit /etc/systemd/system/litestream.service:
+#      [Unit]
+#      Description=litestream SQLite replication
+#      After=network.target
+#      [Service]
+#      Type=simple
+#      ExecStart=/usr/local/bin/litestream replicate -config /etc/litestream.yml
+#      Restart=on-failure
+#      RestartSec=5
+#      [Install]
+#      WantedBy=multi-user.target
+#      then: daemon-reload && enable --now litestream
+#
+# Verify (the only proof that counts — a restore, not green logs):
+#   litestream restore -config /etc/litestream.yml \
+#     -o /tmp/restore-test.db /var/lib/slugpost-rust/app.db
+#   sqlite3 /tmp/restore-test.db "PRAGMA integrity_check; SELECT COUNT(*) FROM posts;"
+#   rm /tmp/restore-test.db
+# Notes: the first sync ships on the first DB *write* after startup
+# (a quiet DB uploads nothing — normal). Initial 264MB snapshot took
+# ~2 min via multipart; a restart mid-upload logs one transient
+# "shutdown sync failed ... context deadline exceeded" and resumes fine.
+#
+# Monitoring (/usr/local/bin/litestream-check.sh, cron */10):
+# checks service active + no ERROR in the last 15 min + replica
+# listable via `litestream ltx`, logs to `journalctl -t litestream-monitor`.
+# Deliberately NOT alerting on "no new files" — idle hours with zero
+# writes produce nothing to ship, and that is healthy.
+#
+# Restore in anger (disk dead, fresh VPS):
+#   1. Install binary + write /etc/litestream.yml as above.
+#   2. litestream restore -config /etc/litestream.yml \
+#        -o /var/lib/slugpost-rust/app.db /var/lib/slugpost-rust/app.db
+#      (last arg is the DB path as known in the config, not a URL)
+#   3. chown slugpost-rust:slugpost-rust the file, start the app.
+#   Point-in-time: add `-timestamp 2026-12-05T10:00:00Z`.
