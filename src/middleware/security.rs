@@ -52,8 +52,37 @@ static MINIMAL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new
 /// (Editor pages used to need inline import-map hashes here; the editors
 /// are now esbuild bundles with vendored npm deps, so no hashes remain.)
 pub async fn security(req: Request, next: Next) -> Response {
+    // A shared-cacheable anonymous response must carry no Set-Cookie, or
+    // the edge refuses to store it (BYPASS). The csrf middleware mints
+    // `slugpost_csrf` for every cookieless visitor — but on a page the
+    // handler marked `public` there is no anonymous POST surface (login /
+    // register / password-gate pages all stay `no-store` and mint their
+    // own), so the just-minted cookie is dead weight here: strip it.
+    // Only the freshly-minted one can exist (the middleware never echoes
+    // a cookie the client already sent), so dropping it is safe.
+    let cookieless = crate::cookies::get(req.headers(), crate::middleware::csrf::CSRF_COOKIE).is_none();
     let mut resp = next.run(req).await;
     let h = resp.headers_mut();
+    let shared = h
+        .get(header::CACHE_CONTROL)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("public"));
+    if shared && cookieless {
+        let kept: Vec<_> = h
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter(|v| {
+                v.to_str().ok().is_none_or(|s| {
+                    !s.starts_with(&format!("{}=", crate::middleware::csrf::CSRF_COOKIE))
+                })
+            })
+            .cloned()
+            .collect();
+        h.remove(header::SET_COOKIE);
+        for v in kept {
+            h.append(header::SET_COOKIE, v);
+        }
+    }
     let raw = h.remove("x-skip-csp").is_some();
     for (k, v) in FULL_HEADERS.iter() {
         if raw && *k == header::CONTENT_SECURITY_POLICY {

@@ -1945,6 +1945,9 @@ mod tests {
         let (_, h, b) = t.get_full("/cache-me").await;
         assert!(b.contains("<h1>Hi</h1>"), "{b}");
         assert_eq!(h.get("cache-control").unwrap(), "public, max-age=60, s-maxage=300");
+        // No Set-Cookie on a shared-cacheable response, or the edge
+        // refuses to store it (first-pageview BYPASS).
+        assert!(h.get("set-cookie").is_none(), "{h:?}");
         let mut u = testsupport::T::login("cached@t.id").await;
         // Fresh login state, same shared DB? No — login has its own DB.
         // Publish there too so the slug exists for the logged-in viewer.
