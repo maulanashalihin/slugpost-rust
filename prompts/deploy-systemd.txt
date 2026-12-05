@@ -41,30 +41,19 @@ Steps:
 4. Check if the app port is already in use (ss -tlnp | grep APP_PORT).
    If it is, pick the next available port and use that instead.
 5. Cross-compile LOCALLY (from the repo root — never on the server).
-   Create the zig wrappers once (they strip the `--target=` triple
-   cc-rs appends, which zig cannot parse):
+   Generate the zig wrappers once (they strip the `--target=` triple
+   cc-rs appends, which zig cannot parse). They live in `.tools/`
+   (gitignored, survives /tmp cleanups) via the checked-in script:
    ```
-   mkdir -p /tmp/zigwrap
-   cat > /tmp/zigwrap/zig-cc <<'EOF'
-   #!/bin/sh
-   T=x86_64-linux-gnu
-   out=""
-   for a in "$@"; do
-     case "$a" in --target=*) continue;; esac
-     out="$out '$a'"
-   done
-   eval "exec zig cc -target $T $out"
-   EOF
-   sed 's/zig cc/zig c++/' /tmp/zigwrap/zig-cc > /tmp/zigwrap/zig-cxx
-   printf '#!/bin/sh\nexec zig ar "$@"\n' > /tmp/zigwrap/zig-ar
-   chmod +x /tmp/zigwrap/zig-cc /tmp/zigwrap/zig-cxx /tmp/zigwrap/zig-ar
+   sh tools/zigwrap/setup.sh
    ```
-   Then build:
+   Then build (absolute paths — build scripts run with a different
+   cwd, so relative paths fail):
    ```
-   export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/zigwrap/zig-cc
-   export CC_x86_64_unknown_linux_gnu=/tmp/zigwrap/zig-cc
-   export CXX_x86_64_unknown_linux_gnu=/tmp/zigwrap/zig-cxx
-   export AR_x86_64_unknown_linux_gnu=/tmp/zigwrap/zig-ar
+   export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$PWD/.tools/zigwrap/zig-cc
+   export CC_x86_64_unknown_linux_gnu=$PWD/.tools/zigwrap/zig-cc
+   export CXX_x86_64_unknown_linux_gnu=$PWD/.tools/zigwrap/zig-cxx
+   export AR_x86_64_unknown_linux_gnu=$PWD/.tools/zigwrap/zig-ar
    cargo build --release --target x86_64-unknown-linux-gnu
    ```
    Verify: `file target/x86_64-unknown-linux-gnu/release/slugpost-rust`

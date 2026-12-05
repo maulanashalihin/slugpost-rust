@@ -30,9 +30,10 @@ Steps:
    ```
    Keep max 3 pre-update backups; delete the oldest in the same cycle:
    `ls -1t /var/backups/slugpost-rust-pre-* | tail -n +4 | xargs -r rm -f`.
-3. Cross-compile LOCALLY (repo root): same zig wrappers + env as the
-   first deploy (prompts/deploy-systemd.txt step 5 — recreate
-   /tmp/zigwrap if missing). Then:
+3. Cross-compile LOCALLY (repo root): generate the zig wrappers if
+   missing (`sh tools/zigwrap/setup.sh` — they live in gitignored
+   `.tools/`, never /tmp), export the four env vars from
+   prompts/deploy-systemd.txt step 5 (with `.tools/zigwrap/` paths). Then:
    ```
    cargo build --release --target x86_64-unknown-linux-gnu
    ```
