@@ -136,35 +136,4 @@
 		var t = e.target;
 		if (t && t.closest && t.closest('#theme-toggle')) toggleTheme();
 	});
-
-	// 7. View-count beacon: edge-cached pages never reach origin, so the
-	// server cannot count renders — the client reports one view per
-	// browser per 24h (localStorage timestamp; same-day refresh/revisit
-	// is not double-counted); the endpoint itself is per-IP rate limited. On success the cached
-	// (stale) count in the HTML is patched with the live number.
-	function trackView() {
-		var root = document.documentElement;
-		var slug = root && root.getAttribute('data-view-slug');
-		if (!slug) return;
-		var key = 'viewed:' + slug;
-		try {
-			var last = parseInt(localStorage.getItem(key), 10);
-			if (last && Date.now() - last < 24 * 60 * 60 * 1000) return;
-			localStorage.setItem(key, String(Date.now()));
-		} catch (e) {}
-		fetch('/api/views/' + encodeURIComponent(slug), { method: 'POST', keepalive: true })
-			.then(function (r) { return r.ok ? r.json() : null; })
-			.then(function (d) {
-				if (!d || typeof d.view_count !== 'number') return;
-				document.querySelectorAll('[data-view-count]').forEach(function (el) {
-					el.textContent = d.view_count;
-				});
-			})
-			.catch(function () {});
-	}
-	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', trackView);
-	} else {
-		trackView();
-	}
 })();

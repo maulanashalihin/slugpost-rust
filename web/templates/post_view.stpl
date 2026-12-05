@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" data-site="<%= site_theme %>" data-bodyfont="<%= body_font %>" data-view-slug="<%= slug %>"><head><meta charset="UTF-8"/>
+<!DOCTYPE html><html lang="en" data-site="<%= site_theme %>" data-bodyfont="<%= body_font %>"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title><%= title %></title>
 <meta name="description" content="<%= description %>"/>

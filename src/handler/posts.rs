@@ -565,6 +565,28 @@ fn anon_cache(ctx: &Ctx, p: &db::posts::PostRow, resp: &mut axum::response::Resp
     }
 }
 
+/// Tracker injection (Cloudflare-beacon pattern): every rendered post gets
+/// one synchronous `<script src="views.js" data-slug="...">` right before
+/// `</body>`. The tag is identical for all viewers (the slug is page
+/// identity, not client state), so edge-cached pages stay cacheable, and
+/// `document.currentScript` reads the slug — no pathname parsing, so
+/// custom-domain homepage roots (path `/`) track correctly too. Raw-HTML
+/// posts are author bytes, but this single additive tag keeps v2's
+/// all-format counting parity; pages without a `</body>` (fragments) are
+/// left untouched.
+fn inject_views(mut html: String, slug: &str) -> String {
+    let Some(i) = html.to_lowercase().rfind("</body") else { return html };
+    html.insert_str(
+        i,
+        &format!(
+            "<script src=\"{}\" data-slug=\"{}\"></script>",
+            crate::assets::path("views.js"),
+            slug
+        ),
+    );
+    html
+}
+
 /// Shared post renderer: `show()` (/:slug) and the custom-domain root
 /// (homepage post) both land here — same visibility, password, view-count
 /// and format handling, no code fork.
@@ -603,7 +625,7 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
     // Fire-and-forget render increments removed — see /api/views/{slug}.
 
     if p.format == "html" {
-        let mut resp = Html(p.content.clone()).into_response();
+        let mut resp = Html(inject_views(p.content.clone(), &p.slug)).into_response();
         resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
         anon_cache(ctx, &p, &mut resp);
         return resp;
@@ -617,7 +639,8 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
             description = p.title.clone();
         }
         let fonts_link = builder_fonts_link(&p.builder_fonts);
-        let body = templates::s(templates::BuilderViewT {
+        let body = inject_views(
+            templates::s(templates::BuilderViewT {
             title: p.title.clone(),
             description,
             has_fonts: !fonts_link.is_empty(),
@@ -631,7 +654,9 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
                 format!("/{slug}")
             },
             created_rfc: templates::fmt_rfc3339(&p.created_at),
-        });
+            }),
+            &p.slug,
+        );
         let mut resp = Html(body).into_response();
         resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
         anon_cache(ctx, &p, &mut resp);
@@ -668,7 +693,6 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
     let og_image = if is_default_og { "/public/og-image.webp".to_string() } else { p.thumbnail.clone() };
     let body = templates::s(templates::PostViewT {
         title: p.title.clone(),
-        slug: slug.clone(),
         description: description.clone(),
         has_description: !p.description.trim().is_empty(),
         thumbnail: p.thumbnail.clone(),
@@ -697,6 +721,7 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
             format!("/{slug}")
         },
     });
+    let body = inject_views(body, &p.slug);
     let mut resp = Html(body).into_response();
     anon_cache(ctx, &p, &mut resp);
     resp
@@ -1804,7 +1829,7 @@ mod tests {
         assert!(b.contains("og-image.webp") && b.contains("canonical"), "{b}");
         // Renders carry the beacon marker + live-count hook; rendering
         // itself no longer counts (edge-cached pages never reach origin).
-        assert!(b.contains("data-view-slug=\"hello-world\"") && b.contains("data-view-count"), "{b}");
+        assert!(b.contains("/static/views.js") && b.contains("data-slug=\"hello-world\"") && b.contains("data-view-count"), "{b}");
         let n: i64 = testsupport::q(&t.state, "SELECT view_count FROM posts WHERE slug='hello-world'").await;
         assert_eq!(n, 0, "render must not increment, got {n}");
         // Beacon counts: first hit 1, second 2, unknown slug 404s.
@@ -2097,6 +2122,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn views_tracker_injected_all_formats() {
+        // Markdown, builder, and raw-HTML renders all carry the same
+        // tracker tag right before </body>; fragments without one are
+        // left byte-identical.
+        let mut t = testsupport::T::new(true);
+        for slug in ["fmt-raw", "fmt-builder", "fmt-frag"] {
+            let (s, _) = publish_anon(&mut t, slug).await;
+            assert_eq!(s, StatusCode::OK);
+        }
+        let pool = t.state.pool.clone();
+        db::blocking(&pool, move |c| {
+            c.execute("UPDATE posts SET format='html', content='<html><body><h1>R</h1></body></html>' WHERE slug='fmt-raw'", [])?;
+            c.execute("UPDATE posts SET format='builder', content='{\"doc\":1}' WHERE slug='fmt-builder'", [])?;
+            c.execute("UPDATE posts SET format='html', content='<h1>No body tag</h1>' WHERE slug='fmt-frag'", [])?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .await
+        .unwrap();
+        for slug in ["fmt-raw", "fmt-builder"] {
+            let (s, b) = t.get(&format!("/{slug}")).await;
+            assert_eq!(s, StatusCode::OK, "{slug}");
+            assert!(b.contains("/static/views.js") && b.contains(&format!("data-slug=\"{slug}\"")), "{slug}: {b:.300}");
+            let close = b.find("</body").unwrap();
+            assert!(b[..close].ends_with("</script>"), "{slug}");
+        }
+        let (s, b) = t.get("/fmt-frag").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(!b.contains("views.js"), "{b:.200}");
+    }
+
+    #[tokio::test]
     async fn html_posts_serve_raw_without_csp() {
         let mut t = testsupport::T::new(true);
         let (s, _, _) =
@@ -2241,7 +2297,7 @@ mod tests {
         let (_id, token) = publish_owned(&mut t, "themed").await;
         // Default: paper site theme, theme-default body typeface.
         let (s, b) = t.get("/themed").await;
-        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"paper\" data-bodyfont=\"\" data-view-slug=\"themed\">"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"paper\" data-bodyfont=\"\">"), "{b}");
         // Invalid body_font rejected.
         let (s, _, _) = t.post_json(&format!("/themed/settings/{token}"), "{\"body_font\":\"serif\"}").await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -2251,7 +2307,7 @@ mod tests {
         let (s, _, b) = t.post_json("/setting/profile", "{\"theme\":\"clean\"}").await;
         assert!(s == StatusCode::OK, "{b}");
         let (s, b) = t.get("/themed").await;
-        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"clean\" data-bodyfont=\"sans\" data-view-slug=\"themed\">"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"clean\" data-bodyfont=\"sans\">"), "{b}");
     }
 
     #[tokio::test]
