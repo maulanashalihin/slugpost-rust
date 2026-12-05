@@ -2,6 +2,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title><%= title %> - SlugPost</title>
 <meta name="csrf-token" content="<%= csrf %>"/>
+<meta name="description" content="Build beautiful pages visually — drag blocks, hit Publish, share the link. No signup, no code, free."/>
+<meta name="theme-color" content="#3b82f6"/>
+<meta property="og:title" content="Visual Builder — Design Pages, Publish Instantly"/>
+<meta property="og:description" content="Build beautiful pages visually — drag blocks, hit Publish, share the link. No signup, no code, free."/>
+<meta property="og:type" content="website"/>
+<meta property="og:image" content="/public/og-elementor.png"/>
+<meta property="og:image:type" content="image/png"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="Visual Builder — Design Pages, Publish Instantly"/>
+<meta name="twitter:description" content="Build beautiful pages visually — drag blocks, hit Publish, share the link. No signup, no code, free."/>
+<meta name="twitter:image" content="/public/og-elementor.png"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
 <script src="<%= crate::assets::path("theme.js") %>"></script>
 <link rel="stylesheet" href="<%= builder_css %>"/>
