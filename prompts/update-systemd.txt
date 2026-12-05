@@ -21,7 +21,7 @@ Key facts (learned the hard way — do not improvise around these):
   used to be cached by the edge for a year (poison-404; the app now
   sends no-store on misses, but the edge may still hold old entries).
   NEVER cherry-pick individual static files. Always sync the whole
-  `web/static/` dir.
+  `web/static/` dir — plus `web/public/` (hand-placed images, step 4).
 - A dev-profile build (`cargo test`, `cargo clippy`, `just dev`) DELETES
   `web/static/manifest.json` + all hashed files (build.rs dev branch
   cleans them). So the release build must be the LAST local build step
@@ -65,9 +65,10 @@ Steps:
    scp target/x86_64-unknown-linux-gnu/release/slugpost-rust <ssh>:/tmp/slugpost-rust-server
    ssh <ssh> 'md5sum /tmp/slugpost-rust-server'   # must match step 3
    ```
-   Then sync the WHOLE static dir (never single files):
+   Then sync the WHOLE static + public dirs (never single files):
    ```
    rsync -az web/static/ <ssh>:/tmp/slugpost-web-static/
+   rsync -az web/public/ <ssh>:/tmp/slugpost-web-public/
    ```
    then on the server (stop first, and keep the running binary for
    instant rollback BEFORE overwriting it):
@@ -76,8 +77,9 @@ Steps:
    sudo cp /opt/slugpost-rust/server /opt/slugpost-rust/server.prev
    sudo cp /tmp/slugpost-rust-server /opt/slugpost-rust/server
    sudo cp -r /tmp/slugpost-web-static/. /opt/slugpost-rust/web/static/
+   sudo cp -r /tmp/slugpost-web-public/. /opt/slugpost-rust/web/public/
    sudo chown slugpost-rust:slugpost-rust /opt/slugpost-rust/server /opt/slugpost-rust/server.prev
-   sudo chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust/web/static
+   sudo chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust/web/static /opt/slugpost-rust/web/public
    sudo chmod 755 /opt/slugpost-rust/server
    sudo systemctl start slugpost-rust
    ```

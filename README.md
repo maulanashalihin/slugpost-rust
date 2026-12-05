@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/static/slugpost-icon-new-48.png" alt="SlugPost logo">
+  <img src="web/public/slugpost-icon-new-48.png" alt="SlugPost logo">
 </p>
 
 # SlugPost (Rust)
@@ -92,6 +92,7 @@ src/auth|cookies|mail|validate|assets|templates|s3|jobs
 migrations/        # 0000N_name.sql, one table per file, embedded in the binary
 web/assets/        # sources: input.css, app.js, theme.js, page scripts, editor-*.ts (bundled)
 web/static/        # build outputs (committed): app.css, app.js, edit.js, html_editor.js, visual_builder.js
+web/public/        # hand-placed images served as-is via /public (og-image, thumbnails)
 web/templates/     # sailfish *.stpl: pages + _list partials
 tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/css/js)
 tools/new          # app scaffolder (install time only)

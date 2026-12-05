@@ -82,6 +82,7 @@ async fn main() {
         cfg: Arc::new(cfg.clone()),
         mail: mail::new_sender(&cfg).into(),
         static_dir: "./web/static".to_string(),
+        public_dir: "./web/public".to_string(),
         publish_limit: middleware::publish_limit::PublishLimit::new(),
         started_at: std::time::Instant::now(),
     };

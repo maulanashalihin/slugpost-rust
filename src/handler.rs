@@ -33,6 +33,8 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub mail: Arc<dyn mail::Sender>,
     pub static_dir: String,
+    /// Hand-placed images served as-is via /public (og-image, thumbnails).
+    pub public_dir: String,
     /// Two-tier publish limiter (5/hr anon per IP, 50/hr auth per user).
     pub publish_limit: mw::publish_limit::PublishLimit,
     /// Boot time for /healthz uptime. Zero-ish in tests (Instant::now at setup).
@@ -58,13 +60,16 @@ impl AppState {
             std::fs::write(tmp_static.join(f), "x").unwrap();
         }
         std::fs::write(tmp_static.join("favicon.svg"), "<svg/>").unwrap();
-        std::fs::write(tmp_static.join("slugpost-icon-new-48.png"), "x").unwrap();
+        let tmp_public = dir.path().join("public");
+        std::fs::create_dir_all(&tmp_public).unwrap();
+        std::fs::write(tmp_public.join("slugpost-icon-new-48.png"), "x").unwrap();
         (
             Self {
                 pool,
                 cfg: Arc::new(cfg),
                 mail,
                 static_dir: tmp_static.to_str().unwrap().to_string(),
+                public_dir: tmp_public.to_str().unwrap().to_string(),
                 publish_limit: mw::publish_limit::PublishLimit::new(),
                 started_at: std::time::Instant::now(),
             },
@@ -144,7 +149,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/views/{slug}", post(posts::record_view).route_layer(middleware::from_fn_with_state(view_rl, rate_limit)))
         .route(
             "/public/{*path}",
-            get(serve_static).route_layer(middleware::from_fn(mw::security::cache_public)),
+            get(serve_public).route_layer(middleware::from_fn(mw::security::cache_public)),
         )
         .route(
             "/static/{*path}",
@@ -215,6 +220,14 @@ fn mime_for(path: &str) -> &'static str {
 }
 
 async fn serve_static(State(s): State<AppState>, Path(path): Path<String>) -> impl IntoResponse {
+    serve_file(&s.static_dir, path).await
+}
+
+async fn serve_public(State(s): State<AppState>, Path(path): Path<String>) -> impl IntoResponse {
+    serve_file(&s.public_dir, path).await
+}
+
+async fn serve_file(dir: &str, path: String) -> impl IntoResponse {
     // Block path traversal (CWE-22): axum percent-decodes before matching,
     // so `%2e%2e` arrives here as `..`. Reject any `..` segment plus
     // absolute and Windows-style paths before touching the filesystem.
@@ -224,7 +237,7 @@ async fn serve_static(State(s): State<AppState>, Path(path): Path<String>) -> im
         return (StatusCode::NOT_FOUND, "not found").into_response();
     }
     let name = crate::assets::file(&path);
-    let full = format!("{}/{}", s.static_dir.trim_end_matches('/'), name);
+    let full = format!("{}/{}", dir.trim_end_matches('/'), name);
     match tokio::fs::read(&full).await {
         Ok(b) => ([(header::CONTENT_TYPE, mime_for(&full))], b).into_response(),
         // Explicit no-store: the cache_* route layers key off the URL hash
