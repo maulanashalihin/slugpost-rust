@@ -70,6 +70,17 @@ pub struct Config {
     /// Service-to-service token for /api/v1/moderation/* (never user-based).
     /// Empty = moderation API disabled (503, mirrors v2).
     pub moderation_api_token: String,
+    /// AI reviewer (OpenCode Go gateway): server-side key for the
+    /// in-process moderation worker. Empty = worker skips (no reviews).
+    pub opencode_api_key: String,
+    /// Reviewer model (bare ID, no provider prefix). Overridable without
+    /// a rebuild; the default is the locked-in reviewer.
+    pub opencode_model: String,
+    /// Reviewer endpoint base (no trailing path). Overridable for tests
+    /// (fake HTTP stub) and endpoint migrations.
+    pub opencode_base_url: String,
+    /// Master switch for the reviewer worker (MODERATE_ENABLE=0 pauses it).
+    pub moderate_enable: bool,
     /// CNAME target shown in the domain setup UI (e.g. cname.slugpost.com).
     pub cname_target: String,
 }
@@ -156,6 +167,10 @@ impl Config {
             wasabi_region: get("WASABI_REGION", "ap-southeast-1"),
             wasabi_endpoint: get("WASABI_ENDPOINT", ""),
             moderation_api_token: get("MODERATION_API_TOKEN", ""),
+            opencode_api_key: get("OPENCODE_API", ""),
+            opencode_model: get("OPENCODE_MODEL", "muse-spark-1.3-contributor"),
+            opencode_base_url: get("OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
+            moderate_enable: get_bool("MODERATE_ENABLE", true),
             cname_target: get("CNAME_TARGET", "cname.slugpost.com"),
         }
     }
@@ -174,6 +189,13 @@ impl Config {
     #[allow(dead_code)]
     pub fn moderation_enabled(&self) -> bool {
         !self.moderation_api_token.is_empty()
+    }
+
+    /// AI reviewer active: master switch on AND a server-side key present.
+    /// Missing key is not a boot problem (reviews just don't run) — the
+    /// worker logs one line and skips, so keyless dev stays quiet.
+    pub fn reviewer_enabled(&self) -> bool {
+        self.moderate_enable && !self.opencode_api_key.is_empty()
     }
 
     pub fn is_dev(&self) -> bool {
@@ -348,6 +370,10 @@ mod tests {
             wasabi_region: "ap-southeast-1".into(),
             wasabi_endpoint: "".into(),
             moderation_api_token: "".into(),
+            opencode_api_key: "".into(),
+            opencode_model: "muse-spark-1.3-contributor".into(),
+            opencode_base_url: "https://opencode.ai/inference/go/openai/v1".into(),
+            moderate_enable: true,
             cname_target: "cname.slugpost.com".into(),
             require_email_verification: true,
             access_log: AccessLogMode::On,
@@ -356,6 +382,16 @@ mod tests {
             log_level: "info".into(),
             trust_proxy: false,
         }
+    }
+
+    #[test]
+    fn reviewer_enabled_needs_switch_and_key() {
+        let mut c = test_cfg("dev", "log", "http://localhost:8081");
+        assert!(!c.reviewer_enabled(), "empty key reviews nothing");
+        c.opencode_api_key = "oc_test".into();
+        assert!(c.reviewer_enabled());
+        c.moderate_enable = false;
+        assert!(!c.reviewer_enabled(), "switch off pauses the worker");
     }
 
     #[test]

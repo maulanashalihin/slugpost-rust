@@ -1,26 +1,63 @@
 use axum::{
-    extract::State,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse},
 };
 
 use super::{AppState, Ctx};
-use crate::{db, templates};
+use crate::{audit, db, middleware as mw, templates};
+
+/// POST-redirect target for every review action (works with JS disabled).
+const REVIEW_URL: &str = "/admin/review";
+
+fn redirect_with_flash(to: &str, kind: &str, msg: &str) -> axum::response::Response {
+    let mut h = HeaderMap::new();
+    h.insert(header::LOCATION, to.parse().unwrap());
+    mw::flash::set_flash(&mut h, kind, msg);
+    (StatusCode::SEE_OTHER, h, String::new()).into_response()
+}
+
+fn notice_of(ctx: &Ctx) -> (String, String) {
+    match &ctx.flash {
+        Some(f) => (f.kind.clone(), f.msg.clone()),
+        None => (String::new(), String::new()),
+    }
+}
+
+fn excerpt(content: &str) -> String {
+    crate::markdown::preview(content, 200).chars().take(200).collect()
+}
+
+fn public_url_of(base: &str, domain: &str, slug: &str) -> String {
+    if domain.is_empty() { format!("{base}/{slug}") } else { format!("https://{domain}/{slug}") }
+}
 
 pub async fn page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
     let _u = ctx.user.clone().unwrap();
     let pool = s.pool.clone();
-    let (users, total, depth) = db::blocking(&pool, move |c| {
+    let (users, total, depth, mod_counts) = db::blocking(&pool, move |c| {
         let rows = db::users::list_recent(c, 100)?;
         let total = db::users::count_all(c)?;
         let depth = db::jobs::count(c)?;
-        Ok::<_, rusqlite::Error>((rows, total, depth))
+        let mod_counts = db::posts::count_by_moderation(c)?;
+        Ok::<_, rusqlite::Error>((rows, total, depth, mod_counts))
     })
     .await
-    .unwrap_or_default();    let items = users
+    .unwrap_or_default();
+    let items = users
         .into_iter()
         .map(|x| templates::AdminUser { email: x.email, role: x.role, verified: x.verified })
         .collect();
-    let body = templates::s(templates::AdminT { users: items, total_users: total, queue_depth: depth });
+    let (notice_kind, notice) = notice_of(&ctx);
+    let body = templates::s(templates::AdminT {
+        users: items,
+        total_users: total,
+        queue_depth: depth,
+        pending_count: mod_counts.0,
+        quarantined_count: mod_counts.1,
+        notice_kind,
+        notice,
+    });
     Html(templates::slug_page_with_title(
         &ctx.csrf,
         "Admin — SlugPost",
@@ -29,6 +66,117 @@ pub async fn page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         body,
     ))
     .into_response()
+}
+
+/// Human review queue: pending (AI hold / not yet reviewed) first,
+/// quarantined second, anonymous first in each bucket.
+pub async fn review(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+    let _u = ctx.user.clone().unwrap();
+    let base = s.cfg.base_url.trim_end_matches('/').to_string();
+    let pool = s.pool.clone();
+    let (rows, counts) = db::blocking(&pool, move |c| {
+        let rows = db::posts::list_review_queue(c, 100)?;
+        let counts = db::posts::count_by_moderation(c)?;
+        Ok::<_, rusqlite::Error>((rows, counts))
+    })
+    .await
+    .unwrap_or_default();
+    let items = rows
+        .into_iter()
+        .map(|p| {
+            let title = if p.title.trim().is_empty() { "Untitled".to_string() } else { p.title.clone() };
+            templates::ReviewItem {
+                id: p.id.clone(),
+                title_or_untitled: title,
+                excerpt: excerpt(&p.content),
+                domain: p.domain.clone(),
+                is_anon: p.author_id.is_none(),
+                moderation_status: p.moderation_status.clone(),
+                label: p.moderation_label.clone(),
+                reason: p.moderation_reason.clone(),
+                has_verdict: !p.moderation_label.is_empty() || !p.moderation_reason.is_empty(),
+                created_fmt: templates::fmt_date(&p.created_at),
+                public_url: public_url_of(&base, &p.domain, &p.slug),
+            }
+        })
+        .collect::<Vec<_>>();
+    let has_items = !items.is_empty();
+    let (notice_kind, notice) = notice_of(&ctx);
+    let body = templates::s(templates::AdminReviewT {
+        items,
+        has_items,
+        pending_count: counts.0,
+        quarantined_count: counts.1,
+        notice_kind,
+        notice,
+        csrf: ctx.csrf.clone(),
+    });
+    Html(templates::slug_page_with_title(
+        &ctx.csrf,
+        "Review queue — SlugPost",
+        super::posts::slug_user(&ctx),
+        "",
+        body,
+    ))
+    .into_response()
+}
+
+/// Approve a queued post: pending → verified, quarantined → restored.
+/// Idempotent: already-reviewed posts just report back.
+pub async fn approve(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) -> impl IntoResponse {
+    let admin = ctx.user.clone().map(|u| u.id.to_string()).unwrap_or_default();
+    let pool = s.pool.clone();
+    let iid = id.clone();
+    let row = db::blocking(&pool, move |c| db::posts::by_id(c, &iid)).await.unwrap_or(None);
+    let Some(p) = row else {
+        return redirect_with_flash(REVIEW_URL, "error", "Post not found.");
+    };
+    let pool = s.pool.clone();
+    let pid = id.clone();
+    let status = p.moderation_status.clone();
+    let done = match status.as_str() {
+        "quarantined" => db::blocking(&pool, move |c| db::posts::restore(c, &pid)).await.unwrap_or(false),
+        "pending" => {
+            db::blocking(&pool, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
+                .await
+                .unwrap_or(false)
+        }
+        _ => false,
+    };
+    if !done {
+        return redirect_with_flash(REVIEW_URL, "info", "Post was already reviewed.");
+    }
+    audit::log(&s.cfg.db_path, "admin_approve", &id, &admin, "", "");
+    let msg = if status == "quarantined" { "Post restored and public." } else { "Post approved." };
+    redirect_with_flash(REVIEW_URL, "success", msg)
+}
+
+/// Permanent admin delete (quarantined or pending). Irreversible by design —
+/// quarantine is the reversible step; this is the final one. Audit-logged.
+pub async fn purge(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) -> impl IntoResponse {
+    let admin = ctx.user.clone().map(|u| u.id.to_string()).unwrap_or_default();
+    let pool = s.pool.clone();
+    let iid = id.clone();
+    let row = db::blocking(&pool, move |c| db::posts::by_id(c, &iid)).await.unwrap_or(None);
+    let Some(p) = row else {
+        return redirect_with_flash(REVIEW_URL, "error", "Post not found.");
+    };
+    if !["pending", "quarantined"].contains(&p.moderation_status.as_str()) {
+        return redirect_with_flash(REVIEW_URL, "info", "Only queued posts can be deleted here.");
+    }
+    let detail = format!("{}: {}", p.moderation_label, p.moderation_reason);
+    let pool = s.pool.clone();
+    let pid = id.clone();
+    let n: i64 = db::blocking(&pool, move |c| {
+        Ok::<_, rusqlite::Error>(c.execute("DELETE FROM posts WHERE id=?", [pid]).unwrap_or(0) as i64)
+    })
+    .await
+    .unwrap_or(0);
+    if n == 0 {
+        return redirect_with_flash(REVIEW_URL, "error", "Post not found.");
+    }
+    audit::log(&s.cfg.db_path, "admin_purge", &id, &admin, "", &detail);
+    redirect_with_flash(REVIEW_URL, "success", "Post permanently deleted.")
 }
 
 #[cfg(test)]
@@ -41,6 +189,45 @@ mod tests {
         let email = email.to_string();
         crate::db::blocking(&pool, move |c| {
             c.execute("UPDATE users SET role='admin' WHERE email=?", [email])?;
+            Ok::<_, rusqlite::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn promote_and_relogin(t: &mut testsupport::T, email: &str) {
+        promote(&t.state, email).await;
+        let form = format!("email={email}&password=password123");
+        let (s, h, _) = t.post("/login", &form).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/");
+    }
+
+    async fn anon_post(pool: &super::super::db::Pool, slug: &str, content: &str) {
+        let pool = pool.clone();
+        let (slug, content) = (slug.to_string(), content.to_string());
+        crate::db::blocking(&pool, move |c| {
+            crate::db::posts::create(
+                c,
+                &crate::db::posts::NewPost {
+                    id: format!("01ADM{slug}"),
+                    slug: slug.clone(),
+                    domain: "".into(),
+                    content: content.clone(),
+                    title: "T".into(),
+                    format: "markdown".into(),
+                    edit_token_hash: format!("tok-{slug}"),
+                    edit_token: format!("raw-{slug}"),
+                    author_id: None,
+                    status: "published".into(),
+                    scheduled_at: None,
+                    expires_at: None,
+                    builder_doc: "".into(),
+                    builder_fonts: "".into(),
+                    description: "".into(),
+                    visibility: "public".into(),
+                },
+            )?;
             Ok::<_, rusqlite::Error>(())
         })
         .await
@@ -60,6 +247,73 @@ mod tests {
         assert_eq!(h.get(header::LOCATION).unwrap(), "/");
         let (s, b) = t.get("/admin").await;
         assert!(s == StatusCode::OK && b.contains("queue depth") && b.contains("adm@t.id"), "{b}");
+        let (s, _) = t.get("/admin/review").await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn review_guards() {
+        let mut t = testsupport::T::new(true);
+        // anon -> login
+        let (s, h, _) = t.post("/admin/review", "").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/login");
+        // authed non-admin -> 403 on all four endpoints
+        let mut t = testsupport::T::login("guard@t.id").await;
+        let (s2, _) = t.get("/admin/review").await;
+        assert_eq!(s2, StatusCode::FORBIDDEN);
+        let (s2, _, _) = t.post("/admin/review/xyz/approve", "csrf_token=x").await;
+        assert_eq!(s2, StatusCode::FORBIDDEN);
+        let (s2, _, _) = t.post("/admin/review/xyz/delete", "csrf_token=x").await;
+        assert_eq!(s2, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn approve_and_purge_flow() {
+        let mut t = testsupport::T::login("mod@t.id").await;
+        promote_and_relogin(&mut t, "mod@t.id").await;
+        anon_post(&t.state.pool, "spam-one", "togel online deposit pulsa").await;
+        anon_post(&t.state.pool, "nice-one", "sourdough recipe").await;
+        // Quarantine one directly (as the worker would on a confident hit).
+        let pool = t.state.pool.clone();
+        crate::db::blocking(&pool, |c| {
+            crate::db::posts::set_verdict(c, "01ADMspam-one", "quarantined", "gambling", "Lottery links.")
+        })
+        .await
+        .unwrap();
+        // Queue shows both, quarantined flagged with its label.
+        let (s, b) = t.get("/admin/review").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("spam-one") && b.contains("nice-one") && b.contains("gambling"), "{b}");
+        // Unknown id 404s (no 500).
+        let (s, _, _) = t.post("/admin/review/nope/approve", "csrf_token=x").await;
+        assert_eq!(s, StatusCode::SEE_OTHER, "unknown id redirects with an error flash");
+        // Approve the pending one -> verified, gone from the queue.
+        let (s, h, _) = t.post("/admin/review/01ADMnice-one/approve", "csrf_token=x").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/admin/review");
+        let v: String = testsupport::q(&t.state, "SELECT moderation_status FROM posts WHERE id='01ADMnice-one'").await;
+        assert_eq!(v, "verified");
+        // Restore the quarantined one -> public again.
+        let (s, h, _) = t.post("/admin/review/01ADMspam-one/approve", "csrf_token=x").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/admin/review");
+        let v: String = testsupport::q(&t.state, "SELECT moderation_status FROM posts WHERE id='01ADMspam-one'").await;
+        assert_eq!(v, "verified");
+        let (s, b) = t.get("/admin/review").await;
+        assert!(s == StatusCode::OK && !b.contains("spam-one") && !b.contains("nice-one"), "{b}");
+        // Re-quarantine + purge the spam one -> gone from the DB.
+        let pool = t.state.pool.clone();
+        crate::db::blocking(&pool, |c| {
+            crate::db::posts::set_verdict(c, "01ADMspam-one", "quarantined", "gambling", "Lottery links.")
+        })
+        .await
+        .unwrap();
+        let (s, h, _) = t.post("/admin/review/01ADMspam-one/delete", "csrf_token=x").await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        assert_eq!(h.get(header::LOCATION).unwrap(), "/admin/review");
+        let n: i64 = testsupport::q(&t.state, "SELECT COUNT(*) FROM posts WHERE id='01ADMspam-one'").await;
+        assert_eq!(n, 0);
     }
 
     #[tokio::test]

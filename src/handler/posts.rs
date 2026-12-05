@@ -815,6 +815,8 @@ async fn prompt_password(
 // --- edit / settings (token-gated) ---
 
 /// Token-gated post lookup shared by edit + settings flows.
+/// Quarantined posts are invisible here too: the token owner cannot
+/// edit/resurrect them — only an admin restore re-opens the link.
 async fn post_by_slug_token(
     pool: &db::Pool,
     slug: &str,
@@ -825,7 +827,7 @@ async fn post_by_slug_token(
         .await
         .unwrap_or(None);
     match row {
-        Some(p) if p.slug == slug => Ok(p),
+        Some(p) if p.slug == slug && p.moderation_status != "quarantined" => Ok(p),
         _ => Err(StatusCode::NOT_FOUND),
     }
 }
@@ -1550,6 +1552,10 @@ async fn claim(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>, Qu
         Ok(p) => p,
         Err(_) => return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid claim link."),
     };
+    // Quarantined posts cannot be claimed back to life (admin restores).
+    if p.moderation_status == "quarantined" {
+        return not_found_page(&ctx, StatusCode::NOT_FOUND, "Invalid claim link.");
+    }
     let Some(uid) = ctx.user.as_ref().map(|u| u.id) else {
         let dest = format!("/register?next=/claim/{slug}?token={token}");
         return redirect(&dest, HeaderMap::new()).into_response();
@@ -1714,9 +1720,22 @@ async fn destroy(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) ->
     };
     let pool = s.pool.clone();
     let pid = id.clone();
-    let removed: bool = db::blocking(&pool, move |c| db::posts::delete_owned(c, &pid, uid))
-        .await
-        .unwrap_or(false);
+    let post = db::blocking(&pool, move |c| db::posts::by_id(c, &pid)).await.unwrap_or(None);
+    let Some(p) = post else {
+        return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
+    };
+    // Quarantined posts are admin-owned until restored (author delete
+    // would bypass the review queue).
+    if p.moderation_status == "quarantined" {
+        return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
+    }
+    let pool = s.pool.clone();
+    let removed: bool = db::blocking(&pool, {
+        let pid = id.clone();
+        move |c| db::posts::delete_owned(c, &pid, uid)
+    })
+    .await
+    .unwrap_or(false);
     if !removed {
         return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
     }
@@ -2060,6 +2079,72 @@ mod tests {
         let (_, h, b) = t.get_full("/cache-pw").await;
         assert!(b.contains("PW"), "{b}");
         assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
+    }
+
+    #[tokio::test]
+    async fn quarantined_locked_for_owners() {
+        // Token-gated links die with the quarantine: the owner cannot
+        // edit, retitle, claim, or delete their way back to public.
+        // Only an admin restore re-opens them.
+        let mut t = testsupport::T::new(true);
+        let (s, v) = publish_anon(&mut t, "locked-post").await;
+        assert_eq!(s, StatusCode::OK);
+        let token = v["edit_token"].as_str().unwrap().to_string();
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='locked-post'").await;
+        // Sanity: links work while pending.
+        let (s, _) = t.get(&format!("/locked-post/edit/{token}")).await;
+        assert_eq!(s, StatusCode::OK);
+        // Quarantine (as the worker would on a confident hit).
+        let pool = t.state.pool.clone();
+        let iid = id.clone();
+        db::blocking(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
+            .await
+            .unwrap();
+        // Public surface gone (view + beacon).
+        let (s, _) = t.get("/locked-post").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json("/api/views/locked-post", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // Token surface gone (read + write, editor + settings).
+        let (s, _) = t.get(&format!("/locked-post/edit/{token}")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _) = t.get(&format!("/locked-post/settings/{token}")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json(&format!("/locked-post/edit/{token}"), "{\"content\":\"# H\\n\\nhi\"}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json(&format!("/locked-post/settings/{token}"), "{\"slug\":\"locked-post\"}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn quarantined_claim_and_delete_blocked() {
+        // Same DB, two sessions: anon publisher + logged-in claimer.
+        let mut owner = testsupport::T::login("lockowner@t.id").await;
+        let mut anon = testsupport::T::anon(&owner.state);
+        let (s, v) = publish_anon(&mut anon, "lock-claim").await;
+        assert_eq!(s, StatusCode::OK);
+        let token = v["edit_token"].as_str().unwrap().to_string();
+        let id: String = testsupport::q(&owner.state, "SELECT id FROM posts WHERE slug='lock-claim'").await;
+        let pool = owner.state.pool.clone();
+        let iid = id.clone();
+        db::blocking(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
+            .await
+            .unwrap();
+        // Claim does not resurrect it (404 page, not a redirect).
+        let (s, b) = owner.get(&format!("/claim/lock-claim?token={token}")).await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("Invalid claim link"), "{b}");
+        // Author-owned quarantine cannot be self-deleted either.
+        let mut mine = testsupport::T::login("lockmine@t.id").await;
+        let (s, _) = publish_anon(&mut mine, "lock-mine").await;
+        assert_eq!(s, StatusCode::OK);
+        let mid: String = testsupport::q(&mine.state, "SELECT id FROM posts WHERE slug='lock-mine'").await;
+        let pool = mine.state.pool.clone();
+        let midc = mid.clone();
+        db::blocking(&pool, move |c| db::posts::set_verdict(c, &midc, "quarantined", "spam", "x"))
+            .await
+            .unwrap();
+        let (s, _, b) = mine.post(&format!("/api/posts/{mid}/delete"), "").await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("not found"), "{b}");
     }
 
     #[tokio::test]

@@ -62,6 +62,9 @@ fn row_with(status: &str, visibility: &str, sched: Option<i64>, exp: Option<i64>
         visibility: visibility.into(),
         password_hash: "".into(),
         moderation_status: "pending".into(),
+        moderation_label: "".into(),
+        moderation_reason: "".into(),
+        moderated_at: None,
         scheduled_at: sched,
         expires_at: exp,
         created_at: "".into(),
@@ -165,6 +168,22 @@ mod tests {
             let vis = r.pick(&["", "public", "unlisted", "password", "private", "bogus"]);
             let q = row_with("published", vis, None, None);
             assert_eq!(q.is_indexed(), vis.is_empty() || vis == "public", "{vis:?}");
+        }
+    }
+
+    #[test]
+    fn quarantined_never_visible() {
+        // Quarantine hides the post regardless of publish state or timing.
+        for status in ["published", "scheduled", "draft"] {
+            let mut p = row_with(status, "public", None, None);
+            p.moderation_status = "quarantined".into();
+            assert!(!p.is_visible(1_800_000_000), "{status} quarantined must not show");
+        }
+        // ...and regardless of visibility setting.
+        for vis in ["public", "unlisted", "password", "private"] {
+            let mut p = row_with("published", vis, None, None);
+            p.moderation_status = "quarantined".into();
+            assert!(!p.is_visible(1_800_000_000), "{vis} quarantined must not show");
         }
     }
 

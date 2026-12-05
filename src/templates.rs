@@ -19,6 +19,37 @@ pub struct AdminT {
     pub users: Vec<AdminUser>,
     pub total_users: i64,
     pub queue_depth: i64,
+    pub pending_count: i64,
+    pub quarantined_count: i64,
+    pub notice_kind: String,
+    pub notice: String,
+}
+
+#[derive(Clone)]
+pub struct ReviewItem {
+    pub id: String,
+    pub title_or_untitled: String,
+    pub excerpt: String,
+    pub domain: String,
+    pub is_anon: bool,
+    pub moderation_status: String,
+    pub label: String,
+    pub reason: String,
+    pub has_verdict: bool,
+    pub created_fmt: String,
+    pub public_url: String,
+}
+
+#[derive(TemplateSimple)]
+#[template(path = "admin_review.stpl")]
+pub struct AdminReviewT {
+    pub items: Vec<ReviewItem>,
+    pub has_items: bool,
+    pub pending_count: i64,
+    pub quarantined_count: i64,
+    pub notice_kind: String,
+    pub notice: String,
+    pub csrf: String,
 }
 
 #[derive(TemplateSimple)]

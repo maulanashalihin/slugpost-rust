@@ -111,7 +111,9 @@ async fn v1_lookup(s: &AppState, slug: &str, ns: &str, uid: i64) -> Result<db::p
     let (sg, dm) = (slug.to_string(), ns.to_string());
     let row = db::blocking(&pool, move |c| db::posts::by_slug(c, &sg, &dm)).await.unwrap_or(None);
     match row {
-        Some(p) if p.author_id == Some(uid) => Ok(p),
+        // Quarantined posts are admin-owned until restored (owner API
+        // must not bypass the review queue either).
+        Some(p) if p.author_id == Some(uid) && p.moderation_status != "quarantined" => Ok(p),
         // Other owners' posts (or missing) 404 — no existence leak.
         _ => Err(json_err(StatusCode::NOT_FOUND, "post not found")),
     }
@@ -599,5 +601,29 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("flag-me"), "{b}");
         let (s, _) = v1(&mut t, "DELETE", &format!("/api/v1/moderation/posts/{pid}"), "test-moderation-token", Some("{}")).await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn v1_quarantined_invisible_to_owner() {
+        let mut t = testsupport::T::new(true);
+        let key = mkkey(&mut t, "qv1@t.id", 'q').await;
+        let (s, _) = v1(&mut t, "POST", "/api/v1/posts", &key, Some("{\"content\":\"# Mine\\n\\nx\",\"slug\":\"mine-q\",\"format\":\"markdown\"}")).await;
+        assert_eq!(s, StatusCode::CREATED);
+        let pid: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='mine-q'").await;
+        // Sanity: the owner reads their own post while pending.
+        let (s, _) = v1(&mut t, "GET", "/api/v1/posts/mine-q", &key, None).await;
+        assert_eq!(s, StatusCode::OK);
+        // Quarantine (as the worker would): owner API 404s — no bypass
+        // around the review queue via key, update, or delete.
+        let pool = t.state.pool.clone();
+        crate::db::blocking(&pool, move |c| crate::db::posts::set_verdict(c, &pid, "quarantined", "spam", "x"))
+            .await
+            .unwrap();
+        let (s, b) = v1(&mut t, "GET", "/api/v1/posts/mine-q", &key, None).await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("not found"), "{b}");
+        let (s, b) = v1(&mut t, "PUT", "/api/v1/posts/mine-q", &key, Some("{\"content\":\"# Mine\\n\\nchanged\"}")).await;
+        assert!(s == StatusCode::NOT_FOUND && b.contains("not found"), "{b}");
+        let (s, _) = v1(&mut t, "DELETE", "/api/v1/posts/mine-q", &key, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 }

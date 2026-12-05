@@ -10,6 +10,7 @@ mod jobs;
 mod mail;
 mod markdown;
 mod middleware;
+mod moderate;
 mod s3;
 mod templates;
 mod validate;
@@ -86,6 +87,8 @@ async fn main() {
     };
     // Async mail queue (drains jobs.mail in the background, 1s poll).
     tokio::spawn(jobs::start(pool.clone(), state.mail.clone()));
+    // AI moderation reviewer (30s ticks, no-op without OPENCODE_API).
+    tokio::spawn(moderate::start(pool.clone(), state.cfg.clone()));
     // Promote due schedules + delete expired posts every hour (v2 parity).
     tokio::spawn(async move {
         let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));

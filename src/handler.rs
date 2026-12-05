@@ -155,6 +155,9 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn(mw::security::security_minimal));
     let admin_router = Router::new()
         .route("/admin", get(admin::page))
+        .route("/admin/review", get(admin::review))
+        .route("/admin/review/{id}/approve", post(admin::approve))
+        .route("/admin/review/{id}/delete", post(admin::purge))
         .route_layer(middleware::from_fn(require_auth))
         .route_layer(middleware::from_fn(require_role));
     let html = Router::new()

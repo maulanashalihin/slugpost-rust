@@ -1,0 +1,40 @@
+<div class="mx-auto max-w-4xl px-4 sm:px-6 py-8 sm:py-12">
+<div class="mb-8 flex items-start justify-between gap-4 flex-wrap">
+<div>
+<h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">Review queue</h1>
+<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400"><%= pending_count %> pending · <%= quarantined_count %> quarantined · pending first, anonymous first</p>
+</div>
+<a href="/admin" class="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors">← Back to admin</a>
+</div>
+<% if notice != "" { %><div role="alert" class="mb-6 p-3.5 rounded-xl border text-sm <% if notice_kind == "error" { %>bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20 text-red-700 dark:text-red-400<% } else if notice_kind == "success" { %>bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/20 text-green-700 dark:text-green-400<% } else { %>bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/20 text-blue-700 dark:text-blue-400<% } %>"><%= notice %></div><% } %>
+<% if has_items { %><ul class="flex flex-col gap-4">
+<% for item in items { %><li class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
+<div class="p-5 sm:p-6">
+<div class="flex items-center gap-2 flex-wrap">
+<% if item.moderation_status == "quarantined" { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400">quarantined</span><% } else { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400">pending</span><% } %>
+<% if item.is_anon { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">anonymous</span><% } %>
+<% if item.domain != "" { %><span class="text-[11px] text-neutral-500 dark:text-neutral-400"><%= item.domain %></span><% } %>
+<span class="ml-auto text-[11px] text-neutral-400 dark:text-neutral-500"><%= item.created_fmt %></span>
+</div>
+<h2 class="mt-2 text-base font-semibold text-neutral-900 dark:text-white"><%= item.title_or_untitled %></h2>
+<p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400 line-clamp-3"><%= item.excerpt %></p>
+<% if item.has_verdict { %><p class="mt-2 text-xs text-neutral-500 dark:text-neutral-400">AI verdict: <span class="font-semibold text-neutral-700 dark:text-neutral-300"><%= item.label %></span> — <%= item.reason %></p><% } %>
+<div class="mt-4 flex items-center gap-2 flex-wrap">
+<a href="<%= item.public_url %>" class="text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors">View post →</a>
+<span class="flex-1"></span>
+<form method="POST" action="/admin/review/<%= item.id %>/approve" novalidate class="inline">
+<input type="hidden" name="csrf_token" value="<%= csrf %>"/>
+<button type="submit" class="px-3.5 py-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-xs font-semibold hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-500"><% if item.moderation_status == "quarantined" { %>Restore &amp; publish<% } else { %>Approve<% } %></button>
+</form>
+<form method="POST" action="/admin/review/<%= item.id %>/delete" novalidate class="inline">
+<input type="hidden" name="csrf_token" value="<%= csrf %>"/>
+<button type="submit" class="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500">Delete permanently</button>
+</form>
+</div>
+</div>
+</li><% } %>
+</ul><% } else { %><div class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-8 text-center">
+<p class="text-sm font-medium text-neutral-900 dark:text-white">Queue is empty</p>
+<p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400">All posts reviewed. New anonymous posts land here automatically.</p>
+</div><% } %>
+</div>

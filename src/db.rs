@@ -77,6 +77,7 @@ pub const REGISTERED: &[&str] = &[
     "00017_posts_body_font.sql",
     "00018_hot_path_indexes.sql",
     "00019_posts_builder_doc.sql",
+    "00020_posts_moderation.sql",
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
@@ -113,6 +114,8 @@ static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         ),
         // 00019 has no real down (SQLite can't drop a column): no-op.
         M::up(include_str!("../migrations/00019_posts_builder_doc.sql")).down("SELECT 1;"),
+        // 00020 has no real down (SQLite can't drop a column): no-op.
+        M::up(include_str!("../migrations/00020_posts_moderation.sql")).down("SELECT 1;"),
     ])
 });
 

@@ -35,6 +35,13 @@ pub struct PostRow {
     // Wired in the moderation phase (list_pending/verify).
     #[allow(dead_code)]
     pub moderation_status: String,
+    /// AI reviewer verdict (00020): abuse category + one-line English
+    /// reason + review time. '' = never reviewed.
+    pub moderation_label: String,
+    pub moderation_reason: String,
+    // Read back in tests + future admin surfacing (verdict timing).
+    #[allow(dead_code)]
+    pub moderated_at: Option<i64>,
     pub scheduled_at: Option<i64>,
     pub expires_at: Option<i64>,
     pub created_at: String,
@@ -65,6 +72,9 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
         visibility: r.get(13)?,
         password_hash: r.get(14)?,
         moderation_status: r.get(15)?,
+        moderation_label: r.get(24).unwrap_or_default(),
+        moderation_reason: r.get(25).unwrap_or_default(),
+        moderated_at: r.get(26).unwrap_or(None),
         scheduled_at: r.get(16)?,
         expires_at: r.get(17)?,
         created_at: r.get(18)?,
@@ -73,11 +83,16 @@ fn map_row(r: &rusqlite::Row) -> rusqlite::Result<PostRow> {
     })
 }
 
-const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at, body_font, builder_doc, builder_fonts";
+const COLS: &str = "id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, view_count, description, thumbnail, status, visibility, password_hash, moderation_status, scheduled_at, expires_at, created_at, updated_at, last_viewed_at, body_font, builder_doc, builder_fonts, moderation_label, moderation_reason, moderated_at";
 
 impl PostRow {
     /// Visible to anonymous visitors at `now` (epoch seconds).
+    /// Quarantined posts are invisible everywhere (public view, feeds,
+    /// view beacon) — only an admin can restore them.
     pub fn is_visible(&self, now: i64) -> bool {
+        if self.moderation_status == "quarantined" {
+            return false;
+        }
         if self.status == "draft" {
             return false;
         }
@@ -186,7 +201,7 @@ pub fn count_by_domain(conn: &Connection, domain: &str) -> rusqlite::Result<i64>
 #[allow(dead_code)]
 pub fn all_visible(conn: &Connection, now: i64) -> rusqlite::Result<Vec<PostRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLS} FROM posts WHERE status='published' AND (expires_at IS NULL OR expires_at>? ) ORDER BY id DESC"
+        "SELECT {COLS} FROM posts WHERE status='published' AND moderation_status != 'quarantined' AND (expires_at IS NULL OR expires_at>? ) ORDER BY id DESC"
     ))?;
     let rows = stmt.query_map(params![now], map_row)?;
     rows.collect()
@@ -330,6 +345,48 @@ pub fn list_pending_moderation(conn: &Connection, limit: i64) -> rusqlite::Resul
 pub fn verify(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     conn.execute("UPDATE posts SET moderation_status='verified' WHERE id=?", params![id])?;
     Ok(())
+}
+
+/// Admin review queue: pending first (anonymous first — highest abuse
+/// risk), then quarantined. Oldest first within each bucket.
+pub fn list_review_queue(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<PostRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLS} FROM posts WHERE moderation_status IN ('pending','quarantined') \
+         ORDER BY CASE WHEN moderation_status='pending' THEN 0 ELSE 1 END, \
+         (author_id IS NULL) DESC, id ASC LIMIT ?"
+    ))?;
+    let rows = stmt.query_map(params![limit], map_row)?;
+    rows.collect()
+}
+
+/// (pending, quarantined) counts for the admin dashboard.
+pub fn count_by_moderation(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(moderation_status='pending'),0), COALESCE(SUM(moderation_status='quarantined'),0) FROM posts",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
+/// Record the AI (or admin) verdict. `status` is 'verified' or
+/// 'quarantined'. True when a row moved.
+pub fn set_verdict(conn: &Connection, id: &str, status: &str, label: &str, reason: &str) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE posts SET moderation_status=?, moderation_label=?, moderation_reason=?, moderated_at=strftime('%s','now') WHERE id=?",
+        params![status, label, reason, id],
+    )?;
+    Ok(n == 1)
+}
+
+/// Restore a quarantined post to public. Verdict history is cleared;
+/// the permanent record lives in audit.log. True only when a
+/// quarantined row moved (pending posts verify via set_verdict).
+pub fn restore(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE posts SET moderation_status='verified', moderation_label='', moderation_reason='', moderated_at=strftime('%s','now') WHERE id=? AND moderation_status='quarantined'",
+        params![id],
+    )?;
+    Ok(n == 1)
 }
 
 /// Promote due schedules, delete expired. Returns (promoted, deleted).
@@ -484,6 +541,51 @@ mod tests {
         let dup_id: String = c.query_row("SELECT id FROM posts WHERE slug='m1' AND domain=''", [], |r| r.get(0)).unwrap();
         assert!(!super::move_domain(&c, &dup_id, "x.com").unwrap());
         assert!(!super::move_domain(&c, "missing-id", "x.com").unwrap());
+    }
+
+    #[test]
+    fn review_queue_verdict_and_restore() {
+        let (_pool, c) = test_pool();
+        // anon pending + owned pending.
+        super::create(&c, &anon("q1", "")).unwrap();
+        let uid = crate::db::users::create(&c, "q@t.id", "", "h").unwrap();
+        let mut owned = anon("q2", "");
+        owned.id = "01TESTq2".to_string();
+        owned.edit_token_hash = "tok-q2".to_string();
+        owned.author_id = Some(uid);
+        super::create(&c, &owned).unwrap();
+        let id1: String = c.query_row("SELECT id FROM posts WHERE slug='q1'", [], |r| r.get(0)).unwrap();
+        // Queue: pending first, anon first.
+        let q = super::list_review_queue(&c, 50).unwrap();
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0].slug, "q1");
+        assert!(q[0].moderation_label.is_empty() && q[0].moderated_at.is_none());
+        let (pending, quarantined) = super::count_by_moderation(&c).unwrap();
+        assert_eq!((pending, quarantined), (2, 0));
+        // Quarantine hides the post everywhere is_visible matters.
+        assert!(super::set_verdict(&c, &id1, "quarantined", "spam", "Bulk pharma links").unwrap());
+        let got = super::by_id(&c, &id1).unwrap().unwrap();
+        assert_eq!((got.moderation_label.as_str(), got.moderation_reason.as_str()), ("spam", "Bulk pharma links"));
+        assert!(got.moderated_at.is_some());
+        assert!(!got.is_visible(9999999999));
+        let q = super::list_review_queue(&c, 50).unwrap();
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0].slug, "q2", "pending sorts before quarantined");
+        assert_eq!(q[1].slug, "q1");
+        let (pending, quarantined) = super::count_by_moderation(&c).unwrap();
+        assert_eq!((pending, quarantined), (1, 1));
+        // Restore returns it to public; verdict history cleared.
+        assert!(super::restore(&c, &id1).unwrap());
+        let got = super::by_id(&c, &id1).unwrap().unwrap();
+        assert_eq!(got.moderation_status, "verified");
+        assert!(got.moderation_label.is_empty());
+        assert!(got.is_visible(9999999999));
+        // Restoring a non-quarantined post is a no-op; the untouched
+        // pending post still queues.
+        assert!(!super::restore(&c, &id1).unwrap());
+        let q = super::list_review_queue(&c, 50).unwrap();
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].slug, "q2");
     }
 
     #[test]
