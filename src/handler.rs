@@ -202,6 +202,7 @@ fn mime_for(path: &str) -> &'static str {
         "js" => "application/javascript",
         "svg" => "image/svg+xml",
         "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
@@ -526,6 +527,8 @@ mod tests {
         assert_eq!(super::mime_for("a.js"), "application/javascript");
         assert_eq!(super::mime_for("a.svg"), "image/svg+xml");
         assert_eq!(super::mime_for("a.png"), "image/png");
+        assert_eq!(super::mime_for("a.jpg"), "image/jpeg");
+        assert_eq!(super::mime_for("a.jpeg"), "image/jpeg");
         assert_eq!(super::mime_for("a.ico"), "image/x-icon");
         assert_eq!(super::mime_for("a.woff2"), "font/woff2");
         assert_eq!(super::mime_for("a.woff"), "font/woff");
