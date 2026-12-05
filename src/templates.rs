@@ -144,6 +144,7 @@ pub struct DocsT {
 #[template(path = "post_view.stpl")]
 pub struct PostViewT {
     pub title: String,
+    pub slug: String,
     pub description: String,
     pub has_description: bool,
     pub thumbnail: String,

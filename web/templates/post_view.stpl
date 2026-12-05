@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" data-site="<%= site_theme %>" data-bodyfont="<%= body_font %>"><head><meta charset="UTF-8"/>
+<!DOCTYPE html><html lang="en" data-site="<%= site_theme %>" data-bodyfont="<%= body_font %>" data-view-slug="<%= slug %>"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title><%= title %></title>
 <meta name="description" content="<%= description %>"/>
@@ -184,9 +184,8 @@ html.dark {
 <span class="sep"></span>
 <span class="view-count">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-<%= view_count %>
-</span>
-</div>
+<span data-view-count><%= view_count %></span>
+</span></div>
 </div>
 <% if has_thumbnail { %><img class="post-thumbnail" src="<%= thumbnail %>" alt=""/>
 <% } %><div class="prose">

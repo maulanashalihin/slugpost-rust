@@ -22,6 +22,7 @@ use axum::{
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::get,
+    routing::post,
 };
 
 use crate::{config::Config, db, mail, middleware as mw, templates};
@@ -135,10 +136,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Ctx {
 pub fn router(state: AppState) -> Router {
     let enforce_csrf = state.cfg.env == "prod";
     let rl = mw::ratelimit::RateLimit::new(20).with_trust_proxy(state.cfg.trust_proxy);
+    let view_rl = mw::ratelimit::RateLimit::new(60).with_trust_proxy(state.cfg.trust_proxy);
     let machine = Router::new()
         .route("/healthz", get(healthz))
         .merge(api::v1_routes())
         .merge(api::moderation_routes())
+        .route("/api/views/{slug}", post(posts::record_view).route_layer(middleware::from_fn_with_state(view_rl, rate_limit)))
         .route(
             "/public/{*path}",
             get(serve_static).route_layer(middleware::from_fn(mw::security::cache_public)),
@@ -158,7 +161,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(home))
         .merge(auth::routes().route_layer(middleware::from_fn_with_state(
             rl,
-            auth_limit,
+            rate_limit,
         )))
         .merge(admin_router)
         .merge(errors::routes())
@@ -185,7 +188,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn auth_limit(
+async fn rate_limit(
     State(rl): State<mw::ratelimit::RateLimit>,
     req: Request,
     next: Next,

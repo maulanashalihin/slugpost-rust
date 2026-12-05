@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use axum::{
     Router,
-    extract::{Path, Query, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse},
     routing::{get, post, put},
@@ -598,12 +598,9 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
         _ => {}
     }
 
-    // Fire-and-forget view count (never blocks the response).
-    let pool2 = s.pool.clone();
-    let id = p.id.clone();
-    tokio::spawn(async move {
-        let _ = db::blocking(&pool2, move |c| db::posts::increment_view(c, &id)).await;
-    });
+    // View counting moved to the client beacon (record_view): edge-cached
+    // pages never reach origin, so render-time increments undercount.
+    // Fire-and-forget render increments removed — see /api/views/{slug}.
 
     if p.format == "html" {
         let mut resp = Html(p.content.clone()).into_response();
@@ -671,6 +668,7 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
     let og_image = if is_default_og { "/public/og-image.webp".to_string() } else { p.thumbnail.clone() };
     let body = templates::s(templates::PostViewT {
         title: p.title.clone(),
+        slug: slug.clone(),
         description: description.clone(),
         has_description: !p.description.trim().is_empty(),
         thumbnail: p.thumbnail.clone(),
@@ -702,6 +700,48 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
     let mut resp = Html(body).into_response();
     anon_cache(ctx, &p, &mut resp);
     resp
+}
+
+// --- JS view beacon ---
+
+/// Client-reported view count: edge-cached pages never reach origin, so
+/// the page fires one `POST /api/views/{slug}` per tab (guarded by
+/// sessionStorage in post.js) and patches the displayed count.
+/// Machine group: no session, no CSRF token (cached pages embed a stale
+/// one). Per-IP rate limited at the route. Only visible, non-private
+/// posts count; password posts require the unlock cookie (else a locked
+/// post's counter could be inflated blind, and 404 hides existence).
+pub(crate) async fn record_view(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    req: Request,
+) -> impl IntoResponse {
+    let ns = req
+        .extensions()
+        .get::<mw::domain::CustomDomain>()
+        .map(|d| d.host.clone())
+        .unwrap_or_default();
+    let cookie = crate::cookies::get(req.headers(), &format!("post_pw_{slug}")).unwrap_or_default();
+    let pool = s.pool.clone();
+    let n = db::blocking(&pool, move |c| -> rusqlite::Result<Option<i64>> {
+        let p = db::posts::by_slug(c, &slug, &ns)?;
+        let Some(p) = p else { return Ok(None) };
+        if !p.is_visible(now_secs()) || p.visibility == "private" {
+            return Ok(None);
+        }
+        if p.visibility == "password" && !pw_cookie_ok(&p.password_hash, &cookie) {
+            return Ok(None);
+        }
+        db::posts::increment_view(c, &p.id)?;
+        let n: i64 = c.query_row("SELECT view_count FROM posts WHERE id=?", [&p.id], |r| r.get(0))?;
+        Ok(Some(n))
+    })
+    .await
+    .unwrap_or(None);
+    match n {
+        Some(n) => json_ok(serde_json::json!({"success": true, "view_count": n})).into_response(),
+        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
 }
 
 // --- password gate ---
@@ -1762,16 +1802,20 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("<h1>Hi</h1>"), "{b}");
         assert!(b.contains("post-excerpt") || b.contains("body"), "{b}");
         assert!(b.contains("og-image.webp") && b.contains("canonical"), "{b}");
-        // View count increments (fire-and-forget: poll briefly).
-        for _ in 0..50 {
-            let n: i64 = testsupport::q(&t.state, "SELECT view_count FROM posts WHERE slug='hello-world'").await;
-            if n >= 1 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        // Renders carry the beacon marker + live-count hook; rendering
+        // itself no longer counts (edge-cached pages never reach origin).
+        assert!(b.contains("data-view-slug=\"hello-world\"") && b.contains("data-view-count"), "{b}");
         let n: i64 = testsupport::q(&t.state, "SELECT view_count FROM posts WHERE slug='hello-world'").await;
-        assert!(n >= 1, "view count incremented, got {n}");
+        assert_eq!(n, 0, "render must not increment, got {n}");
+        // Beacon counts: first hit 1, second 2, unknown slug 404s.
+        let (s, _, b) = t.post_json("/api/views/hello-world", "{}").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b.matches("\"view_count\":1").count(), 1, "{b}");
+        let (s, _, b) = t.post_json("/api/views/hello-world", "{}").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"view_count\":2"), "{b}");
+        let (s, _, _) = t.post_json("/api/views/no-such-post", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
         // Success page shows both links (no claim box for anon).
         let (s, b) = t.get(&format!("/success?slug=hello-world&token={token}")).await;
         assert!(s == StatusCode::OK && b.contains("Post published"), "{b}");
@@ -1994,6 +2038,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn view_beacon_skips_private_and_locked() {
+        // Private posts and locked password posts never count via the
+        // beacon (404 hides existence; unlocked views do count).
+        let mut t = testsupport::T::new(true);
+        let (s, _) = publish_anon(&mut t, "beacon-priv").await;
+        assert_eq!(s, StatusCode::OK);
+        let pool = t.state.pool.clone();
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='beacon-priv'").await;
+        db::blocking(&pool, move |c| {
+            db::posts::update_settings(
+                c,
+                &id,
+                &db::posts::SettingsUpdate {
+                    slug: "beacon-priv",
+                    title: "P",
+                    description: "",
+                    thumbnail: "",
+                    body_font: "",
+                    visibility: "private",
+                    password_hash: "",
+                },
+            )
+        })
+        .await
+        .unwrap();
+        let (s, _, _) = t.post_json("/api/views/beacon-priv", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _) = publish_anon(&mut t, "beacon-pw").await;
+        assert_eq!(s, StatusCode::OK);
+        let hash = crate::auth::password::hash("s3cret").unwrap();
+        let pool = t.state.pool.clone();
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='beacon-pw'").await;
+        db::blocking(&pool, move |c| {
+            db::posts::update_settings(
+                c,
+                &id,
+                &db::posts::SettingsUpdate {
+                    slug: "beacon-pw",
+                    title: "PW",
+                    description: "",
+                    thumbnail: "",
+                    body_font: "",
+                    visibility: "password",
+                    password_hash: &hash,
+                },
+            )
+        })
+        .await
+        .unwrap();
+        let (s, _, _) = t.post_json("/api/views/beacon-pw", "{}").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, _, _) = t.post_json("/beacon-pw/password", "{\"password\":\"s3cret\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, b) = t.post_json("/api/views/beacon-pw", "{}").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("\"view_count\":1"), "{b}");
+    }
+
+    #[tokio::test]
     async fn html_posts_serve_raw_without_csp() {
         let mut t = testsupport::T::new(true);
         let (s, _, _) =
@@ -2138,7 +2241,7 @@ mod tests {
         let (_id, token) = publish_owned(&mut t, "themed").await;
         // Default: paper site theme, theme-default body typeface.
         let (s, b) = t.get("/themed").await;
-        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"paper\" data-bodyfont=\"\">"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"paper\" data-bodyfont=\"\" data-view-slug=\"themed\">"), "{b}");
         // Invalid body_font rejected.
         let (s, _, _) = t.post_json(&format!("/themed/settings/{token}"), "{\"body_font\":\"serif\"}").await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -2148,7 +2251,7 @@ mod tests {
         let (s, _, b) = t.post_json("/setting/profile", "{\"theme\":\"clean\"}").await;
         assert!(s == StatusCode::OK, "{b}");
         let (s, b) = t.get("/themed").await;
-        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"clean\" data-bodyfont=\"sans\">"), "{b}");
+        assert!(s == StatusCode::OK && b.contains("<html lang=\"en\" data-site=\"clean\" data-bodyfont=\"sans\" data-view-slug=\"themed\">"), "{b}");
     }
 
     #[tokio::test]

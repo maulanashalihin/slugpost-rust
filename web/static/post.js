@@ -136,4 +136,34 @@
 		var t = e.target;
 		if (t && t.closest && t.closest('#theme-toggle')) toggleTheme();
 	});
+
+	// 7. View-count beacon: edge-cached pages never reach origin, so the
+	// server cannot count renders — the client reports one view per tab.
+	// sessionStorage guard stops refresh/revisit inflation within the tab;
+	// the endpoint itself is per-IP rate limited. On success the cached
+	// (stale) count in the HTML is patched with the live number.
+	function trackView() {
+		var root = document.documentElement;
+		var slug = root && root.getAttribute('data-view-slug');
+		if (!slug) return;
+		var key = 'viewed:' + slug;
+		try {
+			if (sessionStorage.getItem(key)) return;
+			sessionStorage.setItem(key, '1');
+		} catch (e) {}
+		fetch('/api/views/' + encodeURIComponent(slug), { method: 'POST', keepalive: true })
+			.then(function (r) { return r.ok ? r.json() : null; })
+			.then(function (d) {
+				if (!d || typeof d.view_count !== 'number') return;
+				document.querySelectorAll('[data-view-count]').forEach(function (el) {
+					el.textContent = d.view_count;
+				});
+			})
+			.catch(function () {});
+	}
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', trackView);
+	} else {
+		trackView();
+	}
 })();
