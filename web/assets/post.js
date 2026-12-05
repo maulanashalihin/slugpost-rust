@@ -138,9 +138,9 @@
 	});
 
 	// 7. View-count beacon: edge-cached pages never reach origin, so the
-	// server cannot count renders — the client reports one view per tab.
-	// sessionStorage guard stops refresh/revisit inflation within the tab;
-	// the endpoint itself is per-IP rate limited. On success the cached
+	// server cannot count renders — the client reports one view per
+	// browser per 24h (localStorage timestamp; same-day refresh/revisit
+	// is not double-counted); the endpoint itself is per-IP rate limited. On success the cached
 	// (stale) count in the HTML is patched with the live number.
 	function trackView() {
 		var root = document.documentElement;
@@ -148,8 +148,9 @@
 		if (!slug) return;
 		var key = 'viewed:' + slug;
 		try {
-			if (sessionStorage.getItem(key)) return;
-			sessionStorage.setItem(key, '1');
+			var last = parseInt(localStorage.getItem(key), 10);
+			if (last && Date.now() - last < 24 * 60 * 60 * 1000) return;
+			localStorage.setItem(key, String(Date.now()));
 		} catch (e) {}
 		fetch('/api/views/' + encodeURIComponent(slug), { method: 'POST', keepalive: true })
 			.then(function (r) { return r.ok ? r.json() : null; })

@@ -15,7 +15,7 @@ static FULL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new(||
     vec![
         (
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net; form-action 'self'"),
+            HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://static.cloudflareinsights.com 'unsafe-eval'; connect-src 'self' https://cdn.jsdelivr.net https://cloudflareinsights.com; form-action 'self'"),
         ),
         (HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff")),
         (header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN")),
@@ -146,7 +146,11 @@ mod tests {
         }
         let app = Router::new().route("/s/app.abc12345.css", get(ok)).route("/s/app.css", get(ok)).layer(axum::middleware::from_fn(cache_static)).layer(axum::middleware::from_fn(security));
         let r = app.clone().oneshot(Request::builder().uri("/s/app.abc12345.css").body(axum::body::Body::empty()).unwrap()).await.unwrap();
-        assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
+        let csp = r.headers()["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("script-src"));
+        // Cloudflare Web Analytics beacon (auto-injected at the edge).
+        assert!(csp.contains("https://static.cloudflareinsights.com"), "{csp}");
+        assert!(csp.contains("https://cloudflareinsights.com"), "{csp}");
         assert_eq!(r.headers()["cache-control"], "public, max-age=31536000, immutable");
         let r = app.oneshot(Request::builder().uri("/s/app.css").body(axum::body::Body::empty()).unwrap()).await.unwrap();
         assert_eq!(r.headers()["cache-control"], "no-store");
