@@ -549,6 +549,22 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
     render_post(&s, &ctx, slug).await
 }
 
+/// Anonymous cache: public post pages viewed without a session may be
+/// shared-cached (browser + Cloudflare edge via the site's cache rule,
+/// which bypasses whenever the `slugpost_session` cookie is present).
+/// Logged-in views stay private (personalized nav/edit UI). Password-gated
+/// posts never cache — an unlocked anonymous view carries the full content
+/// and must not leak to the edge. `security::security` only fills
+/// Cache-Control when the handler left it unset, so this wins.
+fn anon_cache(ctx: &Ctx, p: &db::posts::PostRow, resp: &mut axum::response::Response) {
+    if ctx.user.is_none() && p.visibility != "password" && p.password_hash.is_empty() {
+        resp.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=60, s-maxage=300"),
+        );
+    }
+}
+
 /// Shared post renderer: `show()` (/:slug) and the custom-domain root
 /// (homepage post) both land here — same visibility, password, view-count
 /// and format handling, no code fork.
@@ -592,6 +608,7 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
     if p.format == "html" {
         let mut resp = Html(p.content.clone()).into_response();
         resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
+        anon_cache(ctx, &p, &mut resp);
         return resp;
     }
 
@@ -620,6 +637,7 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
         });
         let mut resp = Html(body).into_response();
         resp.headers_mut().insert("x-skip-csp", HeaderValue::from_static("1"));
+        anon_cache(ctx, &p, &mut resp);
         return resp;
     }
 
@@ -681,7 +699,9 @@ pub(crate) async fn render_post(s: &AppState, ctx: &Ctx, slug: String) -> axum::
             format!("/{slug}")
         },
     });
-    Html(body).into_response()
+    let mut resp = Html(body).into_response();
+    anon_cache(ctx, &p, &mut resp);
+    resp
 }
 
 // --- password gate ---
@@ -1911,6 +1931,63 @@ mod tests {
         let (s, b) = anon.get("/pw-post").await;
         assert!(s == StatusCode::OK && b.contains("PW"), "{b}");
         let _ = v;
+    }
+
+    #[tokio::test]
+    async fn anon_post_views_are_shared_cached() {
+        // Anonymous public views may be edge-cached (the site's CF rule
+        // bypasses on slugpost_session); logged-in views stay private and
+        // password posts never cache — even unlocked, the full content
+        // must not leak to a shared cache.
+        let mut t = testsupport::T::new(true);
+        let (s, _) = publish_anon(&mut t, "cache-me").await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, h, b) = t.get_full("/cache-me").await;
+        assert!(b.contains("<h1>Hi</h1>"), "{b}");
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=60, s-maxage=300");
+        let mut u = testsupport::T::login("cached@t.id").await;
+        // Fresh login state, same shared DB? No — login has its own DB.
+        // Publish there too so the slug exists for the logged-in viewer.
+        let (s, _) = publish_anon(&mut u, "cache-me").await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, h, _) = u.get_full("/cache-me").await;
+        assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
+    }
+
+    #[tokio::test]
+    async fn password_post_views_never_cache() {
+        let mut t = testsupport::T::new(true);
+        let (s, _) = publish_anon(&mut t, "cache-pw").await;
+        assert_eq!(s, StatusCode::OK);
+        let hash = crate::auth::password::hash("s3cret").unwrap();
+        let pool = t.state.pool.clone();
+        let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='cache-pw'").await;
+        db::blocking(&pool, move |c| {
+            db::posts::update_settings(
+                c,
+                &id,
+                &db::posts::SettingsUpdate {
+                    slug: "cache-pw",
+                    title: "PW",
+                    description: "",
+                    thumbnail: "",
+                    body_font: "",
+                    visibility: "password",
+                    password_hash: &hash,
+                },
+            )
+        })
+        .await
+        .unwrap();
+        // Gate page: no-store.
+        let (_, h, _) = t.get_full("/cache-pw").await;
+        assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
+        // Unlocked view (cookie jar keeps post_pw): still no-store.
+        let (s, _, _) = t.post_json("/cache-pw/password", "{\"password\":\"s3cret\"}").await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, h, b) = t.get_full("/cache-pw").await;
+        assert!(b.contains("PW"), "{b}");
+        assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
     }
 
     #[tokio::test]
