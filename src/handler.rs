@@ -223,7 +223,10 @@ async fn serve_static(State(s): State<AppState>, Path(path): Path<String>) -> im
     let full = format!("{}/{}", s.static_dir.trim_end_matches('/'), name);
     match tokio::fs::read(&full).await {
         Ok(b) => ([(header::CONTENT_TYPE, mime_for(&full))], b).into_response(),
-        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+        // Explicit no-store: the cache_* route layers key off the URL hash
+        // alone, so without this a hashed-looking miss would be served
+        // `immutable` — permanently poisoning edge caches with a 404.
+        Err(_) => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], "not found").into_response(),
     }
 }
 
@@ -258,7 +261,8 @@ async fn favicon(State(s): State<AppState>) -> impl IntoResponse {
             b,
         )
             .into_response(),
-        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+        // Same poison-404 guard as serve_static (hashed URL, missing file).
+        Err(_) => (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")], "not found").into_response(),
     }
 }
 
@@ -456,6 +460,10 @@ mod tests {
         let (s, b) = t.get("/static/does-not-exist.css").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         assert!(b.contains("not found"), "{b}");
+        // Misses are never cacheable — even hashed-looking ones, or the
+        // edge would store the 404 for a year (poison-404 regression).
+        let (_, h, _) = t.get_full("/static/does-not-exist.abc12345.css").await;
+        assert_eq!(h.get("cache-control").unwrap(), "no-store");
     }
 
     #[tokio::test]
