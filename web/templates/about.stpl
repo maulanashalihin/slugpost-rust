@@ -4,11 +4,11 @@
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 			<title>About — SlugPost</title>
-			<meta name="description" content="SlugPost is a no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, Inertia.js, and Badger KV."/>
+			<meta name="description" content="SlugPost is a no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
 			<meta name="robots" content="index, follow"/>
 			<meta name="theme-color" content="#3b82f6"/>
 			<meta property="og:title" content="About SlugPost"/>
-			<meta property="og:description" content="A no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, and Badger KV."/>
+			<meta property="og:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
 			<meta property="og:type" content="website"/>
 			<meta property="og:image" content="/public/og-image.webp"/>
 			<meta property="og:image:type" content="image/webp"/>
@@ -16,7 +16,7 @@
 			<meta property="og:image:height" content="630"/>
 			<meta name="twitter:card" content="summary_large_image"/>
 			<meta name="twitter:title" content="About SlugPost"/>
-			<meta name="twitter:description" content="A no-signup publishing platform for markdown and HTML. Built with Go Fiber, Svelte 5, and Badger KV."/>
+			<meta name="twitter:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
 			<meta name="twitter:image" content="/public/og-image.webp"/>
 			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
 			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
@@ -360,47 +360,47 @@
 					<h2>What it's built with</h2>
 					<p>
 						SlugPost runs on a small, boring, fast stack. No framework-of-the-week,
-						no microservices, no Kubernetes. One Go binary, one embedded database,
-						one frontend bundle.
+						no microservices, no Kubernetes. One Rust binary, one embedded database,
+						one tiny JS bundle.
 					</p>
 
 					<div class="stack-grid">
 						<div class="stack-card">
-							<div class="name"><span class="dot"></span>Go Fiber</div>
+							<div class="name"><span class="dot"></span>Rust</div>
+							<div class="role">Language + binary</div>
+							<div class="why">One static binary, no runtime. Memory safety without GC pauses — sub-millisecond responses on a tiny VPS.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>axum</div>
 							<div class="role">HTTP server</div>
-							<div class="why">Express-style ergonomics on top of fasthttp. Single binary, no runtime deps, sub-millisecond routing.</div>
+							<div class="why">Tokio-based routing with type-safe extractors. Middleware stack for sessions, CSRF, rate limits, and caching.</div>
 						</div>
 						<div class="stack-card">
-							<div class="name"><span class="dot"></span>Svelte 5</div>
-							<div class="role">Frontend UI</div>
-							<div class="why">Runes-based reactivity, compiled to vanilla JS. Tiny bundle, no virtual DOM overhead.</div>
-						</div>
-						<div class="stack-card">
-							<div class="name"><span class="dot"></span>Inertia.js</div>
-							<div class="role">SPA wiring</div>
-							<div class="why">No separate API client. Go handlers render Inertia payloads directly — single-source-of-truth routing.</div>
-						</div>
-						<div class="stack-card">
-							<div class="name"><span class="dot"></span>Badger v4</div>
+							<div class="name"><span class="dot"></span>SQLite</div>
 							<div class="role">Database</div>
-							<div class="why">Pure-Go LSM-tree KV store. Embedded — no separate DB process, no migrations, no connection pool.</div>
+							<div class="why">Embedded via rusqlite (bundled) — no separate DB process. rusqlite_migration bakes the schema into the binary.</div>
 						</div>
 						<div class="stack-card">
-							<div class="name"><span class="dot"></span>templ</div>
+							<div class="name"><span class="dot"></span>sailfish</div>
 							<div class="role">SSR templates</div>
-							<div class="why">Type-safe Go templating for public pages (landing, docs, legal, this one). Compiles to Go, no runtime parser.</div>
+							<div class="why">Type-checked templates compiled to Rust. Full pages server-rendered, partials swapped in place.</div>
 						</div>
 						<div class="stack-card">
-							<div class="name"><span class="dot"></span>libjpeg-turbo</div>
+							<div class="name"><span class="dot"></span>HTMX + Alpine.js</div>
+							<div class="role">Frontend interactivity</div>
+							<div class="why">The server renders HTML, the browser swaps it in. Alpine covers local UI state only — no client router, no JSON duplication.</div>
+						</div>
+						<div class="stack-card">
+							<div class="name"><span class="dot"></span>image crate</div>
 							<div class="role">Image pipeline</div>
-							<div class="why">5x faster than stdlib <code>image/jpeg</code> for decode + resize. CGO-bound, SIMD-accelerated.</div>
+							<div class="why">Pure-Rust decode + resize (jpeg, png, gif, webp). No CGO — cross-compiles cleanly to the VPS.</div>
 						</div>
 					</div>
 
 					<div class="callout callout-info">
 						<strong class="title">Architecture in one line.</strong>
-						<code>routes/web.go → app/handlers/ → app/services/ → app/repositories/ → Badger KV</code>
-						<p>Three-tier: handlers parse requests, services hold business logic, repositories are the only layer that touches Badger. No layer skips.</p>
+						<code>src/main.rs → src/handler/ → src/db/ → SQLite (rusqlite, embedded)</code>
+						<p>Thin layers: handlers parse requests and call one typed function per query in src/db/ over raw SQL. The database is a file beside the binary — backup is a copy.</p>
 					</div>
 				</div>
 			</section>
@@ -471,6 +471,10 @@
 							<span>Privacy Policy</span>
 							<span class="arrow">→</span>
 						</a>
+						<a href="https://github.com/maulanashalihin/slugpost-rust" class="next-link">
+							<span>Star on GitHub — it's open source</span>
+							<span class="arrow">→</span>
+						</a>
 					</div>
 				</div>
 			</section>
@@ -484,6 +488,7 @@
 						<a href="/terms">Terms</a>
 						<a href="/privacy">Privacy</a>
 						<a href="/publish">Publish</a>
+						<a href="https://github.com/maulanashalihin/slugpost-rust">GitHub</a>
 					</div>
 					<p>© SlugPost. All rights reserved.</p>
 				</div>

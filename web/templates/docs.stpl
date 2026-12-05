@@ -603,7 +603,7 @@ curl -X PUT <%= base_url %>/api/v1/posts/my-first-api-post \
 			<!-- ─── Footer ─────────────────────────────────────── -->
 			<footer>
 				<div class="container">
-					<span>SlugPost API v1 · <a href="/">← Back to SlugPost</a> · <a href="/about">About</a></span>
+					<span>SlugPost API v1 · <a href="/">← Back to SlugPost</a> · <a href="/about">About</a> · <a href="https://github.com/maulanashalihin/slugpost-rust">GitHub</a></span>
 					<span>Need help? <a href="/docs">API docs</a> · <a href="/setting/api-key">Get API key</a></span>
 				</div>
 			</footer>
