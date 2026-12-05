@@ -104,5 +104,19 @@ Steps:
    revives the previous version in seconds. If the DB is suspect,
    stop, restore the newest pre-update backup over the DB path,
    start, and report what broke (paste the journal).
+   DB-RESTORE + LITESTREAM (do not skip): litestream's LTX position is
+   now AHEAD of the file you just put back, so replication will stall
+   unless reset:
+   ```
+   sudo systemctl stop slugpost-rust litestream
+   sudo cp /var/backups/slugpost-rust-pre-<ts>.db /var/lib/slugpost-rust/app.db
+   sudo chown slugpost-rust:slugpost-rust /var/lib/slugpost-rust/app.db
+   sudo litestream reset /var/lib/slugpost-rust/app.db
+   sudo systemctl start litestream slugpost-rust
+   ```
+   then verify it re-syncs: `litestream ltx -config /etc/litestream.yml
+   /var/lib/slugpost-rust/app.db` must show fresh timestamps within a
+   minute of the next write (trigger one via POST /api/views/<slug>
+   if the site is idle).
 7. Tell me the local commit hash, the matching md5s, health check
    results, hashed-asset check results, and backup kept.
