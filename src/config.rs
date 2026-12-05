@@ -170,7 +170,7 @@ impl Config {
             opencode_api_key: get("OPENCODE_API", ""),
             opencode_model: get("OPENCODE_MODEL", "muse-spark-1.3-contributor"),
             opencode_base_url: get("OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
-            moderate_enable: get_bool("MODERATE_ENABLE", true),
+            moderate_enable: get_bool("MODERATE_ENABLE", false),
             cname_target: get("CNAME_TARGET", "cname.slugpost.com"),
         }
     }

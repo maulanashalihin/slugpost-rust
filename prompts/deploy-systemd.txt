@@ -83,6 +83,10 @@ Steps:
    - GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET (both or none; unset =
      Google button hidden).
    - Behind Cloudflare/Caddy proxying: TRUST_PROXY=true.
+   - AI moderation worker (runs on the server, never in dev):
+     OPENCODE_API=<go key> + MODERATE_ENABLE=true. Dev default is off;
+     unit tests enable the worker explicitly, so nothing else is needed
+     locally.
    The binary reads env from the environment; the systemd unit passes it.
 8. Create /etc/systemd/system/slugpost-rust.service (service name is always
    `slugpost-rust` regardless of install path):
