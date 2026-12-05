@@ -141,7 +141,7 @@ pub fn router(state: AppState) -> Router {
         .merge(api::moderation_routes())
         .route(
             "/public/{*path}",
-            get(serve_static).route_layer(middleware::from_fn(mw::security::cache_static)),
+            get(serve_static).route_layer(middleware::from_fn(mw::security::cache_public)),
         )
         .route(
             "/static/{*path}",
@@ -498,6 +498,10 @@ mod tests {
         assert_eq!(h.get("cache-control").unwrap(), "public, max-age=3600");
         let (_, h, _) = t.get_full("/healthz").await;
         assert!(h.get("cache-control").is_none(), "healthz must not declare cacheability");
+        // /public/* brand assets: bounded 1-day shared cache (no content
+        // hash in the filename, so never immutable).
+        let (_, h, _) = t.get_full("/public/slugpost-icon-new-48.png").await;
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=86400");
         // Favicon: hashed bytes served immutable (mirrors Go's /favicon.ico).
         let (s, h, b) = t.get_full("/favicon.ico").await;
         assert_eq!(s, StatusCode::OK);
