@@ -58,11 +58,18 @@ Steps:
    accumulate gigabytes in target/debug/ (seen 15G). Check and clean
    only when bloated — it is fully regenerable and unrelated to release:
    ```
-   du -sh target/debug 2>/dev/null   # clean only if this exceeds ~5G
-   rm -rf target/debug               # next `just dev` rebuilds it once
+   du -sh target/debug target/release target/x86_64-unknown-linux-gnu 2>/dev/null
    ```
-   NEVER delete target/x86_64-unknown-linux-gnu/ (deploy cache +
-   current binary) or target/release/.
+   - target/debug/ over ~5G → `rm -rf target/debug`
+     (next `just dev` rebuilds it once).
+   - target/release/ (native, only used by manual `just build`) over
+     ~2G → `rm -rf target/release`.
+   - target/x86_64-unknown-linux-gnu/ over ~2G → clean ONLY after the
+     step 3 build + verify below passes: copy the verified binary
+     aside (`cp target/.../release/slugpost-rust /tmp/keep-server`),
+     `rm -rf target/x86_64-unknown-linux-gnu`, rebuild the same
+     command, and confirm the new md5 EQUALS the saved one. Never
+     delete it before a verified build exists.
    Expect ZERO `forge: warning:` fallback lines. Verify
    `file target/.../release/slugpost-rust` says ELF x86-64,
    record `md5sum` of the fresh binary, AND verify the web set is
