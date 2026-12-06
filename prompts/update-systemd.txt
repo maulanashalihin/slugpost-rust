@@ -54,6 +54,15 @@ Steps:
    ```
    forge build --release --target x86_64-unknown-linux-gnu
    ```
+   Disk hygiene (BEFORE the release build): dev-profile builds
+   accumulate gigabytes in target/debug/ (seen 15G). Check and clean
+   only when bloated — it is fully regenerable and unrelated to release:
+   ```
+   du -sh target/debug 2>/dev/null   # clean only if this exceeds ~5G
+   rm -rf target/debug               # next `just dev` rebuilds it once
+   ```
+   NEVER delete target/x86_64-unknown-linux-gnu/ (deploy cache +
+   current binary) or target/release/.
    Expect ZERO `forge: warning:` fallback lines. Verify
    `file target/.../release/slugpost-rust` says ELF x86-64,
    record `md5sum` of the fresh binary, AND verify the web set is
