@@ -11,7 +11,8 @@
 <script defer src="<%= crate::assets::path("app.js") %>"></script>
 <link rel="stylesheet" href="<%= crate::assets::path("app.css") %>"/>
 </head><body class="bg-white text-neutral-900 antialiased dark:bg-neutral-950 dark:text-neutral-100">
-<header class="sticky top-0 z-40 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-xl border-b border-neutral-200 dark:border-white/[0.06]">
+<header class="sticky top-0 z-40">
+<div class="absolute inset-0 -z-10 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-xl border-b border-neutral-200 dark:border-white/[0.06]" aria-hidden="true"></div>
 <div class="mx-auto max-w-6xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
 <a href="/" class="inline-flex items-center gap-2 no-underline" aria-label="SlugPost home">
 <img src="/public/slugpost-icon-new-48.png" alt="SlugPost" height="22" class="shrink-0" style="height:22px;width:auto"/>
