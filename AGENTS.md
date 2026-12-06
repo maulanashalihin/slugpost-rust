@@ -44,7 +44,7 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p slugpost-dev -- <c
 - All recipes call `tools/dev` (pure Rust, cross-platform — no bash/make needed). Without `just`, run `cargo run -p slugpost-dev -- <cmd>` from the repo root.
 - NEVER run both at once: `dev-bg` refuses when a human occupies the port; `dev` refuses when the agent lock is live.
 - If any command reports a port/lock conflict: STOP and resolve it (`dev-status`/`dev-stop`) — never work around it with `cargo run`, `cargo watch`, or a repeated manager call. Workarounds spawn orphan servers that fight over the port.
-- Test: `cargo test --workspace` must be green + `cargo clippy --workspace --all-targets --tests -- -D warnings` clean before finishing.
+- Test: `cargo test --workspace` must be green + `cargo clippy --workspace --all-targets --tests -- -D warnings` clean before finishing (`forge` equivalents accepted — see Testing).
 
 ## Dev server
 
@@ -88,7 +88,8 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p slugpost-dev -- <c
 
 ## Testing
 
-- `cargo test --workspace` must be green + `cargo clippy --workspace --all-targets --tests -- -D warnings` clean before finishing.
+- Gate: `cargo test --workspace` green + `cargo clippy --workspace --all-targets --tests -- -D warnings` clean before finishing. `forge test --workspace` / `forge clippy` (same flags) are accepted equivalents — proven 242/242 + clean on 2026-12-06 with 0 `forge: warning:` fallbacks on both. Forge path requires `forge doctor` pass (incl. the clippy component on the pinned toolchain). Any `forge: warning:` fallback in gate output must be recorded in the report, never ignored.
+- Any dev-profile gate run (cargo OR forge) wipes `web/static/manifest.json` + hashed files (build.rs dev branch) — rebuild release + re-verify the manifest set before any upload (see `prompts/update-systemd.txt` step 3).
 - Harness is `handler::testsupport::T`: `T::login(email)` = register→verify→login with automatic cookie jar; `get`/`post`/`hx_post` helpers; `T::anon(&state)` for logged-out cases; `q(&state, sql)` for scalar DB assertions.
 - Tests run in dev mode (CSRF not enforced, so `post()` needs no token). Prod CSRF is tested by swapping `state.cfg` to `env="prod"` + a non-`log` email driver, rebuilding the router, and expecting 400 (see `prod_csrf` in `handler/auth.rs`).
 - Test DB = temp file per test (`test_pool` / `AppState::test_with`), NEVER `:memory:` (each pool connection = a different DB). Static dir is also temp (`AppState.static_dir`).
