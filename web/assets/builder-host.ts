@@ -102,7 +102,22 @@ export const slugpostHost: BuilderHost = {
       lsSet('draft-page', page)
       return
     }
-    return postJson(boot.saveUrl, { doc, page }).then(() => undefined)
+    return postJson(boot.saveUrl, { doc, page }).then((out) => {
+      // Immediate Address rename: keep drafting on the new address instead
+      // of 404ing the next autosave against the stale URL.
+      const slug = typeof out['slug'] === 'string' ? (out['slug'] as string) : ''
+      const token = boot.saveUrl?.match(/^\/[^/]+\/builder\/([^/]+)\/(save|publish)$/)?.[1] ?? ''
+      const urlSlug = boot.saveUrl?.split('/')[1] ?? ''
+      if (slug && token && slug !== urlSlug) {
+        boot.saveUrl = `/${slug}/builder/${token}/save`
+        if (boot.publishUrl) boot.publishUrl = `/${slug}/builder/${token}/publish`
+        try {
+          window.history.replaceState(null, '', `/${slug}/builder/${token}`)
+        } catch {
+          /* non-history context (tests): keep working in memory */
+        }
+      }
+    })
   },
   autosaveDelay: 800,
   async publish(input) {

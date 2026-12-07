@@ -176,8 +176,8 @@ function PageSettingsDialog() {
     setSaving(true)
     setSaveErr(null)
     try {
-      // Title/description/indexable persist now; a renamed Address takes
-      // effect on Publish (the editor URL stays valid while drafting).
+      // Everything persists now, including a renamed Address (the editor
+      // URL follows the rename, so drafting continues uninterrupted).
       await getHost().saveDraft(b.doc, next)
       b.notify(t('Settings saved'))
       close()
@@ -213,7 +213,7 @@ function PageSettingsDialog() {
               className="w-full bg-transparent px-1 py-2.5 text-[14px] outline-none placeholder:text-ink-500"
             />
           </div>
-          <p className="mt-1.5 text-[12px] text-ink-500">{t('Lowercase letters, numbers, and hyphens. A new address applies on Publish.')}</p>
+          <p className="mt-1.5 text-[12px] text-ink-500">{t('Lowercase letters, numbers, and hyphens. Saving updates the address immediately.')}</p>
           {addrErr && (
             <p role="alert" className="mt-1.5 text-[12px] text-amber-300">
               {addrErr}

@@ -1104,20 +1104,44 @@ async fn builder_save(
     }
     let (title, desc) = builder_meta(&req.page, &p.title);
     let vis = apply_indexable(&p.visibility, &req.page);
+    // Immediate rename (Page settings Address): validated + collision
+    // checked like the Settings page and the publish path. The editor
+    // repoints its save/publish URLs to the returned slug
+    // (history.replaceState), so drafting continues on the new address.
+    // Empty input keeps the current slug.
+    let mut new_slug = p.slug.clone();
+    if let Some(want) = req.page.get("slug").and_then(|v| v.as_str()).map(str::trim) {
+        if !want.is_empty() && want != p.slug {
+            if !crate::validate::slug_format(want).is_empty() {
+                return json_err(StatusCode::BAD_REQUEST, "slug must contain only lowercase letters, numbers, and hyphens").into_response();
+            }
+            let pool = s.pool.clone();
+            let (sg, dm) = (want.to_string(), p.domain.clone());
+            let taken: bool = db::blocking(&pool, move |c| db::posts::is_slug_taken(c, &sg, &dm))
+                .await
+                .unwrap_or(true);
+            if taken {
+                return json_err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one.").into_response();
+            }
+            new_slug = want.to_string();
+        }
+    }
     let pool = s.pool.clone();
     let (id, doc) = (p.id.clone(), req.doc.to_string());
-    // Slug intentionally untouched: renames happen explicitly at publish
-    // (URLs stay stable while drafting).
+    let slug_in_tx = new_slug.clone();
     match db::write(&pool, move |c| {
         db::posts::update_builder_doc(c, &id, &doc, &title, &desc)?;
         if vis != p.visibility {
             db::posts::update_visibility(c, &id, &vis)?;
         }
+        if slug_in_tx != p.slug {
+            db::posts::update_slug(c, &id, &slug_in_tx)?;
+        }
         Ok::<_, rusqlite::Error>(())
     })
     .await
     {
-        Ok(()) => json_ok(serde_json::json!({"success": true})).into_response(),
+        Ok(()) => json_ok(serde_json::json!({"success": true, "slug": new_slug})).into_response(),
         Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response(),
     }
 }
@@ -2664,6 +2688,45 @@ mod tests {
         assert_eq!(vis, "unlisted");
         let (s, b) = t.get(&format!("/{slug}/builder/{tok}")).await;
         assert!(s == StatusCode::OK && b.contains("indexable"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn builder_save_renames_slug_immediately() {
+        let mut t = testsupport::T::login("bsr@t.id").await;
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Rename Save")).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let slug = v["slug"].as_str().unwrap().to_string();
+        let tok: String = testsupport::q(&t.state, &format!("SELECT edit_token FROM posts WHERE slug='{slug}'")).await;
+        // Rename via Page settings save: 200 + canonical slug echoed back.
+        let (s, _, v) = t
+            .post_json(
+                &format!("/{slug}/builder/{tok}/save"),
+                "{\"doc\":{\"sections\":[]},\"page\":{\"title\":\"Rename Save\",\"slug\":\"renamed-via-save\"}}",
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&v).unwrap()["slug"], "renamed-via-save");
+        let row: String = testsupport::q(&t.state, "SELECT slug FROM posts WHERE slug='renamed-via-save'").await;
+        assert_eq!(row, "renamed-via-save");
+        // Old editor URL is gone; the new one serves the renamed post.
+        let (s, _) = t.get(&format!("/{slug}/builder/{tok}")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, b) = t.get(&format!("/renamed-via-save/builder/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("renamed-via-save"), "{s}");
+        // Collision + invalid renames rejected, stored slug untouched.
+        let (s, _, _) = t.post_json("/api/elementor/publish", &builder_publish_body_slug("Other", "taken-xyz")).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _, v) = t
+            .post_json(&format!("/renamed-via-save/builder/{tok}/save"), "{\"doc\":{\"sections\":[]},\"page\":{\"slug\":\"taken-xyz\"}}")
+            .await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+        let (s, _, v) = t
+            .post_json(&format!("/renamed-via-save/builder/{tok}/save"), "{\"doc\":{\"sections\":[]},\"page\":{\"slug\":\"Bad Slug!\"}}")
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        let row: String = testsupport::q(&t.state, "SELECT slug FROM posts WHERE slug='renamed-via-save'").await;
+        assert_eq!(row, "renamed-via-save");
     }
 
     #[tokio::test]

@@ -239,6 +239,17 @@ pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str, title: &str, d
     Ok(())
 }
 
+/// Immediate Address rename from the builder Page settings (OK = saved
+/// now). Validation + collision are checked by the caller, like the
+/// Settings page and the builder publish path.
+pub fn update_slug(conn: &Connection, id: &str, slug: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE posts SET slug=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        params![slug, id],
+    )?;
+    Ok(())
+}
+
 pub struct SettingsUpdate<'a> {
     pub slug: &'a str,
     pub title: &'a str,
