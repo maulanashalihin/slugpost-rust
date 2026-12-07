@@ -137,7 +137,7 @@ async fn create_provider(
     let (iid, iname, idriver, ibase, ikey, imodels, idef, idefault, itok) =
         (id.clone(), b.name.trim().to_string(), b.driver.clone(), base.clone(), b.api_key.trim().to_string(),
          models_json.clone(), b.default_model.clone(), b.is_default, b.max_tokens);
-    let created = db::blocking(&pool, move |c| {
+    let created = db::write(&pool, move |c| {
         db::ai::create(c, &iid, user_id, &iname, &idriver, &ibase, &ikey, &imodels, &idef, idefault, itok)
     })
     .await
@@ -173,7 +173,7 @@ async fn update_provider(
     let models_json = serde_json::to_string(&b.models).unwrap_or_else(|_| "[]".into());
     let pool = s.pool.clone();
     let iid = id.clone();
-    let ok = db::blocking(&pool, move |c| {
+    let ok = db::write(&pool, move |c| {
         db::ai::update(
             c, &iid, user_id, b.name.trim(), &b.driver, &base, key.as_deref(),
             &models_json, &b.default_model, b.is_default, b.max_tokens,
@@ -197,7 +197,7 @@ async fn delete_provider(State(s): State<AppState>, ctx: Ctx, Path(id): Path<Str
     };
     let pool = s.pool.clone();
     let iid = id.clone();
-    let res = db::blocking(&pool, move |c| db::ai::delete_owned(c, &iid, user_id)).await.unwrap_or((false, false));
+    let res = db::write(&pool, move |c| db::ai::delete_owned(c, &iid, user_id)).await.unwrap_or((false, false));
     let (gone, was_default) = res;
     if !gone {
         return json_err(StatusCode::NOT_FOUND, "provider not found").into_response();
@@ -205,7 +205,7 @@ async fn delete_provider(State(s): State<AppState>, ctx: Ctx, Path(id): Path<Str
     if was_default {
         // Promote the first remaining provider (v2 behavior).
         let pool = s.pool.clone();
-        let _ = db::blocking(&pool, move |c| {
+        let _ = db::write(&pool, move |c| {
             let rest = db::ai::list_by_user(c, user_id)?;
             if let Some(first) = rest.first() {
                 let fid = first.id.clone();
@@ -223,7 +223,7 @@ async fn set_default(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>
         return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
     };
     let pool = s.pool.clone();
-    match db::blocking(&pool, move |c| db::ai::set_default(c, &id, user_id)).await {
+    match db::write(&pool, move |c| db::ai::set_default(c, &id, user_id)).await {
         Ok(true) => json_ok(serde_json::json!({"ok": true})).into_response(),
         _ => json_err(StatusCode::NOT_FOUND, "provider not found").into_response(),
     }

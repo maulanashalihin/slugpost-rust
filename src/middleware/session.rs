@@ -39,7 +39,7 @@ pub async fn load_user(State(pool): State<db::Pool>, mut req: Request, next: Nex
                 Some(u) if db::sessions::is_expired(u.expires_at) => {
                     let pool3 = pool.clone();
                     let h = hash.clone();
-                    let _ = db::blocking(&pool3, move |c| db::sessions::delete(c, &h)).await;
+                    let _ = db::write(&pool3, move |c| db::sessions::delete(c, &h)).await;
                 }
                 Some(u) => {
                     req.extensions_mut().insert(User { id: u.id, email: u.email, name: u.name, role: u.role, avatar: u.avatar });
@@ -89,7 +89,7 @@ mod tests {
         drop(conn);
         let (raw, hash) = crate::auth::token::new_token();
         let p2 = pool.clone();
-        db::blocking(&p2, move |c| db::sessions::create(c, &hash, uid, db::sessions::expiry_secs(3600))).await.unwrap();
+        db::write(&p2, move |c| db::sessions::create(c, &hash, uid, db::sessions::expiry_secs(3600))).await.unwrap();
         let req = Request::builder().uri("/").header("cookie", format!("slugpost_session={raw}")).body(axum::body::Body::empty()).unwrap();
         let resp = app(pool.clone()).oneshot(req).await.unwrap();
         let bytes = axum::body::to_bytes(resp.into_body(), 64).await.unwrap();
@@ -97,7 +97,7 @@ mod tests {
 
         // expire it -> anon + row deleted
         let p3 = pool.clone();
-        db::blocking(&p3, move |c| {
+        db::write(&p3, move |c| {
             c.execute("UPDATE sessions SET expires_at=strftime('%s','now')-1", [])
         }).await.unwrap();
         let req = Request::builder().uri("/").header("cookie", format!("slugpost_session={raw}")).body(axum::body::Body::empty()).unwrap();

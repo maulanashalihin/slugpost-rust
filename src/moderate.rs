@@ -186,7 +186,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
         let pool3 = pool.clone();
         if v.verdict == "delete" && v.confidence >= QUARANTINE_CONFIDENCE {
             let (id, cat, reason) = (p.id.clone(), v.category.clone(), v.reason.clone());
-            let ok = db::blocking(&pool3, move |c| db::posts::set_verdict(c, &id, "quarantined", &cat, &reason))
+            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &id, "quarantined", &cat, &reason))
                 .await
                 .unwrap_or(false);
             if ok {
@@ -195,7 +195,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
             }
         } else if v.verdict == "approve" {
             let id = p.id.clone();
-            let ok = db::blocking(&pool3, move |c| db::posts::set_verdict(c, &id, "verified", "", ""))
+            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &id, "verified", "", ""))
                 .await
                 .unwrap_or(false);
             if ok {

@@ -130,7 +130,7 @@ async fn register_post(
     let mut name = f.name.trim().to_string();
     name.truncate(60);
     let created: Result<i64, String> =
-        db::blocking(&pool, move |c| db::users::create(c, &email, &name, &hash).map_err(|e| e.to_string())).await;
+        db::write(&pool, move |c| db::users::create(c, &email, &name, &hash).map_err(|e| e.to_string())).await;
     let uid = match created {
         Ok(id) => id,
         Err(_) => {
@@ -142,7 +142,7 @@ async fn register_post(
         let (raw, hash_tok) = auth::token::new_token();
         let exp = db::sessions::expiry_secs(auth::token::SESSION_TTL_SECS);
         let pool2 = s.pool.clone();
-        let wrote = db::blocking(&pool2, move |c| db::sessions::create(c, &hash_tok, uid, exp)).await;
+        let wrote = db::write(&pool2, move |c| db::sessions::create(c, &hash_tok, uid, exp)).await;
         if wrote.is_err() {
             return (StatusCode::INTERNAL_SERVER_ERROR, HeaderMap::new(), Html("registration failed".to_string()));
         }
@@ -153,7 +153,7 @@ async fn register_post(
     }
     let (raw, hash_tok) = auth::token::new_token();
     let pool2 = s.pool.clone();
-    let wrote = db::blocking(&pool2, move |c| db::verifications::create_verification(c, &hash_tok, uid)).await;
+    let wrote = db::write(&pool2, move |c| db::verifications::create_verification(c, &hash_tok, uid)).await;
     if wrote.is_err() {
         return (StatusCode::INTERNAL_SERVER_ERROR, headers, Html("registration failed".to_string()));
     }
@@ -244,7 +244,7 @@ async fn login_post(
     let ttl = if f.remember == "1" { auth::token::REMEMBER_TTL_SECS } else { auth::token::LOGIN_TTL_SECS };
     let exp = db::sessions::expiry_secs(ttl);
     let pool2 = s.pool.clone();
-    let wrote = db::blocking(&pool2, move |c| db::sessions::create(c, &hash_tok, u.id, exp)).await;
+    let wrote = db::write(&pool2, move |c| db::sessions::create(c, &hash_tok, u.id, exp)).await;
     if wrote.is_err() {
         return (StatusCode::INTERNAL_SERVER_ERROR, headers, Html("login failed".to_string()));
     }
@@ -258,7 +258,7 @@ async fn logout(State(s): State<AppState>, req: Request) -> Resp {
     if let Some(raw) = crate::cookies::get(req.headers(), SESSION_COOKIE) {
         let hash = auth::token::hash_token(&raw);
         let pool = s.pool.clone();
-        let _ = db::blocking(&pool, move |c| db::sessions::delete(c, &hash)).await;
+        let _ = db::write(&pool, move |c| db::sessions::delete(c, &hash)).await;
     }
     clear_session(&mut headers);
     mw::flash::set_flash(&mut headers, "info", "Logged out.");
@@ -434,7 +434,7 @@ async fn fetch_google_profile(access_token: &str) -> Result<GoogleProfile, Strin
 /// Find by google_id, link by email, else create a verified user
 /// (empty password_hash: OAuth-only until forgot-password sets one).
 async fn find_or_create_google(pool: &db::Pool, profile: GoogleProfile) -> Result<i64, String> {
-    db::blocking(pool, move |c| {
+    db::write(pool, move |c| {
         if let Some(u) = db::users::by_google_id(c, &profile.id).map_err(|e| e.to_string())? {
             return Ok(u.id);
         }
@@ -523,7 +523,7 @@ async fn google_callback(
     let (raw, hash_tok) = auth::token::new_token();
     let exp = db::sessions::expiry_secs(auth::token::SESSION_TTL_SECS);
     let pool2 = s.pool.clone();
-    let wrote = db::blocking(&pool2, move |c| db::sessions::create(c, &hash_tok, user_id, exp)).await;
+    let wrote = db::write(&pool2, move |c| db::sessions::create(c, &hash_tok, user_id, exp)).await;
     if wrote.is_err() {
         return (StatusCode::INTERNAL_SERVER_ERROR, headers, Html("login failed".to_string()));
     }
@@ -572,7 +572,7 @@ async fn forgot_post(
         let (raw, hash_tok) = auth::token::new_token();
         let uid = u.id;
         let pool2 = s.pool.clone();
-        let wrote = db::blocking(&pool2, move |c| db::resets::create_reset(c, &hash_tok, uid)).await;
+        let wrote = db::write(&pool2, move |c| db::resets::create_reset(c, &hash_tok, uid)).await;
         if wrote.is_err() {
             return (StatusCode::INTERNAL_SERVER_ERROR, HeaderMap::new(), Html("request failed".to_string()));
         }
@@ -640,7 +640,7 @@ async fn reset_post(
     };
     let pool2 = s.pool.clone();
     let h2 = auth::token::hash_token(&f.token);
-    let wrote = db::blocking(&pool2, move |c| {
+    let wrote = db::write(&pool2, move |c| {
         // One transaction: a crash between statements must not leave a
         // half-applied reset (new password + reusable token).
         let tx = c.transaction()?;
@@ -688,7 +688,7 @@ async fn verify(
     };
     let pool2 = s.pool.clone();
     let h2 = h.clone();
-    let wrote = db::blocking(&pool2, move |c| {
+    let wrote = db::write(&pool2, move |c| {
         let tx = c.transaction()?;
         db::users::mark_verified(&tx, uid)?;
         db::verifications::mark_verification_used(&tx, &h2)?;
@@ -740,7 +740,7 @@ async fn verify_resend_post(
             let (raw, hash_tok) = auth::token::new_token();
             let uid = u.id;
             let pool2 = s.pool.clone();
-            let wrote = db::blocking(&pool2, move |c| db::verifications::create_verification(c, &hash_tok, uid)).await;
+            let wrote = db::write(&pool2, move |c| db::verifications::create_verification(c, &hash_tok, uid)).await;
             if wrote.is_err() {
                 return (StatusCode::INTERNAL_SERVER_ERROR, HeaderMap::new(), Html("request failed".to_string()));
             }
@@ -824,7 +824,7 @@ mod tests {
         // verify -> login ok (self-made token + direct insert)
         let (raw2, hash2) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='a@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash2, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -846,7 +846,7 @@ mod tests {
         // valid reset -> login with the new password
         let (raw3, hash3) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='a@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_reset(c, &hash3, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -946,7 +946,7 @@ mod tests {
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
         let lookup = email.replace("%40", "@");
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email=?", [lookup], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1013,7 +1013,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email=?", ["named@t.id"], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1074,7 +1074,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='rp@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_reset(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1095,7 +1095,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='x@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1104,7 +1104,7 @@ mod tests {
         .unwrap();
         let h = crate::auth::token::hash_token(&raw);
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             c.execute("UPDATE email_verifications SET expires_at=strftime('%s','now')-10 WHERE token_hash=?", [h])?;
             Ok::<_, rusqlite::Error>(())
         })
@@ -1125,7 +1125,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='vf@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1156,7 +1156,7 @@ mod tests {
         // already-verified user: same sent page, no error
         let (raw, hash) = crate::auth::token::new_token();
         let pool = state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='u@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -1192,7 +1192,7 @@ mod coverage_tests {
     async fn drop_table(t: &testsupport::T, sql: &str) {
         let pool = t.state.pool.clone();
         let sql = sql.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             c.execute_batch(&sql).map_err(|e| e.to_string())
         })
         .await
@@ -1203,7 +1203,7 @@ mod coverage_tests {
         let pool = t.state.pool.clone();
         let (raw, hash) = crate::auth::token::new_token();
         let email = email.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email=?", [&email], |r| r.get(0)).map_err(|e: rusqlite::Error| e.to_string())?;
             crate::db::resets::create_reset(c, &hash, uid).map_err(|e| e.to_string())
         })
@@ -1216,7 +1216,7 @@ mod coverage_tests {
         let pool = t.state.pool.clone();
         let (raw, hash) = crate::auth::token::new_token();
         let email = email.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email=?", [&email], |r| r.get(0)).map_err(|e: rusqlite::Error| e.to_string())?;
             crate::db::verifications::create_verification(c, &hash, uid).map_err(|e| e.to_string())
         })
@@ -1526,7 +1526,7 @@ mod oauth_tests {
         let mut t = testsupport::T::new(true);
         enable_google(&mut t);
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, |c| {
+        crate::db::write(&pool, |c| {
             c.execute(
                 "INSERT INTO users(email, name, password_hash, google_id, email_verified_at) VALUES('clash@t.id','Clash','x','g-other',CURRENT_TIMESTAMP)",
                 [],

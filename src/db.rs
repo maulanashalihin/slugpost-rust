@@ -4,6 +4,7 @@ use rusqlite_migration::{M, Migrations};
 use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
+use tokio::sync::{mpsc, oneshot};
 
 pub mod ai;
 pub mod assets;
@@ -17,33 +18,83 @@ pub mod sessions;
 pub mod users;
 pub mod verifications;
 
-pub type Pool = Arc<r2d2::Pool<SqliteConnectionManager>>;
+pub type Pool = Arc<DbInner>;
 
-/// Open the SQLite pool. Pragmas are set PER CONNECTION via with_init —
-/// a pooled Exec loop would only hit random connections and leave some
-/// without busy_timeout (lesson from best-framework benchmarks).
+/// Reader pool + single-writer channel. Handlers take `&Pool` and choose:
+/// `blocking()` for reads (concurrent, via WAL) or `write()` for writes
+/// (serialized through ONE writer thread — no write-lock contention).
+/// Signatures stay `&Pool` so call sites never touch the split.
+pub struct DbInner {
+    readers: r2d2::Pool<SqliteConnectionManager>,
+    writer: mpsc::Sender<WriteJob>,
+}
+
+/// One write job: a boxed closure that owns its reply channel, so any
+/// `FnOnce(&mut Connection) -> Result<T, E>` fits in a single queue.
+type WriteJob = Box<dyn FnOnce(&mut rusqlite::Connection) + Send + 'static>;
+
+/// Bounded queue: full = backpressure on handlers, never unbounded memory.
+/// 1024 is far above this app's write rate (posts, sessions, mail queue).
+const WRITE_QUEUE: usize = 1024;
+
+/// PRAGMAs for EVERY connection (pool readers + writer): WAL for concurrent
+/// readers, NORMAL for fsync-per-checkpoint, 5s busy wait instead of
+/// SQLITE_BUSY, 64MB cache + temp-in-RAM + 256MB mmap to cut needless I/O.
+const PRAGMAS: &str = "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; \
+    PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; \
+    PRAGMA cache_size=-64000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456;";
+
+/// Open the DB: reader pool + ONE writer thread owning its own connection.
+/// Pragmas are set PER CONNECTION via with_init — a pooled Exec loop would
+/// only hit random connections and leave some without busy_timeout
+/// (lesson from best-framework benchmarks).
 /// `busy_timeout` comes FIRST so parallel cold-start inits wait on the
 /// WAL lock instead of failing immediately with "database is locked".
-/// max 10: SQLite is 1 writer + many readers; 25 idle connections only
-/// add lock contention and fd pressure.
+/// max 10 readers: SQLite is 1 writer + many readers; 25 idle connections
+/// only add lock contention and fd pressure.
 pub fn open(path: &str) -> Pool {
     if let Some(parent) = std::path::Path::new(path).parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).expect("create db dir");
         }
     }
-    let manager = SqliteConnectionManager::file(path).with_init(|c| {
-        c.execute_batch(
-            "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
-        )
-    });
-    Arc::new(
-        r2d2::Pool::builder()
-            .max_size(10)
-            .min_idle(Some(1))
-            .build(manager)
-            .expect("build sqlite pool"),
-    )
+    let manager = SqliteConnectionManager::file(path).with_init(|c| c.execute_batch(PRAGMAS));
+    let readers = r2d2::Pool::builder()
+        .max_size(10)
+        .min_idle(Some(1))
+        .build(manager)
+        .expect("build sqlite pool");
+    // Dedicated writer connection: all writes serialize here, so pooled
+    // readers never fight each other (or the writer) over the write lock.
+    let mut wconn = rusqlite::Connection::open(path).expect("writer conn");
+    wconn.execute_batch(PRAGMAS).expect("writer pragmas");
+    let (tx, mut rx) = mpsc::channel::<WriteJob>(WRITE_QUEUE);
+    std::thread::Builder::new()
+        .name("sqlite-writer".into())
+        .spawn(move || {
+            while let Some(job) = rx.blocking_recv() {
+                job(&mut wconn);
+            }
+        })
+        .expect("spawn sqlite writer");
+    Arc::new(DbInner { readers, writer: tx })
+}
+
+/// Test-only: Pool whose reads fail (dead path, tiny checkout timeout)
+/// and whose writes fail fast (channel with no writer task behind it).
+/// For /healthz 503 tests.
+#[cfg(test)]
+pub fn broken_for_test(dead_path: &str) -> Pool {
+    let manager = SqliteConnectionManager::file(dead_path).with_init(|c| c.execute_batch(PRAGMAS));
+    let readers = r2d2::Pool::builder()
+        .max_size(1)
+        .min_idle(Some(0))
+        .connection_timeout(std::time::Duration::from_millis(100))
+        .build(manager)
+        .unwrap();
+    let (tx, rx) = mpsc::channel::<WriteJob>(1);
+    drop(rx);
+    Arc::new(DbInner { readers, writer: tx })
 }
 
 /// Ordered schema migrations, one table per file (mirrors slugpost Go:
@@ -81,48 +132,37 @@ pub const REGISTERED: &[&str] = &[
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
+    // One-way only: this app never downgrades. A bad deploy restores from
+    // backup (litestream / `just backup`) — schema rollbacks are not a
+    // recovery strategy, half-applied downs corrupt more than they fix.
     Migrations::new(vec![
-        M::up(include_str!("../migrations/00001_users.sql")).down("DROP TABLE users;"),
-        M::up(include_str!("../migrations/00002_sessions.sql")).down("DROP TABLE sessions;"),
-        M::up(include_str!("../migrations/00003_resets.sql")).down("DROP TABLE password_resets;"),
-        M::up(include_str!("../migrations/00004_verifications.sql")).down("DROP TABLE email_verifications;"),
-        M::up(include_str!("../migrations/00005_jobs.sql")).down("DROP TABLE IF EXISTS jobs;"),
-        // 00006 has no real down (SQLite can't drop a column): no-op like Go.
-        M::up(include_str!("../migrations/00006_role.sql")).down("SELECT 1;"),
-        M::up(include_str!("../migrations/00007_google_id.sql"))
-            .down("DROP INDEX IF EXISTS idx_users_google_id;"),
-        // 00008 has no real down (SQLite can't drop a column): no-op like 00006.
-        M::up(include_str!("../migrations/00008_users_slugpost.sql")).down("SELECT 1;"),
-        M::up(include_str!("../migrations/00009_posts.sql")).down("DROP TABLE IF EXISTS posts;"),
-        M::up(include_str!("../migrations/00010_domains.sql")).down("DROP TABLE IF EXISTS domains;"),
-        M::up(include_str!("../migrations/00011_pending_domains.sql"))
-            .down("DROP TABLE IF EXISTS pending_domains;"),
-        M::up(include_str!("../migrations/00012_assets.sql")).down("DROP TABLE IF EXISTS assets;"),
-        M::up(include_str!("../migrations/00013_ai_providers.sql"))
-            .down("DROP TABLE IF EXISTS ai_providers;"),
-        // 00014 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00014_posts_edit_token.sql")).down("SELECT 1;"),
-        // 00015 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00015_pending_token.sql")).down("SELECT 1;"),
-        // 00016 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00016_users_theme.sql")).down("SELECT 1;"),
-        // 00017 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00017_posts_body_font.sql")).down("SELECT 1;"),
-        // 00018 indexes are droppable; keep the down symmetric.
-        M::up(include_str!("../migrations/00018_hot_path_indexes.sql")).down(
-            "DROP INDEX IF EXISTS idx_sessions_user; DROP INDEX IF EXISTS idx_pending_domains_user; DROP INDEX IF EXISTS idx_posts_expires_at; DROP INDEX IF EXISTS idx_users_api_key_hash;",
-        ),
-        // 00019 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00019_posts_builder_doc.sql")).down("SELECT 1;"),
-        // 00020 has no real down (SQLite can't drop a column): no-op.
-        M::up(include_str!("../migrations/00020_posts_moderation.sql")).down("SELECT 1;"),
+        M::up(include_str!("../migrations/00001_users.sql")),
+        M::up(include_str!("../migrations/00002_sessions.sql")),
+        M::up(include_str!("../migrations/00003_resets.sql")),
+        M::up(include_str!("../migrations/00004_verifications.sql")),
+        M::up(include_str!("../migrations/00005_jobs.sql")),
+        M::up(include_str!("../migrations/00006_role.sql")),
+        M::up(include_str!("../migrations/00007_google_id.sql")),
+        M::up(include_str!("../migrations/00008_users_slugpost.sql")),
+        M::up(include_str!("../migrations/00009_posts.sql")),
+        M::up(include_str!("../migrations/00010_domains.sql")),
+        M::up(include_str!("../migrations/00011_pending_domains.sql")),
+        M::up(include_str!("../migrations/00012_assets.sql")),
+        M::up(include_str!("../migrations/00013_ai_providers.sql")),
+        M::up(include_str!("../migrations/00014_posts_edit_token.sql")),
+        M::up(include_str!("../migrations/00015_pending_token.sql")),
+        M::up(include_str!("../migrations/00016_users_theme.sql")),
+        M::up(include_str!("../migrations/00017_posts_body_font.sql")),
+        M::up(include_str!("../migrations/00018_hot_path_indexes.sql")),
+        M::up(include_str!("../migrations/00019_posts_builder_doc.sql")),
+        M::up(include_str!("../migrations/00020_posts_moderation.sql")),
     ])
 });
 
 /// Run embedded migrations (rusqlite_migration tracks progress in
 /// `PRAGMA user_version`, no history table).
 pub fn migrate(pool: &Pool) {
-    let mut conn = pool.get().expect("db conn for migrate");
+    let mut conn = pool.readers.get().expect("db conn for migrate");
     MIGRATIONS.to_latest(&mut conn).expect("migrate");
 }
 
@@ -149,11 +189,61 @@ where
     let pool = pool.clone();
     let start = Instant::now();
     let out = tokio::task::spawn_blocking(move || {
-        let mut conn = pool.get().map_err(|e| e.to_string())?;
+        let mut conn = pool.readers.get().map_err(|e| e.to_string())?;
         f(&mut conn).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?;
+    time_slow(start);
+    out
+}
+
+/// Run a write closure on the SINGLE writer thread. Same ergonomics as
+/// `blocking()`, but every write in the process serializes through one
+/// connection: no write-lock contention, `busy_timeout` never trips.
+/// Reads MUST stay on `blocking()` — routing them here would throw away
+/// WAL's concurrent readers for zero benefit.
+pub async fn write<F, T, E>(pool: &Pool, f: F) -> Result<T, String>
+where
+    F: FnOnce(&mut rusqlite::Connection) -> Result<T, E> + Send + 'static,
+    T: Send + 'static,
+    E: std::fmt::Display + Send + 'static,
+{
+    let start = Instant::now();
+    let (reply_tx, reply_rx) = oneshot::channel();
+    // The closure carries its own reply channel, so heterogeneous
+    // result types share one job queue without an enum.
+    let job: WriteJob = Box::new(move |conn| {
+        let out = f(conn).map_err(|e| e.to_string());
+        let _ = reply_tx.send(out);
+    });
+    pool.writer
+        .send(job)
+        .await
+        .map_err(|_| "db writer gone".to_string())?;
+    let out = reply_rx
+        .await
+        .map_err(|_| "db writer dropped job".to_string())?;
+    time_slow(start);
+    out
+}
+
+/// Force a WAL checkpoint (TRUNCATE): fold `-wal` back into the main DB
+/// file and reset it. Auto-checkpoint (every ~1000 pages) already bounds
+/// growth, but an explicit periodic checkpoint keeps the file small and
+/// gives litestream less to replicate. Runs ON the writer: serialized
+/// behind all writes, so no concurrent writer can block the TRUNCATE.
+/// Returns (busy, wal_frames, checkpointed_frames) like the pragma does.
+pub async fn checkpoint(pool: &Pool) -> Result<(i64, i64, i64), String> {
+    write(pool, |c| {
+        c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            Ok::<_, rusqlite::Error>((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+    })
+    .await
+}
+
+fn time_slow(start: Instant) {
     let threshold = SLOW_MS.load(Ordering::Relaxed);
     if threshold > 0 {
         let ms = start.elapsed().as_millis() as i64;
@@ -161,7 +251,6 @@ where
             tracing::warn!(duration_ms = ms, threshold_ms = threshold, "slow query");
         }
     }
-    out
 }
 
 /// Ping for /healthz.
@@ -189,7 +278,7 @@ pub mod testutil {
         let _ = std::fs::remove_file(&p);
         let pool = super::open(&p);
         super::migrate(&pool);
-        let conn = pool.get().unwrap();
+        let conn = pool.readers.get().unwrap();
         (pool, conn)
     }
 }

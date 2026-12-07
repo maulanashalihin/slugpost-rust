@@ -185,7 +185,7 @@ async fn upload(State(s): State<AppState>, ctx: Ctx, headers: HeaderMap, mp: Mul
     let pool = s.pool.clone();
     let (iid, iname, iurl) = (id.clone(), name.clone(), url.clone());
     let size = out.len() as i64;
-    let saved = db::blocking(&pool, move |c| {
+    let saved = db::write(&pool, move |c| {
         db::assets::create(c, &iid, user_id, "image", &iurl, "image/jpeg", &iname, size, &key)?;
         Ok::<_, rusqlite::Error>(db::assets::list_by_user(c, user_id)?.into_iter().find(|a| a.id == iid))
     })
@@ -239,7 +239,7 @@ async fn destroy(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) ->
     };
     let pool = s.pool.clone();
     let iid = id.clone();
-    let key = db::blocking(&pool, move |c| db::assets::delete_owned(c, &iid, user_id))
+    let key = db::write(&pool, move |c| db::assets::delete_owned(c, &iid, user_id))
         .await
         .unwrap_or(None);
     let Some(k) = key else {

@@ -185,7 +185,7 @@ impl T {
         let (raw, hash) = crate::auth::token::new_token();
         let pool = t.state.pool.clone();
         let email2 = email.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email=?", [email2], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())

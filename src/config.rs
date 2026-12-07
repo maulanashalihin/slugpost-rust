@@ -45,7 +45,8 @@ pub struct Config {
     pub access_log: AccessLogMode,
     /// Log DB queries slower than this (ms). 0 = off.
     /// `SLOW_QUERY_MS=100` is a sane prod default; dev stays quiet.
-    /// All DB access funnels through `db::blocking()`, which does the timing.
+    /// All DB access funnels through `db::blocking()` (reads) or
+    /// `db::write()` (writes, single writer thread), which do the timing.
     pub slow_query_ms: i64,
     /// Serve JSON when `Accept: application/json` on list pages
     /// Same handlers, no extra routes.

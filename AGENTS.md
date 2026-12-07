@@ -69,7 +69,7 @@ justfile           # thin wrapper: just <cmd> -> cargo run -p slugpost-dev -- <c
 - New pages build `templates::Ctx { title, desc, user, csrf, flash }` and render with `templates::page(&ctx, body)`; handlers get all of it from the `Ctx` extractor (`user`/`csrf`/`flash` + headers for cookies and TLS detection).
 - Validation lives in `src/validate.rs` (`Errors` map + `Required`/`IsEmail`/`MinLen`/`MaxLen` + `Register`/`LoginFormat`/`PasswordChange`/`Todo`/`Note`). Handlers validate shape first, then DB. Auth pages use per-field errors (`email_err`/`password_err` + `top`) so input is preserved and errors show inline with `aria-invalid` + `role=alert`. HTMX failures return 200 + `@ErrorFragment`-style fragment (`ErrorFragmentT`), never a bare 4xx (htmx ignores 4xx silently). With `ENABLE_JSON_API` + `Accept: application/json`, mutations return JSON (`422 {"error"}` on validation).
 - Read-once messages: `mw::flash::set_flash(&mut headers, "success"|"error"|"info", msg)` BEFORE redirect; rendered automatically by the flash block in layout. Never pass messages via query params.
-- Never call rusqlite directly on an async worker (it stalls the reactor) — always go through `db::blocking(&pool, |c| ...)`.
+- Never call rusqlite directly on an async worker (it stalls the reactor) — reads go through `db::blocking(&pool, |c| ...)`, writes (INSERT/UPDATE/DELETE, transactions) through `db::write(&pool, |c| ...)` which serializes on the single writer thread.
 - Router has two groups (`handler::router()`): `machine` (`/healthz`, `/static`, `/.well-known/*` — no HTML, minimal security headers, NO flash/session/CSRF) vs `html` (everything else, full stack). New HTML pages go in `html`; only add to `machine` what renders no HTML and needs no session.
 
 ## HTMX vs Alpine (decision rule)
@@ -106,7 +106,7 @@ Same 6 steps every time. Example: CRUD posts.
    ALTER TABLE posts ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
    ```
    then append `M::up(include_str!("../migrations/00007_todo_due_date.sql"))` to `Migrations::new` in `src/db.rs`. SQLite `ALTER TABLE` is limited (no DROP COLUMN on old versions, no IF NOT EXISTS for ADD COLUMN) — one statement per file keeps failures obvious.
-2. **Handlers**: `src/handler/posts.rs` — handler fns ONLY (take `State<AppState>` + `Ctx`, use `db::blocking`), no route registration.
+2. **Handlers**: `src/handler/posts.rs` — handler fns ONLY (take `State<AppState>` + `Ctx`, reads use `db::blocking`, writes use `db::write`), no route registration.
 3. **Routes**: merge ~5 lines inline in `handler::router()` (the single registry — never create per-file registration, never register elsewhere). One URL namespace per file; wrap private pages with the `require_auth` layer.
 4. **Templates**: `templates/posts.html` (+ `templates/posts_list.html` partial for HTMX swaps). New pages use `templates::Ctx` + `page()`; every POST form gets the hidden `csrf_token` input.
 5. **Tests**: `src/handler/` test using `testsupport::T` (`T::login` → act → assert DB + response).

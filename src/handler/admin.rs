@@ -135,9 +135,9 @@ pub async fn approve(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>
     let pid = id.clone();
     let status = p.moderation_status.clone();
     let done = match status.as_str() {
-        "quarantined" => db::blocking(&pool, move |c| db::posts::restore(c, &pid)).await.unwrap_or(false),
+        "quarantined" => db::write(&pool, move |c| db::posts::restore(c, &pid)).await.unwrap_or(false),
         "pending" => {
-            db::blocking(&pool, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
+            db::write(&pool, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
                 .await
                 .unwrap_or(false)
         }
@@ -167,7 +167,7 @@ pub async fn purge(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) 
     let detail = format!("{}: {}", p.moderation_label, p.moderation_reason);
     let pool = s.pool.clone();
     let pid = id.clone();
-    let n: i64 = db::blocking(&pool, move |c| {
+    let n: i64 = db::write(&pool, move |c| {
         Ok::<_, rusqlite::Error>(c.execute("DELETE FROM posts WHERE id=?", [pid]).unwrap_or(0) as i64)
     })
     .await
@@ -187,7 +187,7 @@ mod tests {
     async fn promote(state: &super::AppState, email: &str) {
         let pool = state.pool.clone();
         let email = email.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             c.execute("UPDATE users SET role='admin' WHERE email=?", [email])?;
             Ok::<_, rusqlite::Error>(())
         })
@@ -206,7 +206,7 @@ mod tests {
     async fn anon_post(pool: &super::super::db::Pool, slug: &str, content: &str) {
         let pool = pool.clone();
         let (slug, content) = (slug.to_string(), content.to_string());
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             crate::db::posts::create(
                 c,
                 &crate::db::posts::NewPost {
@@ -276,7 +276,7 @@ mod tests {
         anon_post(&t.state.pool, "nice-one", "sourdough recipe").await;
         // Quarantine one directly (as the worker would on a confident hit).
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, |c| {
+        crate::db::write(&pool, |c| {
             crate::db::posts::set_verdict(c, "01ADMspam-one", "quarantined", "gambling", "Lottery links.")
         })
         .await
@@ -304,7 +304,7 @@ mod tests {
         assert!(s == StatusCode::OK && !b.contains("spam-one") && !b.contains("nice-one"), "{b}");
         // Re-quarantine + purge the spam one -> gone from the DB.
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, |c| {
+        crate::db::write(&pool, |c| {
             crate::db::posts::set_verdict(c, "01ADMspam-one", "quarantined", "gambling", "Lottery links.")
         })
         .await
@@ -332,7 +332,7 @@ mod tests {
         // verify directly (skip the helper: we need two separate logins)
         let pool = t.state.pool.clone();
         let (raw, hash) = crate::auth::token::new_token();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='rem@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let pool = t.state.pool.clone();
         let (raw, hash) = crate::auth::token::new_token();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='ma@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())

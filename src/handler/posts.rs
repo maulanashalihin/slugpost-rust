@@ -300,7 +300,7 @@ pub(crate) async fn do_publish(
         description,
         visibility,
     };
-    db::blocking(&pool, move |c| db::posts::create(c, &p))
+    db::write(&pool, move |c| db::posts::create(c, &p))
         .await
         .map_err(|_| err(StatusCode::CONFLICT, "This slug is already taken. Please choose another one."))?;
     Ok(Published { id, slug, domain, edit_token: raw_token })
@@ -748,7 +748,7 @@ pub(crate) async fn record_view(
         .unwrap_or_default();
     let cookie = crate::cookies::get(req.headers(), &format!("post_pw_{slug}")).unwrap_or_default();
     let pool = s.pool.clone();
-    let n = db::blocking(&pool, move |c| -> rusqlite::Result<Option<i64>> {
+    let n = db::write(&pool, move |c| -> rusqlite::Result<Option<i64>> {
         let p = db::posts::by_slug(c, &slug, &ns)?;
         let Some(p) = p else { return Ok(None) };
         if !p.is_visible(now_secs()) || p.visibility == "private" {
@@ -1108,7 +1108,7 @@ async fn builder_save(
     let (id, doc) = (p.id.clone(), req.doc.to_string());
     // Slug intentionally untouched: renames happen explicitly at publish
     // (URLs stay stable while drafting).
-    match db::blocking(&pool, move |c| {
+    match db::write(&pool, move |c| {
         db::posts::update_builder_doc(c, &id, &doc, &title, &desc)?;
         if vis != p.visibility {
             db::posts::update_visibility(c, &id, &vis)?;
@@ -1183,7 +1183,7 @@ async fn builder_publish(
     let pool = s.pool.clone();
     let id = p.id.clone();
     let slug_in_tx = new_slug.clone();
-    let res = db::blocking(&pool, move |c| {
+    let res = db::write(&pool, move |c| {
         db::posts::update_content(
             c,
             &id,
@@ -1355,7 +1355,7 @@ async fn update(
     }
     let pool = s.pool.clone();
     let id = p.id.clone();
-    let res = db::blocking(&pool, move |c| {
+    let res = db::write(&pool, move |c| {
         db::posts::update_content(
             c,
             &id,
@@ -1517,7 +1517,7 @@ async fn update_settings(
     let id = p.id.clone();
     let title = if req.title.is_empty() { p.title.clone() } else { req.title.clone() };
     let new_slug_resp = new_slug.clone();
-    let res = db::blocking(&pool, move |c| {
+    let res = db::write(&pool, move |c| {
         db::posts::update_settings(
             c,
             &id,
@@ -1566,7 +1566,7 @@ async fn claim(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>, Qu
     }
     let pool = s.pool.clone();
     let id = p.id.clone();
-    let _ = db::blocking(&pool, move |c| db::posts::claim(c, &id, uid)).await;
+    let _ = db::write(&pool, move |c| db::posts::claim(c, &id, uid)).await;
     audit::log(&s.cfg.db_path, "claim", &slug, &uid.to_string(), &client_ip(&ctx, &s), &user_agent(&ctx));
     redirect(&format!("/{slug}/edit/{token}"), HeaderMap::new()).into_response()
 }
@@ -1730,7 +1730,7 @@ async fn destroy(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) ->
         return json_err(StatusCode::NOT_FOUND, "Post not found").into_response();
     }
     let pool = s.pool.clone();
-    let removed: bool = db::blocking(&pool, {
+    let removed: bool = db::write(&pool, {
         let pid = id.clone();
         move |c| db::posts::delete_owned(c, &pid, uid)
     })
@@ -1785,7 +1785,7 @@ async fn move_domain(
         return json_err(StatusCode::FORBIDDEN, "you can only move your own posts").into_response();
     }
     let pool = s.pool.clone();
-    let moved: bool = db::blocking(&pool, move |c| db::posts::move_domain(c, &id, &dest))
+    let moved: bool = db::write(&pool, move |c| db::posts::move_domain(c, &id, &dest))
         .await
         .unwrap_or(false);
     if !moved {
@@ -1825,7 +1825,7 @@ mod tests {
         assert!(s == StatusCode::OK && !b.contains("Publish to"), "{b}");
         // With a verified domain the dropdown appears.
         let pool = t.state.pool.clone();
-        db::blocking(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
+        db::write(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
         let (s, b) = t.get("/publish").await;
         assert!(s == StatusCode::OK && b.contains("Publish to") && b.contains("blog.example.com"), "{b}");
     }
@@ -1917,7 +1917,7 @@ mod tests {
         let (s, _, b) = a.post_json("/api/publish", "{\"content\":\"x\",\"slug\":\"d1\",\"domain\":\"blog.example.com\"}").await;
         assert!(s == StatusCode::UNAUTHORIZED, "{b}");
         let pool = t.state.pool.clone();
-        db::blocking(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
+        db::write(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();
         let (s, _, b) =
             t.post_json("/api/publish", "{\"content\":\"x\",\"slug\":\"d1\",\"domain\":\"blog.example.com\"}").await;
         assert_eq!(s, StatusCode::CREATED);
@@ -1963,7 +1963,7 @@ mod tests {
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='priv-post'").await;
         let pool = t.state.pool.clone();
         let id2 = id.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_settings(
                 c,
                 &id2,
@@ -1992,7 +1992,7 @@ mod tests {
         let hash = crate::auth::password::hash("s3cret").unwrap();
         let pool = t.state.pool.clone();
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='pw-post'").await;
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_settings(
                 c,
                 &id,
@@ -2053,7 +2053,7 @@ mod tests {
         let hash = crate::auth::password::hash("s3cret").unwrap();
         let pool = t.state.pool.clone();
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='cache-pw'").await;
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_settings(
                 c,
                 &id,
@@ -2097,7 +2097,7 @@ mod tests {
         // Quarantine (as the worker would on a confident hit).
         let pool = t.state.pool.clone();
         let iid = id.clone();
-        db::blocking(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
+        db::write(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
             .await
             .unwrap();
         // Public surface gone (view + beacon).
@@ -2127,7 +2127,7 @@ mod tests {
         let id: String = testsupport::q(&owner.state, "SELECT id FROM posts WHERE slug='lock-claim'").await;
         let pool = owner.state.pool.clone();
         let iid = id.clone();
-        db::blocking(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
+        db::write(&pool, move |c| db::posts::set_verdict(c, &iid, "quarantined", "spam", "x"))
             .await
             .unwrap();
         // Claim does not resurrect it (404 page, not a redirect).
@@ -2140,7 +2140,7 @@ mod tests {
         let mid: String = testsupport::q(&mine.state, "SELECT id FROM posts WHERE slug='lock-mine'").await;
         let pool = mine.state.pool.clone();
         let midc = mid.clone();
-        db::blocking(&pool, move |c| db::posts::set_verdict(c, &midc, "quarantined", "spam", "x"))
+        db::write(&pool, move |c| db::posts::set_verdict(c, &midc, "quarantined", "spam", "x"))
             .await
             .unwrap();
         let (s, _, b) = mine.post(&format!("/api/posts/{mid}/delete"), "").await;
@@ -2156,7 +2156,7 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let pool = t.state.pool.clone();
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='beacon-priv'").await;
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_settings(
                 c,
                 &id,
@@ -2180,7 +2180,7 @@ mod tests {
         let hash = crate::auth::password::hash("s3cret").unwrap();
         let pool = t.state.pool.clone();
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='beacon-pw'").await;
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_settings(
                 c,
                 &id,
@@ -2217,7 +2217,7 @@ mod tests {
             assert_eq!(s, StatusCode::OK);
         }
         let pool = t.state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             c.execute("UPDATE posts SET format='html', content='<html><body><h1>R</h1></body></html>' WHERE slug='fmt-raw'", [])?;
             c.execute("UPDATE posts SET format='builder', content='{\"doc\":1}' WHERE slug='fmt-builder'", [])?;
             c.execute("UPDATE posts SET format='html', content='<h1>No body tag</h1>' WHERE slug='fmt-frag'", [])?;
@@ -2306,7 +2306,7 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let id: String = testsupport::q(&t.state, "SELECT id FROM posts WHERE slug='html-one'").await;
         let pool = t.state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             db::posts::update_content(
                 c,
                 &id,
@@ -2432,7 +2432,7 @@ mod tests {
         assert_eq!(s, StatusCode::SEE_OTHER);
         let (raw, hash) = crate::auth::token::new_token();
         let pool = t.state.pool.clone();
-        db::blocking(&pool, move |c| {
+        db::write(&pool, move |c| {
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='claim@t.id'", [], |r| r.get(0))?;
             crate::db::resets::create_verification(c, &hash, uid)?;
             Ok::<_, rusqlite::Error>(())
@@ -2687,7 +2687,7 @@ mod tests {
         let (pid, token) = publish_owned(&mut t, "mv-post").await;
         let _ = token;
         let pool = t.state.pool.clone();
-        db::blocking(&pool, |c| db::domains::create(c, "mv.example.com", 1)).await.unwrap();
+        db::write(&pool, |c| db::domains::create(c, "mv.example.com", 1)).await.unwrap();
         // Anon cannot move.
         let mut anon = testsupport::T::anon(&t.state);
         let (s, _, _) = anon.put_json(&format!("/api/posts/{pid}/domain"), "{\"domain\":\"mv.example.com\"}").await;

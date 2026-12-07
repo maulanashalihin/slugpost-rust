@@ -261,14 +261,14 @@ async fn v1_update(
         let pool2 = s.pool.clone();
         let nd = new_domain.clone();
         let pid2 = pid.clone();
-        db::blocking(&pool2, move |c| db::posts::move_domain(c, &pid2, &nd)).await.unwrap_or(false)
+        db::write(&pool2, move |c| db::posts::move_domain(c, &pid2, &nd)).await.unwrap_or(false)
     } else {
         true
     };
     if !moved {
         return json_err(StatusCode::CONFLICT, "slug already taken in the destination domain").into_response();
     }
-    let upd = db::blocking(&pool, move |c| {
+    let upd = db::write(&pool, move |c| {
         db::posts::update_content(
             c,
             &pid,
@@ -302,7 +302,7 @@ async fn v1_delete(
     };
     let pool = s.pool.clone();
     let pid = p.id.clone();
-    let ok = db::blocking(&pool, move |c| db::posts::delete_owned(c, &pid, uid)).await.unwrap_or(false);
+    let ok = db::write(&pool, move |c| db::posts::delete_owned(c, &pid, uid)).await.unwrap_or(false);
     if !ok {
         return json_err(StatusCode::NOT_FOUND, "post not found").into_response();
     }
@@ -443,7 +443,7 @@ async fn mod_verify(State(s): State<AppState>, headers: HeaderMap, Path(id): Pat
     let pool = s.pool.clone();
     let iid = id.clone();
     let idc = id.clone();
-    let n = db::blocking(&pool, move |c| {
+    let n = db::write(&pool, move |c| {
         let exists: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE id=?", [&iid], |r| r.get(0))?;
         if exists == 0 {
             return Ok::<_, rusqlite::Error>(false);
@@ -477,7 +477,7 @@ async fn mod_delete(
     };
     let pool = s.pool.clone();
     let iid = id.clone();
-    let n = db::blocking(&pool, move |c| Ok::<_, rusqlite::Error>(c.execute("DELETE FROM posts WHERE id=?", [&iid]).unwrap_or(0)))
+    let n = db::write(&pool, move |c| Ok::<_, rusqlite::Error>(c.execute("DELETE FROM posts WHERE id=?", [&iid]).unwrap_or(0)))
         .await
         .unwrap_or(0);
     if n == 0 {
@@ -518,7 +518,7 @@ mod tests {
         let key = format!("slugpost_{}", ch.to_string().repeat(48));
         let hash = crate::auth::token::hash_token(&key);
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, move |c| crate::db::users::set_api_key_hash(c, uid, &hash)).await.unwrap();
+        crate::db::write(&pool, move |c| crate::db::users::set_api_key_hash(c, uid, &hash)).await.unwrap();
         // fresh jar: sessions must not leak between users (Bearer-only anyway)
         key
     }
@@ -616,7 +616,7 @@ mod tests {
         // Quarantine (as the worker would): owner API 404s — no bypass
         // around the review queue via key, update, or delete.
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, move |c| crate::db::posts::set_verdict(c, &pid, "quarantined", "spam", "x"))
+        crate::db::write(&pool, move |c| crate::db::posts::set_verdict(c, &pid, "quarantined", "spam", "x"))
             .await
             .unwrap();
         let (s, b) = v1(&mut t, "GET", "/api/v1/posts/mine-q", &key, None).await;

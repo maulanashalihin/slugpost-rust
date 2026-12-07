@@ -109,7 +109,7 @@ async fn save_profile(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::
     }
     let pool = s.pool.clone();
     let avatar = b.avatar.trim().to_string();
-    let res = db::blocking(&pool, move |c| {
+    let res = db::write(&pool, move |c| {
         db::users::update_profile(c, user_id, &name, &avatar, &website)?;
         if !theme.is_empty() {
             db::users::set_theme(c, user_id, &theme)?;
@@ -154,7 +154,7 @@ async fn key_generate(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse 
     let raw = new_raw_key();
     let hash = auth::token::hash_token(&raw);
     let pool = s.pool.clone();
-    if db::blocking(&pool, move |c| db::users::set_api_key_hash(c, user_id, &hash)).await.is_err() {
+    if db::write(&pool, move |c| db::users::set_api_key_hash(c, user_id, &hash)).await.is_err() {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to generate key").into_response();
     }
     json_ok(serde_json::json!({"success": true, "api_key": raw, "masked": masked(&raw), "message": "API key generated. Save it now — it won't be shown again."})).into_response()
@@ -165,7 +165,7 @@ async fn key_revoke(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
     };
     let pool = s.pool.clone();
-    if db::blocking(&pool, move |c| db::users::clear_api_key(c, user_id)).await.is_err() {
+    if db::write(&pool, move |c| db::users::clear_api_key(c, user_id)).await.is_err() {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to revoke key").into_response();
     }
     json_ok(serde_json::json!({"success": true})).into_response()

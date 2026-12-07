@@ -228,7 +228,7 @@ async fn add(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<Doma
     let exp = now_secs() + VERIFY_TTL_SECS;
     let pool = s.pool.clone();
     let (h2, raw2) = (host.clone(), raw.clone());
-    if db::blocking(&pool, move |c| db::domains::create_pending(c, &h2, user_id, &hash, &raw2, exp))
+    if db::write(&pool, move |c| db::domains::create_pending(c, &h2, user_id, &hash, &raw2, exp))
         .await
         .is_err()
     {
@@ -264,7 +264,7 @@ async fn verify(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<D
     if p.expires_at < now_secs() {
         let pool = s.pool.clone();
         let h = host.clone();
-        let _ = db::blocking(&pool, move |c| db::domains::cancel_pending(c, &h, user_id)).await;
+        let _ = db::write(&pool, move |c| db::domains::cancel_pending(c, &h, user_id)).await;
         return json_err(StatusCode::NOT_FOUND, "no pending verification for this domain").into_response();
     }
     match probe_and_promote(&s, &host, &p.token).await {
@@ -305,7 +305,7 @@ async fn probe_and_promote(s: &AppState, host: &str, token: &str) -> Result<Stri
     }
     let pool = s.pool.clone();
     let h = host.to_string();
-    if db::blocking(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
+    if db::write(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
         return Err(("operation failed".to_string(), StatusCode::INTERNAL_SERVER_ERROR));
     }
     Ok(chrono_fmt(now_secs()))
@@ -320,7 +320,7 @@ async fn cancel(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<D
         Err(e) => return e.into_response(),
     };
     let pool = s.pool.clone();
-    if db::blocking(&pool, move |c| db::domains::cancel_pending(c, &host, user_id))
+    if db::write(&pool, move |c| db::domains::cancel_pending(c, &host, user_id))
         .await
         .is_err()
     {
@@ -358,13 +358,13 @@ async fn remove(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<D
     }
     let pool = s.pool.clone();
     let h = host.clone();
-    if db::blocking(&pool, move |c| db::domains::remove_domain(c, &h, user_id)).await.unwrap_or(0) == 0 {
+    if db::write(&pool, move |c| db::domains::remove_domain(c, &h, user_id)).await.unwrap_or(0) == 0 {
         return json_err(StatusCode::NOT_FOUND, "domain not found or not verified").into_response();
     }
     // Reset default domain if it pointed here (best-effort).
     let pool = s.pool.clone();
     let h = host.clone();
-    let _ = db::blocking(&pool, move |c| {
+    let _ = db::write(&pool, move |c| {
         let def: String = db::users::default_domain(c, user_id).unwrap_or_default();
         if db::domains::normalize(&def) == h {
             db::users::set_default_domain(c, user_id, "")?;
@@ -406,7 +406,7 @@ async fn set_default(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::J
         }
     }
     let pool = s.pool.clone();
-    if db::blocking(&pool, move |c| db::users::set_default_domain(c, user_id, &host)).await.is_err() {
+    if db::write(&pool, move |c| db::users::set_default_domain(c, user_id, &host)).await.is_err() {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed").into_response();
     }
     json_ok(serde_json::json!({"success": true})).into_response()
@@ -453,7 +453,7 @@ async fn set_homepage(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::
     }
     let post_opt: Option<String> = if b.post_id.is_empty() { None } else { Some(b.post_id.clone()) };
     let pool = s.pool.clone();
-    if db::blocking(&pool, move |c| db::domains::set_homepage(c, &host, post_opt.as_deref(), &slug))
+    if db::write(&pool, move |c| db::domains::set_homepage(c, &host, post_opt.as_deref(), &slug))
         .await
         .is_err()
     {
@@ -479,7 +479,7 @@ async fn verify_well_known(
     }
     let pool = s.pool.clone();
     let h = p.host.clone();
-    if db::blocking(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
+    if db::write(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
         tracing::warn!(host = %p.host, "well-known verify failed");
         return (StatusCode::INTERNAL_SERVER_ERROR, "Verify failed").into_response();
     }
@@ -752,7 +752,7 @@ mod tests {
     async fn db_flow_promote(pool: &crate::db::Pool, host: &str, user_id: i64) {
         let pool = pool.clone();
         let h = host.to_string();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             crate::db::domains::create_pending(c, &h, user_id, "hash", "tok", 9999999999)?;
             crate::db::domains::promote_pending(c, &h)?;
             Ok::<_, rusqlite::Error>(())
@@ -797,7 +797,7 @@ mod tests {
         use crate::handler::testsupport;
         let mut t = testsupport::T::login("root@t.id").await;
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, move |c| {
+        crate::db::write(&pool, move |c| {
             c.execute("INSERT INTO users(email,name,password_hash) VALUES('o@x.id','o','h')", [])?;
             let uid: i64 = c.query_row("SELECT id FROM users WHERE email='o@x.id'", [], |r| r.get(0))?;
             c.execute("INSERT INTO posts(id,slug,domain,content,title,format,edit_token_hash,edit_token,author_id,status,visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -814,7 +814,7 @@ mod tests {
         assert!(!b.contains("Publish") || b.contains("Hello index body"), "{s}");
         // Homepage cleared → root renders the domain's public index.
         let pool = t.state.pool.clone();
-        crate::db::blocking(&pool, move |c| crate::db::domains::set_homepage(c, "idx.example.com", None, ""))
+        crate::db::write(&pool, move |c| crate::db::domains::set_homepage(c, "idx.example.com", None, ""))
             .await
             .unwrap();
         let (s, _, b) = t.get_host("/", "idx.example.com").await;

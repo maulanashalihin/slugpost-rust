@@ -51,7 +51,7 @@ async fn main() {
     // (daily cron covers the rest).
     {
         let p = pool.clone();
-        match db::blocking(&p, |c| db::purge::purge(c)).await {
+        match db::write(&p, |c| db::purge::purge(c)).await {
             Ok((s, r, v)) if s + r + v > 0 => {
                 tracing::info!("purge: removed sessions={s} resets={r} verifications={v}")
             }
@@ -59,7 +59,7 @@ async fn main() {
             _ => {}
         }
         let p2 = pool.clone();
-        match db::blocking(&p2, |c| db::domains::purge_expired(c)).await {
+        match db::write(&p2, |c| db::domains::purge_expired(c)).await {
             Ok(n) if n > 0 => tracing::info!("purge: removed pending_domains={n}"),
             Err(e) => tracing::warn!("pending domain purge failed: {e}"),
             _ => {}
@@ -68,7 +68,7 @@ async fn main() {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        match db::blocking(&p, move |c| db::posts::sweep(c, now)).await {
+        match db::write(&p, move |c| db::posts::sweep(c, now)).await {
             Ok((promoted, deleted)) if promoted + deleted > 0 => {
                 tracing::info!("sweep: promoted={promoted} expired={deleted}")
             }
@@ -100,11 +100,17 @@ async fn main() {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
-            match db::blocking(&p, move |c| db::posts::sweep(c, now)).await {
+            match db::write(&p, move |c| db::posts::sweep(c, now)).await {
                 Ok((promoted, deleted)) if promoted + deleted > 0 => {
                     tracing::info!("sweep: promoted={promoted} expired={deleted}")
                 }
                 Err(e) => tracing::warn!("sweep failed: {e}"),
+                _ => {}
+            }
+            match db::checkpoint(&p).await {
+                Ok((0, _, n)) if n > 0 => tracing::info!("wal checkpoint: {n} frames"),
+                Ok((busy, _, _)) if busy != 0 => tracing::warn!("wal checkpoint busy"),
+                Err(e) => tracing::warn!("checkpoint failed: {e}"),
                 _ => {}
             }
         }

@@ -583,18 +583,9 @@ mod coverage_tests {
     async fn healthz_broken_db_is_503() {
         let t0 = testsupport::T::new(true);
         let mut state = t0.state.clone();
-        let manager =
-            r2d2_sqlite::SqliteConnectionManager::file("/proc/definitely-not-here-12345/x.db");
         // min_idle(0): stay lazy so build succeeds; the first checkout fails instead.
         // connection_timeout tiny: r2d2 defaults to 30s of retrying a dead DB.
-        state.pool = std::sync::Arc::new(
-            r2d2::Pool::builder()
-                .max_size(1)
-                .min_idle(Some(0))
-                .connection_timeout(std::time::Duration::from_millis(100))
-                .build(manager)
-                .unwrap(),
-        );
+        state.pool = crate::db::broken_for_test("/proc/definitely-not-here-12345/x.db");
         let mut t = testsupport::T::anon(&state);
         let (s, b) = t.get("/healthz").await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
@@ -608,7 +599,7 @@ mod coverage_tests {
     async fn health_json_without_jobs_table_has_no_queue_depth() {
         let t0 = testsupport::T::new(true);
         let pool = t0.state.pool.clone();
-        crate::db::blocking(&pool, |c| c.execute_batch("DROP TABLE jobs")).await.unwrap();
+        crate::db::write(&pool, |c| c.execute_batch("DROP TABLE jobs")).await.unwrap();
         let mut t = testsupport::T::anon(&t0.state);
         let (s, b) = t.get_json("/healthz").await;
         assert_eq!(s, StatusCode::OK);
