@@ -15,7 +15,7 @@ Guidelines for AI coding agents working on this repository.
 ```
 src/main.rs        # entry: load config → validate → migrate → purge → serve + graceful shutdown
 src/config.rs      # env config (PORT, DB_PATH, BASE_URL, EMAIL_*, TRUST_PROXY, ACCESS_LOG, LOG_LEVEL, SLOW_QUERY_MS) + Problems()/format_problems() table on boot fail
-src/db.rs          # open + migrate + blocking() helper (slow-query warn past threshold); Pool type; REGISTERED list (drift-catch: every migrations/*.sql must be registered)
+src/db.rs          # open + migrate + blocking() (reads) / write() (writes, single-writer thread) helpers (slow-query warn past threshold); Pool type (auto-sized to CPU, DB_POOL_SIZE overrides); REGISTERED list (drift-catch: every migrations/*.sql must be registered)
 src/db/<domain>.rs # users, sessions, resets, verifications, posts, domains, assets, ai_providers, jobs, purge — hand-written, ONE typed fn per query + test (dulak pattern, no codegen)
 src/jobs.rs        # async mail queue: enqueue_mail + send_mail (async w/ sync fallback) + run_once/poison-drop + Start poller
 src/auth/          # argon2 hash/verify, session + reset tokens (LOGIN_TTL 24h, REMEMBER_TTL 90d)

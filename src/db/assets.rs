@@ -47,7 +47,7 @@ pub fn create(
     size: i64,
     s3_key: &str,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "INSERT INTO assets(id, user_id, type, url, mime_type, name, size, s3_key) VALUES(?,?,?,?,?,?,?,?)",
         params![id, user_id, asset_type, url, mime_type, name, size, s3_key],
     )?;
@@ -68,7 +68,7 @@ pub fn delete_owned(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Resu
         .query_row("SELECT s3_key FROM assets WHERE id=? AND user_id=?", params![id, user_id], |r| r.get(0))
         .optional()?;
     if key.is_some() {
-        conn.execute("DELETE FROM assets WHERE id=? AND user_id=?", params![id, user_id])?;
+        super::exec_cached(conn, "DELETE FROM assets WHERE id=? AND user_id=?", params![id, user_id])?;
     }
     Ok(key)
 }

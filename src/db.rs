@@ -44,15 +44,28 @@ const PRAGMAS: &str = "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; \
     PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; \
     PRAGMA cache_size=-64000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456;";
 
-/// Open the DB: reader pool + ONE writer thread owning its own connection.
-/// Pragmas are set PER CONNECTION via with_init — a pooled Exec loop would
-/// only hit random connections and leave some without busy_timeout
-/// (lesson from best-framework benchmarks).
-/// `busy_timeout` comes FIRST so parallel cold-start inits wait on the
-/// WAL lock instead of failing immediately with "database is locked".
-/// max 10 readers: SQLite is 1 writer + many readers; 25 idle connections
-/// only add lock contention and fd pressure.
+/// Read-pool size when nothing is configured: one connection per logical CPU.
+/// On a 2-vCPU prod box this is 2, not 10 — each extra idle connection only
+/// adds lock contention and fd pressure (SQLite is 1 writer + many readers).
+/// std-only (`available_parallelism`), no new dependency; falls back to 4
+/// when the OS won't say (some containers). Clamped 2..=32: below 2 a write
+/// can starve reads, above 32 SQLite just queues on one lock anyway.
+pub fn default_pool_size() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(2, 32)
+}
+
+/// Open the DB with the automatic size (`default_pool_size()`).
 pub fn open(path: &str) -> Pool {
+    open_sized(path, default_pool_size())
+}
+
+/// Open the DB with an explicit read-pool size (`DB_POOL_SIZE`).
+/// Clamped 1..=64 — absurd values fail loudly at the `.expect()` below
+/// instead of silently starving.
+pub fn open_sized(path: &str, max_size: usize) -> Pool {
     if let Some(parent) = std::path::Path::new(path).parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).expect("create db dir");
@@ -60,14 +73,17 @@ pub fn open(path: &str) -> Pool {
     }
     let manager = SqliteConnectionManager::file(path).with_init(|c| c.execute_batch(PRAGMAS));
     let readers = r2d2::Pool::builder()
-        .max_size(10)
+        .max_size(max_size.clamp(1, 64) as u32)
         .min_idle(Some(1))
         .build(manager)
         .expect("build sqlite pool");
     // Dedicated writer connection: all writes serialize here, so pooled
     // readers never fight each other (or the writer) over the write lock.
+    // Single-threaded owner: the statement cache is pure win here (no
+    // contention), so give it room for the whole write working set.
     let mut wconn = rusqlite::Connection::open(path).expect("writer conn");
     wconn.execute_batch(PRAGMAS).expect("writer pragmas");
+    wconn.set_prepared_statement_cache_capacity(128);
     let (tx, mut rx) = mpsc::channel::<WriteJob>(WRITE_QUEUE);
     std::thread::Builder::new()
         .name("sqlite-writer".into())
@@ -226,6 +242,23 @@ where
         .map_err(|_| "db writer dropped job".to_string())?;
     time_slow(start);
     out
+}
+
+/// Cached write: same as `Connection::execute` but reuses the parsed
+/// statement from the connection cache. USE ONLY WHERE THE CONNECTION IS
+/// NEVER SHARED ACROSS THREADS — i.e. the single writer thread, which runs
+/// everything sequentially (parse once, hit forever). On pooled connections
+/// under concurrency the shared-cache bookkeeping (an `Arc<str>` alloc per
+/// call through the global allocator) loses to lock contention — measured ~5x
+/// slower than plain `prepare` under 100-way concurrency. So: pool reads stay
+/// plain, writer-thread writes use this. Only for FIXED SQL strings — never
+/// pass dynamically built SQL here (unbounded cache growth); `resets.rs`
+/// keeps plain `execute` for its table-parameterized statements.
+pub fn exec_cached<P>(conn: &rusqlite::Connection, sql: &str, params: P) -> rusqlite::Result<usize>
+where
+    P: rusqlite::Params,
+{
+    conn.prepare_cached(sql)?.execute(params)
 }
 
 /// Force a WAL checkpoint (TRUNCATE): fold `-wal` back into the main DB

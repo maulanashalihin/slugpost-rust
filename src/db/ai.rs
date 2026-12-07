@@ -116,7 +116,7 @@ pub fn delete_owned(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Resu
     let Some(d) = was_default else {
         return Ok((false, false));
     };
-    conn.execute("DELETE FROM ai_providers WHERE id=? AND user_id=?", params![id, user_id])?;
+    super::exec_cached(conn, "DELETE FROM ai_providers WHERE id=? AND user_id=?", params![id, user_id])?;
     Ok((true, d != 0))
 }
 

@@ -139,7 +139,7 @@ pub struct NewPost {
 }
 
 pub fn create(conn: &Connection, p: &NewPost) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "INSERT INTO posts(id, slug, domain, content, title, format, edit_token_hash, edit_token, author_id, status, scheduled_at, expires_at, builder_doc, builder_fonts, description, visibility) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![p.id, p.slug, p.domain, p.content, p.title, p.format, p.edit_token_hash, p.edit_token, p.author_id, p.status, p.scheduled_at, p.expires_at, p.builder_doc, p.builder_fonts, p.description, p.visibility],
     )?;
@@ -220,7 +220,7 @@ pub struct ContentUpdate<'a> {
 }
 
 pub fn update_content(conn: &Connection, id: &str, u: &ContentUpdate) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET content=?, title=?, format=?, slug=?, status=?, scheduled_at=?, expires_at=?, builder_doc=?, builder_fonts=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![u.content, u.title, u.format, u.slug, u.status, u.scheduled_at, u.expires_at, u.builder_doc, u.builder_fonts, id],
     )?;
@@ -232,7 +232,7 @@ pub fn update_content(conn: &Connection, id: &str, u: &ContentUpdate) -> rusqlit
 /// renames happen explicitly at publish). Publish writes both via
 /// update_content.
 pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str, title: &str, description: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET builder_doc=?, title=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![doc, title, description, id],
     )?;
@@ -243,7 +243,7 @@ pub fn update_builder_doc(conn: &Connection, id: &str, doc: &str, title: &str, d
 /// now). Validation + collision are checked by the caller, like the
 /// Settings page and the builder publish path.
 pub fn update_slug(conn: &Connection, id: &str, slug: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET slug=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![slug, id],
     )?;
@@ -261,7 +261,7 @@ pub struct SettingsUpdate<'a> {
 }
 
 pub fn update_settings(conn: &Connection, id: &str, u: &SettingsUpdate) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET slug=?, title=?, description=?, thumbnail=?, body_font=?, visibility=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![u.slug, u.title, u.description, u.thumbnail, u.body_font, u.visibility, u.password_hash, id],
     )?;
@@ -271,7 +271,7 @@ pub fn update_settings(conn: &Connection, id: &str, u: &SettingsUpdate) -> rusql
 /// Visibility-only update (builder indexable toggle). Password/private
 /// transitions stay on the Settings page (they need password handling).
 pub fn update_visibility(conn: &Connection, id: &str, visibility: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET visibility=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![visibility, id],
     )?;
@@ -281,7 +281,7 @@ pub fn update_visibility(conn: &Connection, id: &str, visibility: &str) -> rusql
 /// Visibility + description update (builder publish path; slug and password
 /// handling stay in their dedicated flows).
 pub fn update_settings_visibility_desc(conn: &Connection, id: &str, visibility: &str, description: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET visibility=?, description=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![visibility, description, id],
     )?;
@@ -290,7 +290,7 @@ pub fn update_settings_visibility_desc(conn: &Connection, id: &str, visibility: 
 
 /// Claim an anonymous post. Only unclaimed posts move (rows==1 on success).
 pub fn claim(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Result<bool> {
-    let n = conn.execute(
+    let n = super::exec_cached(conn, 
         "UPDATE posts SET author_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND author_id IS NULL",
         params![user_id, id],
     )?;
@@ -300,18 +300,18 @@ pub fn claim(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Result<bool
 // Wired in the moderation phase (ownership-free delete).
 #[allow(dead_code)]
 pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM posts WHERE id=?", params![id])?;
+    super::exec_cached(conn, "DELETE FROM posts WHERE id=?", params![id])?;
     Ok(())
 }
 
 /// Author-guarded delete (API + dashboard). True when a row was removed.
 pub fn delete_owned(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Result<bool> {
-    let n = conn.execute("DELETE FROM posts WHERE id=? AND author_id=?", params![id, user_id])?;
+    let n = super::exec_cached(conn, "DELETE FROM posts WHERE id=? AND author_id=?", params![id, user_id])?;
     Ok(n > 0)
 }
 
 pub fn increment_view(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET view_count=view_count+1, last_viewed_at=CURRENT_TIMESTAMP WHERE id=?",
         params![id],
     )?;
@@ -327,7 +327,7 @@ pub fn move_domain(conn: &Connection, id: &str, new_domain: &str) -> rusqlite::R
     if is_slug_taken(conn, &slug, new_domain)? {
         return Ok(false);
     }
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE posts SET domain=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         params![new_domain, id],
     )?;
@@ -354,7 +354,7 @@ pub fn list_pending_moderation(conn: &Connection, limit: i64) -> rusqlite::Resul
 // Wired in the moderation phase (AI-agent approvals).
 #[allow(dead_code)]
 pub fn verify(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    conn.execute("UPDATE posts SET moderation_status='verified' WHERE id=?", params![id])?;
+    super::exec_cached(conn, "UPDATE posts SET moderation_status='verified' WHERE id=?", params![id])?;
     Ok(())
 }
 
@@ -382,7 +382,7 @@ pub fn count_by_moderation(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
 /// Record the AI (or admin) verdict. `status` is 'verified' or
 /// 'quarantined'. True when a row moved.
 pub fn set_verdict(conn: &Connection, id: &str, status: &str, label: &str, reason: &str) -> rusqlite::Result<bool> {
-    let n = conn.execute(
+    let n = super::exec_cached(conn, 
         "UPDATE posts SET moderation_status=?, moderation_label=?, moderation_reason=?, moderated_at=strftime('%s','now') WHERE id=?",
         params![status, label, reason, id],
     )?;
@@ -393,7 +393,7 @@ pub fn set_verdict(conn: &Connection, id: &str, status: &str, label: &str, reaso
 /// the permanent record lives in audit.log. True only when a
 /// quarantined row moved (pending posts verify via set_verdict).
 pub fn restore(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    let n = conn.execute(
+    let n = super::exec_cached(conn, 
         "UPDATE posts SET moderation_status='verified', moderation_label='', moderation_reason='', moderated_at=strftime('%s','now') WHERE id=? AND moderation_status='quarantined'",
         params![id],
     )?;
@@ -402,11 +402,11 @@ pub fn restore(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
 
 /// Promote due schedules, delete expired. Returns (promoted, deleted).
 pub fn sweep(conn: &Connection, now: i64) -> rusqlite::Result<(i64, i64)> {
-    let promoted = conn.execute(
+    let promoted = super::exec_cached(conn, 
         "UPDATE posts SET status='published', updated_at=CURRENT_TIMESTAMP WHERE status='scheduled' AND scheduled_at IS NOT NULL AND scheduled_at<=?",
         params![now],
     )? as i64;
-    let deleted = conn.execute("DELETE FROM posts WHERE expires_at IS NOT NULL AND expires_at<=?", params![now])? as i64;
+    let deleted = super::exec_cached(conn, "DELETE FROM posts WHERE expires_at IS NOT NULL AND expires_at<=?", params![now])? as i64;
     Ok((promoted, deleted))
 }
 

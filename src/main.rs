@@ -43,7 +43,14 @@ async fn main() {
         tracing_subscriber::fmt().json().with_env_filter(filter).init();
     }
 
-    let pool = db::open(&cfg.db_path);
+    let pool = if cfg.db_pool_size > 0 {
+        tracing::info!("sqlite pool: {} read connections + 1 writer thread", cfg.db_pool_size);
+        db::open_sized(&cfg.db_path, cfg.db_pool_size as usize)
+    } else {
+        let n = db::default_pool_size();
+        tracing::info!("sqlite pool: {n} read connections (auto) + 1 writer thread");
+        db::open(&cfg.db_path)
+    };
     db::migrate(&pool);
     db::set_slow_threshold(cfg.slow_query_ms);
     assets::load("./web/static");

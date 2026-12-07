@@ -122,7 +122,7 @@ pub fn list_verified_by_user(conn: &Connection, user_id: i64) -> rusqlite::Resul
 
 #[allow(dead_code)]
 pub fn create(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "INSERT INTO domains(host, user_id) VALUES(?,?)",
         params![normalize(host), user_id],
     )?;
@@ -139,7 +139,7 @@ pub fn create_pending(
     token: &str,
     expires_at: i64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "INSERT INTO pending_domains(host, user_id, token_hash, token, expires_at) VALUES(?,?,?,?,?)",
         params![host, user_id, token_hash, token, expires_at],
     )?;
@@ -177,14 +177,14 @@ pub fn promote_pending(conn: &mut Connection, host: &str) -> rusqlite::Result<()
 }
 
 pub fn cancel_pending(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<usize> {
-    conn.execute(
+    super::exec_cached(conn, 
         "DELETE FROM pending_domains WHERE host=? AND user_id=?",
         params![host, user_id],
     )
 }
 
 pub fn remove_domain(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<usize> {
-    conn.execute("DELETE FROM domains WHERE host=? AND user_id=?", params![host, user_id])
+    super::exec_cached(conn, "DELETE FROM domains WHERE host=? AND user_id=?", params![host, user_id])
 }
 
 pub fn set_homepage(
@@ -193,7 +193,7 @@ pub fn set_homepage(
     post_id: Option<&str>,
     slug: &str,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    super::exec_cached(conn, 
         "UPDATE domains SET homepage_post_id=?, homepage_slug=? WHERE host=?",
         params![post_id, slug, host],
     )?;
@@ -202,7 +202,7 @@ pub fn set_homepage(
 
 /// Delete expired pending verifications. Returns rows removed.
 pub fn purge_expired(conn: &Connection) -> rusqlite::Result<u64> {
-    let n = conn.execute(
+    let n = super::exec_cached(conn, 
         "DELETE FROM pending_domains WHERE expires_at < strftime('%s','now')",
         params![],
     )? as u64;
