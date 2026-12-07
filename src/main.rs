@@ -109,7 +109,10 @@ async fn main() {
             }
             match db::checkpoint(&p).await {
                 Ok((0, _, n)) if n > 0 => tracing::info!("wal checkpoint: {n} frames"),
-                Ok((busy, _, _)) if busy != 0 => tracing::warn!("wal checkpoint busy"),
+                // Routine with litestream co-resident: it tails the WAL with a
+                // persistent read snapshot, so TRUNCATE meets BUSY_SNAPSHOT
+                // whenever the tail frame is pinned. Next quiet tick retries.
+                Ok((busy, _, _)) if busy != 0 => tracing::debug!("wal checkpoint busy"),
                 Err(e) => tracing::warn!("checkpoint failed: {e}"),
                 _ => {}
             }
