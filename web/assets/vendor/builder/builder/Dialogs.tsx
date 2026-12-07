@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { BookmarkPlus, Globe, Keyboard, RotateCcw, X } from 'lucide-react'
 import { defaultPageLayout, findSection } from './data'
-import { hostTemplate, hostThemeParts, siteLabel } from './host'
+import { getHost, hostTemplate, hostThemeParts, siteLabel } from './host'
 import { useB } from './store'
 import type { PageLayout } from './types'
 import { Segmented, Toggle, cn, ease } from './ui'
@@ -63,17 +63,50 @@ const field = 'w-full rounded-[10px] border border-white/[0.08] bg-ink-800 px-3 
 function slugify(t: string) {
   const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' }
   return t
-    .toLocaleLowerCase('tr')
+    .toLowerCase()
     .replace(/[çğıöşü]/g, (c) => map[c])
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
     .replace(/^-|-$/g, '')
+}
+
+/** While typing: lowercase + map invalid chars to '-', but keep hyphens as
+ * typed (no trim/collapse) so a '-' keystroke is never swallowed. */
+function sanitizeSlugInput(t: string) {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' }
+  return t
+    .toLowerCase()
+    .replace(/[çğıöşü]/g, (c) => map[c])
+    .replace(/[^a-z0-9-]+/g, '-')
+}
+
+function slugError(slug: string): string | null {
+  if (!slug) return null
+  if (!/^[a-z0-9-]+$/.test(slug)) return 'Only lowercase letters, numbers, and hyphens.'
+  if (slug.length < 2) return 'Address is too short (min 2 characters).'
+  return null
 }
 
 /** Template mode: a template has a name only; its address, SEO and layout come from the pages it shows on. */
 function TemplateSettingsDialog() {
   const b = useB()
   const p = b.page
+  const [saving, setSaving] = useState(false)
+  const [saveErr, setSaveErr] = useState<string | null>(null)
   const close = () => b.setDialog(null)
+  const saveAndClose = async () => {
+    setSaving(true)
+    setSaveErr(null)
+    try {
+      await getHost().saveDraft(b.doc, p)
+      b.notify(t('Settings saved'))
+      close()
+    } catch (e) {
+      setSaveErr(e instanceof Error && e.message ? e.message : t('Changes could not be saved'))
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <>
       <Head icon={Globe} title={t('Template settings')} sub={t('The name of the template in the Theme Builder.')} onClose={close} />
@@ -82,10 +115,15 @@ function TemplateSettingsDialog() {
           <span className="mb-1.5 block text-[12.5px] font-medium text-ink-300">{t('Template name')}</span>
           <input value={p.title} onChange={(e) => b.setPage({ ...p, title: e.target.value })} className={field} />
         </label>
+        {saveErr && (
+          <p role="alert" className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
+            {saveErr}
+          </p>
+        )}
       </div>
       <div className="flex justify-end border-t border-white/[0.07] px-5 py-3">
-        <button type="button" onClick={close} className="h-9 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff]">
-          {t('OK')}
+        <button type="button" onClick={saveAndClose} disabled={saving} className="h-9 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff] disabled:opacity-60">
+          {saving ? t('Saving…') : t('OK')}
         </button>
       </div>
     </>
@@ -119,10 +157,36 @@ function PageSettingsDialog() {
   const b = useB()
   const p = b.page
   const set = (patch: Partial<typeof p>) => b.setPage({ ...p, ...patch })
+  const [saving, setSaving] = useState(false)
+  const [saveErr, setSaveErr] = useState<string | null>(null)
   const close = () => b.setDialog(null)
   const site = siteLabel()
   const url = `${site}/${p.slug || ''}`
+  const addrErr = slugError(p.slug)
   if (hostTemplate()) return <TemplateSettingsDialog />
+  const saveAndClose = async () => {
+    const finalSlug = slugify(p.slug)
+    const next = finalSlug !== p.slug ? { ...p, slug: finalSlug } : p
+    if (finalSlug !== p.slug) b.setPage(next)
+    const err = slugError(finalSlug)
+    if (err) {
+      setSaveErr(err)
+      return
+    }
+    setSaving(true)
+    setSaveErr(null)
+    try {
+      // Title/description/indexable persist now; a renamed Address takes
+      // effect on Publish (the editor URL stays valid while drafting).
+      await getHost().saveDraft(b.doc, next)
+      b.notify(t('Settings saved'))
+      close()
+    } catch (e) {
+      setSaveErr(e instanceof Error && e.message ? e.message : t('Changes could not be saved'))
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <>
       <Head icon={Globe} title={t('Page settings')} sub={t('How should your page look on Google and when shared?')} onClose={close} />
@@ -133,13 +197,29 @@ function PageSettingsDialog() {
           </span>
           <input value={p.title} onChange={(e) => set({ title: e.target.value })} className={field} />
         </label>
-        <label className="block">
+        <div className="block">
           <span className="mb-1.5 block text-[12.5px] font-medium text-ink-300">{t('Address')}</span>
           <div className="flex items-center rounded-[10px] border border-white/[0.08] bg-ink-800 pl-3 focus-within:border-accent">
             <span className="shrink-0 text-[14px] text-ink-500">{site}/</span>
-            <input value={p.slug} placeholder={t('leave empty for the home page')} onChange={(e) => set({ slug: slugify(e.target.value) })} className="w-full bg-transparent px-1 py-2.5 text-[14px] outline-none placeholder:text-ink-500" />
+            <input
+              value={p.slug}
+              placeholder={t('leave empty for the home page')}
+              onChange={(e) => set({ slug: sanitizeSlugInput(e.target.value) })}
+              onBlur={(e) => {
+                const f = slugify(e.target.value)
+                if (f !== e.target.value) set({ slug: f })
+              }}
+              aria-invalid={!!addrErr}
+              className="w-full bg-transparent px-1 py-2.5 text-[14px] outline-none placeholder:text-ink-500"
+            />
           </div>
-        </label>
+          <p className="mt-1.5 text-[12px] text-ink-500">{t('Lowercase letters, numbers, and hyphens. A new address applies on Publish.')}</p>
+          {addrErr && (
+            <p role="alert" className="mt-1.5 text-[12px] text-amber-300">
+              {addrErr}
+            </p>
+          )}
+        </div>
         <label className="block">
           <span className="mb-1.5 flex justify-between text-[12.5px] font-medium text-ink-300">
             {t('Description')} <span className={cn(p.description.length > 160 ? 'text-amber-300' : 'text-ink-500')}>{p.description.length}/160</span>
@@ -162,10 +242,15 @@ function PageSettingsDialog() {
             <div className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-[#4d5156]">{p.description || t('No description yet.')}</div>
           </div>
         </div>
+        {saveErr && (
+          <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
+            {saveErr}
+          </p>
+        )}
       </div>
       <div className="flex justify-end border-t border-white/[0.07] px-5 py-3">
-        <button type="button" onClick={close} className="h-9 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff]">
-          {t('OK')}
+        <button type="button" onClick={saveAndClose} disabled={saving || !!addrErr} className="h-9 rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff] disabled:opacity-60">
+          {saving ? t('Saving…') : t('OK')}
         </button>
       </div>
     </>

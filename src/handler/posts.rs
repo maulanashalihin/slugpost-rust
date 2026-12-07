@@ -1026,7 +1026,7 @@ async fn builder_editor(State(s): State<AppState>, ctx: Ctx, Path((slug, token))
         let dest = format!("/{slug}/edit/{token}");
         return redirect(&dest, HeaderMap::new()).into_response();
     }
-    let page = serde_json::json!({"title": p.title, "slug": p.slug, "description": p.description});
+    let page = serde_json::json!({"title": p.title, "slug": p.slug, "description": p.description, "indexable": p.visibility == "public"});
     let exit = if ctx.user.is_some() { "/my-posts".to_string() } else { "/".to_string() };
     builder_shell(BuilderShell {
         ctx: &ctx,
@@ -2638,6 +2638,32 @@ mod tests {
         assert_eq!(title, "Renamed");
         let (s, b) = t.get(&format!("/{slug}")).await;
         assert!(s == StatusCode::OK && b.contains("Hi</h1>"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn builder_editor_boots_indexable() {
+        let mut t = testsupport::T::login("bi@t.id").await;
+        let (s, _, v) = t.post_json("/api/elementor/publish", &builder_publish_body("Idx Flag")).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&v).unwrap();
+        let slug = v["slug"].as_str().unwrap().to_string();
+        let tok: String = testsupport::q(&t.state, &format!("SELECT edit_token FROM posts WHERE slug='{slug}'")).await;
+        // Public post boots with the toggle on.
+        let (s, b) = t.get(&format!("/{slug}/builder/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("indexable"), "{b}");
+        // Flip to unlisted via save; reboot must carry the flag so the next
+        // autosave does not flip it back to public.
+        let (s, _, _) = t
+            .post_json(
+                &format!("/{slug}/builder/{tok}/save"),
+                "{\"doc\":{\"sections\":[]},\"page\":{\"title\":\"Idx Flag\",\"indexable\":false}}",
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK);
+        let vis: String = testsupport::q(&t.state, &format!("SELECT visibility FROM posts WHERE slug='{slug}'")).await;
+        assert_eq!(vis, "unlisted");
+        let (s, b) = t.get(&format!("/{slug}/builder/{tok}")).await;
+        assert!(s == StatusCode::OK && b.contains("indexable"), "{b}");
     }
 
     #[tokio::test]
