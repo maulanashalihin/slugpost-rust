@@ -100,6 +100,12 @@ async fn main() {
     // Promote due schedules + delete expired posts every hour (v2 parity).
     tokio::spawn(async move {
         let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));
+        // The first tick fires immediately: skip it. Boot already swept
+        // above, and a TRUNCATE checkpoint at boot always collides with
+        // litestream's tail snapshot — a 5s BUSY_SNAPSHOT stall that also
+        // blocks the writer thread (and its queue) on every restart.
+        // First real run happens an hour later.
+        t.tick().await;
         loop {
             t.tick().await;
             let p = pool.clone();

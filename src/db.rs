@@ -183,9 +183,10 @@ pub fn migrate(pool: &Pool) {
 }
 
 /// Slow-query threshold in ms (mirrors Go `SLOW_QUERY_MS`, 0 = off).
-/// Set once at boot from config; every `blocking()` call slower than this
-/// logs a warn (Go wraps sql.DB; here all DB access funnels through
-/// `blocking()`, so coverage is equivalent).
+/// Set once at boot from config; every `blocking()`/`write()` call slower
+/// than this logs a warn split into queued vs executing time (Go wraps
+/// sql.DB; here all DB access funnels through these two, so coverage is
+/// equivalent).
 static SLOW_MS: AtomicI64 = AtomicI64::new(0);
 
 pub fn set_slow_threshold(ms: i64) {
@@ -196,6 +197,10 @@ pub fn set_slow_threshold(ms: i64) {
 /// directly on an async worker (would stall the reactor).
 /// The closure gets `&mut Connection` so multi-statement writes can use
 /// `c.transaction()`; read-only closures keep working unchanged.
+/// Slow calls log `duration_ms` (threshold `SLOW_QUERY_MS`) split into
+/// `queued_ms` (spawn scheduling + pool checkout) vs `exec_ms` (the closure
+/// itself) — lock/queue contention and genuinely slow SQL look identical
+/// in a single number, and this split tells them apart.
 pub async fn blocking<F, T, E>(pool: &Pool, f: F) -> Result<T, String>
 where
     F: FnOnce(&mut rusqlite::Connection) -> Result<T, E> + Send + 'static,
@@ -203,15 +208,21 @@ where
     E: std::fmt::Display + Send + 'static,
 {
     let pool = pool.clone();
-    let start = Instant::now();
+    let enqueued = Instant::now();
     let out = tokio::task::spawn_blocking(move || {
-        let mut conn = pool.readers.get().map_err(|e| e.to_string())?;
-        f(&mut conn).map_err(|e| e.to_string())
+        let mut conn = match pool.readers.get() {
+            Ok(c) => c,
+            Err(e) => return (Err(e.to_string()), 0),
+        };
+        let t_exec = Instant::now();
+        let r = f(&mut conn).map_err(|e| e.to_string());
+        (r, t_exec.elapsed().as_millis() as i64)
     })
     .await
     .map_err(|e| e.to_string())?;
-    time_slow(start);
-    out
+    let (r, exec_ms) = out;
+    time_slow_split(enqueued, exec_ms);
+    r
 }
 
 /// Run a write closure on the SINGLE writer thread. Same ergonomics as
@@ -228,19 +239,21 @@ where
     let start = Instant::now();
     let (reply_tx, reply_rx) = oneshot::channel();
     // The closure carries its own reply channel, so heterogeneous
-    // result types share one job queue without an enum.
+    // result types share one job queue without an enum. The writer stamps
+    // execution time so the slow log can split queue-wait from real work.
     let job: WriteJob = Box::new(move |conn| {
+        let t_exec = Instant::now();
         let out = f(conn).map_err(|e| e.to_string());
-        let _ = reply_tx.send(out);
+        let _ = reply_tx.send((out, t_exec.elapsed().as_millis() as i64));
     });
     pool.writer
         .send(job)
         .await
         .map_err(|_| "db writer gone".to_string())?;
-    let out = reply_rx
+    let (out, exec_ms) = reply_rx
         .await
         .map_err(|_| "db writer dropped job".to_string())?;
-    time_slow(start);
+    time_slow_split(start, exec_ms);
     out
 }
 
@@ -276,12 +289,18 @@ pub async fn checkpoint(pool: &Pool) -> Result<(i64, i64, i64), String> {
     .await
 }
 
-fn time_slow(start: Instant) {
+fn time_slow_split(start: Instant, exec_ms: i64) {
     let threshold = SLOW_MS.load(Ordering::Relaxed);
     if threshold > 0 {
-        let ms = start.elapsed().as_millis() as i64;
-        if ms >= threshold {
-            tracing::warn!(duration_ms = ms, threshold_ms = threshold, "slow query");
+        let total_ms = start.elapsed().as_millis() as i64;
+        if total_ms >= threshold {
+            tracing::warn!(
+                duration_ms = total_ms,
+                threshold_ms = threshold,
+                queued_ms = (total_ms - exec_ms).max(0),
+                exec_ms = exec_ms,
+                "slow query"
+            );
         }
     }
 }
