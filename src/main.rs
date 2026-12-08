@@ -94,11 +94,14 @@ async fn main() {
         publish_limit: middleware::publish_limit::PublishLimit::new(),
         started_at: std::time::Instant::now(),
     };
-    // Async mail queue (drains jobs.mail in the background, 1s poll).
+    // Async mail queue (drains jobs.mail in the background, adaptive poll).
     tokio::spawn(jobs::start(pool.clone(), state.mail.clone()));
     // AI moderation reviewer (30s ticks, no-op without OPENCODE_API).
     tokio::spawn(moderate::start(pool.clone(), state.cfg.clone()));
-    // Promote due schedules + delete expired posts every hour (v2 parity).
+    // Hourly hygiene (v2 parity + token cleanup): promote due schedules,
+    // delete expired posts/domains, purge expired sessions/tokens, then
+    // best-effort WAL checkpoint (PASSIVE). No scheduled cron by decision
+    // Dec 2026 — in-app is the only cleanup; silent when idle.
     tokio::spawn(async move {
         let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));
         // The first tick fires immediately: skip it. Boot already swept
@@ -118,6 +121,20 @@ async fn main() {
                     tracing::info!("sweep: promoted={promoted} expired={deleted}")
                 }
                 Err(e) => tracing::warn!("sweep failed: {e}"),
+                _ => {}
+            }
+            let p2 = pool.clone();
+            match db::write(&p2, |c| db::purge::purge(c)).await {
+                Ok((s, r, v)) if s + r + v > 0 => {
+                    tracing::info!("purge: removed sessions={s} resets={r} verifications={v}")
+                }
+                Err(e) => tracing::warn!("purge failed: {e}"),
+                _ => {}
+            }
+            let p3 = pool.clone();
+            match db::write(&p3, |c| db::domains::purge_expired(c)).await {
+                Ok(n) if n > 0 => tracing::info!("purge: removed pending_domains={n}"),
+                Err(e) => tracing::warn!("pending domain purge failed: {e}"),
                 _ => {}
             }
             match db::checkpoint(&p).await {

@@ -25,6 +25,13 @@
 #            url: s3://<bucket>/slugpost-rust/app.db?endpoint=<host>&region=<region>
 #            # Wasabi example host: s3.ap-southeast-1.wasabisys.com
 #            # (bare host, no scheme; https is assumed)
+#            sync-interval: 1s
+#            retention: 72h
+#            retention-check-interval: 1h
+#            # Decision Dec 2026: litestream (72h PITR) + pre-update snapshot
+#            # on every deploy are the ONLY safety nets — no daily cron, no
+#            # hourly anything. 24h is too short: it also replicates
+#            # corruption, so a day-late discovery leaves no way back.
 #
 #   3. Unit /etc/systemd/system/litestream.service:
 #      [Unit]
