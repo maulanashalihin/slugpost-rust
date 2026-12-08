@@ -324,3 +324,29 @@ index 6af1a9b..57e32a6 100644
      { key: 'primary', label: t('Button'), el: 'button', def: 'Installation guide' },
    ],
    variants: [
+diff --git a/web/assets/vendor/builder/builder/Builder.tsx b/web/assets/vendor/builder/builder/Builder.tsx
+index 8c1ed18..cf0eb14 100644
+--- a/web/assets/vendor/builder/builder/Builder.tsx
++++ b/web/assets/vendor/builder/builder/Builder.tsx
+@@ -27,7 +27,7 @@ import { dynDefaults, isDynWidget } from './dynamic/model'
+ 
+ const PANEL_W = 316
+ 
+-const DEFAULT_PAGE: PageSettings = { title: 'Pursae — WordPress at the speed of Go', slug: '', description: 'Pursae rewrites the WordPress core in Go: one binary, PostgreSQL and WebAssembly plugins.', indexable: true }
++const DEFAULT_PAGE: PageSettings = { title: 'Welcome to Slugpost', slug: '', description: 'Instant publishing: Markdown, HTML, and a visual builder. No account needed.', indexable: true }
+ 
+ /**
+  * The doc a page starts from when nothing is stored: a template's starter (template mode), the
+diff --git a/web/assets/vendor/builder/builder/TopBar.tsx b/web/assets/vendor/builder/builder/TopBar.tsx
+index 46eb8b4..5c48eba 100644
+--- a/web/assets/vendor/builder/builder/TopBar.tsx
++++ b/web/assets/vendor/builder/builder/TopBar.tsx
+@@ -103,7 +103,7 @@ function Logo() {
+       document.removeEventListener('keydown', esc)
+     }
+   }, [open])
+-  const name = <span className="hidden whitespace-nowrap xl:block">Pursae Web Builder</span>
++  const name = <span className="hidden whitespace-nowrap xl:block">Slugpost Builder</span>
+   if (!exit) return <div className={LOGO_CLS}>{name}</div>
+   return (
+     <div ref={ref} className="relative mr-1">

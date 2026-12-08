@@ -103,7 +103,7 @@ function Logo() {
       document.removeEventListener('keydown', esc)
     }
   }, [open])
-  const name = <span className="hidden whitespace-nowrap xl:block">Pursae Web Builder</span>
+  const name = <span className="hidden whitespace-nowrap xl:block">Slugpost Builder</span>
   if (!exit) return <div className={LOGO_CLS}>{name}</div>
   return (
     <div ref={ref} className="relative mr-1">

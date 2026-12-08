@@ -27,7 +27,7 @@ import { dynDefaults, isDynWidget } from './dynamic/model'
 
 const PANEL_W = 316
 
-const DEFAULT_PAGE: PageSettings = { title: 'Pursae — WordPress at the speed of Go', slug: '', description: 'Pursae rewrites the WordPress core in Go: one binary, PostgreSQL and WebAssembly plugins.', indexable: true }
+const DEFAULT_PAGE: PageSettings = { title: 'Welcome to Slugpost', slug: '', description: 'Instant publishing: Markdown, HTML, and a visual builder. No account needed.', indexable: true }
 
 /**
  * The doc a page starts from when nothing is stored: a template's starter (template mode), the
