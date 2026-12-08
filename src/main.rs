@@ -55,7 +55,8 @@ async fn main() {
     db::set_slow_threshold(cfg.slow_query_ms);
     assets::load("./web/static");
     // Purge expired/used tokens + scheduled/expired posts on every boot
-    // (daily cron covers the rest).
+    // (no scheduled purge job by decision Dec 2026 — restarts on each
+    // deploy keep it fresh; dead rows between deploys are harmless).
     {
         let p = pool.clone();
         match db::write(&p, |c| db::purge::purge(c)).await {

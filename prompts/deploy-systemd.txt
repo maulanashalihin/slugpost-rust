@@ -38,7 +38,7 @@ Steps:
    `rustup target list --toolchain 1.100.1 --installed`
    shows the gnu target.
 2. SSH into the server. Install only the sqlite3 CLI:
-   `sudo apt-get install -y sqlite3` (backup cron only; the app uses
+   `sudo apt-get install -y sqlite3` (pre-update snapshots only; the app uses
    bundled SQLite, no CGO, no Rust toolchain, no libssl — TLS is rustls).
 3. Create a system user + directories:
    `useradd -r -s /usr/sbin/nologin slugpost-rust`,
@@ -142,13 +142,14 @@ Steps:
     port 80 means the Capabilities lines are missing (step 8). Purge
     expired tokens runs on every boot (check the log line
     "purge: removed ...").
-12. Set up the daily purge+backup cron (SQLite has no replicas here — this is
-    the only safety net). Needs sqlite3 on the server:
-    ```
-    (crontab -l 2>/dev/null; echo '0 3 * * * sqlite3 /var/lib/slugpost-rust/app.db "DELETE FROM sessions WHERE expires_at < strftime('\''\%s'\'','\''now'\''); DELETE FROM password_resets WHERE expires_at < strftime('\''\%s'\'','\''now'\'') OR used_at IS NOT NULL; DELETE FROM email_verifications WHERE expires_at < strftime('\''\%s'\'','\''now'\'') OR used_at IS NOT NULL;" && sqlite3 /var/lib/slugpost-rust/app.db ".backup /var/backups/slugpost-rust-daily-$(date +\%F).db" && ls -1t /var/backups/slugpost-rust-daily-* | tail -n +8 | xargs -r rm -f') | crontab -
-    ```
-    Keeps 7 daily dumps. Those stay on the same disk, so they are NOT
-    disaster recovery — step 13 is.
+12. No scheduled local backup. Decision (Dec 2026): litestream (step 13,
+    offsite, continuous) plus a pre-update snapshot on every deploy
+    (update-systemd step 2, keep max 3) are the safety nets — no daily
+    cron, no hourly anything. Rationale: local dumps share the disk with
+    the DB (not DR), and a quiet cron is one more silent-failure surface
+    (a 03:00 job once failed for weeks unnoticed as the wrong user).
+    Expired sessions/tokens purge on every boot; between deploys the dead
+    rows just sit (all reads filter by expiry, harmless).
 13. Set up litestream (offsite DR, RPO seconds — follow
     `litestream.example.yml` exactly): install the binary, build
     /etc/litestream.yml (mode 600) from the Wasabi keys already in
