@@ -274,15 +274,18 @@ where
     conn.prepare_cached(sql)?.execute(params)
 }
 
-/// Force a WAL checkpoint (TRUNCATE): fold `-wal` back into the main DB
-/// file and reset it. Auto-checkpoint (every ~1000 pages) already bounds
-/// growth, but an explicit periodic checkpoint keeps the file small and
-/// gives litestream less to replicate. Runs ON the writer: serialized
-/// behind all writes, so no concurrent writer can block the TRUNCATE.
-/// Returns (busy, wal_frames, checkpointed_frames) like the pragma does.
+/// Best-effort WAL checkpoint (PASSIVE): fold whatever `-wal` frames are
+/// safe into the main DB file right now, skipping anything a reader or
+/// writer (or litestream's tail snapshot) currently pins. PASSIVE never
+/// waits and never takes an exclusive lock, so it can never stall the
+/// writer thread or trip the slow-query warn — the property that matters
+/// here (backup/replication stays secondary to serving traffic).
+/// Auto-checkpoint (every ~1000 pages) already bounds growth; this just
+/// keeps the file small on a schedule. Returns
+/// (busy, wal_frames, checkpointed_frames) like the pragma does.
 pub async fn checkpoint(pool: &Pool) -> Result<(i64, i64, i64), String> {
     write(pool, |c| {
-        c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+        c.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
             Ok::<_, rusqlite::Error>((r.get(0)?, r.get(1)?, r.get(2)?))
         })
     })

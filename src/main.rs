@@ -101,10 +101,9 @@ async fn main() {
     tokio::spawn(async move {
         let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));
         // The first tick fires immediately: skip it. Boot already swept
-        // above, and a TRUNCATE checkpoint at boot always collides with
-        // litestream's tail snapshot — a 5s BUSY_SNAPSHOT stall that also
-        // blocks the writer thread (and its queue) on every restart.
-        // First real run happens an hour later.
+        // above; first run happens an hour later. (PASSIVE never stalls,
+        // so boot timing is harmless either way — this just avoids
+        // redundant work at startup.)
         t.tick().await;
         loop {
             t.tick().await;
@@ -122,9 +121,9 @@ async fn main() {
             }
             match db::checkpoint(&p).await {
                 Ok((0, _, n)) if n > 0 => tracing::info!("wal checkpoint: {n} frames"),
-                // Routine with litestream co-resident: it tails the WAL with a
-                // persistent read snapshot, so TRUNCATE meets BUSY_SNAPSHOT
-                // whenever the tail frame is pinned. Next quiet tick retries.
+                // PASSIVE skips whatever is pinned (traffic, litestream's tail
+                // snapshot) and reports it here — no waiting, no stall.
+                // Next tick retries.
                 Ok((busy, _, _)) if busy != 0 => tracing::debug!("wal checkpoint busy"),
                 Err(e) => tracing::warn!("checkpoint failed: {e}"),
                 _ => {}
