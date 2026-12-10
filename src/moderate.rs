@@ -525,6 +525,7 @@ fn auto_quarantine(category: &str) -> bool {
             | "malware"
             | "adult_or_abuse"
             | "template SEO floods"
+            | "mass copyright reuploads"
     )
 }
 
@@ -927,7 +928,7 @@ mod tests {
 
     #[test]
     fn auto_policy_mapping() {
-        for cat in ["gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "adult_or_abuse", "template SEO floods"] {
+        for cat in ["gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "adult_or_abuse", "template SEO floods", "mass copyright reuploads"] {
             assert!(auto_quarantine(cat), "{cat} must quarantine");
         }
         for cat in ["other", "", "unknown"] {
