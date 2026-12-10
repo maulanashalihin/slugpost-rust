@@ -126,6 +126,7 @@ mod tests {
             openrouter_base_url: "http://test".into(),
             opencode_api_key: "".into(),
             opencode_model: "muse-spark-1.3-contributor".into(),
+            opencode_third_model: "deepseek-v4.1-flash".into(),
             opencode_base_url: "http://test".into(),
             moderate_enable: true,
             cname_target: "cname.slugpost.com".into(),

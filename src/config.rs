@@ -91,6 +91,8 @@ pub struct Config {
     pub opencode_api_key: String,
     /// Second-brain model (bare ID, no provider prefix).
     pub opencode_model: String,
+    /// Third-brain model (bare ID). Same gateway + key as the second brain.
+    pub opencode_third_model: String,
     /// Second-brain endpoint base (no trailing path).
     pub opencode_base_url: String,
     /// Master switch for the reviewer worker (MODERATE_ENABLE=0 pauses it).
@@ -191,6 +193,7 @@ impl Config {
             openrouter_base_url: get("OPENROUTER_BASE_URL", "https://openrouter.ai/api"),
             opencode_api_key: get("OPENCODE_API", ""),
             opencode_model: get("OPENCODE_MODEL", "muse-spark-1.3-contributor"),
+            opencode_third_model: get("OPENCODE_THIRD_MODEL", "deepseek-v4.1-flash"),
             opencode_base_url: get("OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
             moderate_enable: get_bool("MODERATE_ENABLE", false),
             cname_target: get("CNAME_TARGET", "cname.slugpost.com"),
@@ -404,6 +407,7 @@ mod tests {
             openrouter_base_url: "https://openrouter.ai/api".into(),
             opencode_api_key: "".into(),
             opencode_model: "muse-spark-1.3-contributor".into(),
+            opencode_third_model: "deepseek-v4.1-flash".into(),
             opencode_base_url: "https://opencode.ai/inference/go/openai/v1".into(),
             moderate_enable: true,
             cname_target: "cname.slugpost.com".into(),
