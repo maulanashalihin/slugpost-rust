@@ -54,7 +54,8 @@ pub async fn page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         total_users: total,
         queue_depth: depth,
         pending_count: mod_counts.0,
-        quarantined_count: mod_counts.1,
+        held_count: mod_counts.1,
+        quarantined_count: mod_counts.2,
         notice_kind,
         notice,
     });
@@ -106,7 +107,8 @@ pub async fn review(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         items,
         has_items,
         pending_count: counts.0,
-        quarantined_count: counts.1,
+        held_count: counts.1,
+        quarantined_count: counts.2,
         notice_kind,
         notice,
         csrf: ctx.csrf.clone(),
@@ -136,7 +138,7 @@ pub async fn approve(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>
     let status = p.moderation_status.clone();
     let done = match status.as_str() {
         "quarantined" => db::write(&pool, move |c| db::posts::restore(c, &pid)).await.unwrap_or(false),
-        "pending" => {
+        "pending" | "held" => {
             db::write(&pool, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
                 .await
                 .unwrap_or(false)
@@ -161,7 +163,7 @@ pub async fn purge(State(s): State<AppState>, ctx: Ctx, Path(id): Path<String>) 
     let Some(p) = row else {
         return redirect_with_flash(REVIEW_URL, "error", "Post not found.");
     };
-    if !["pending", "quarantined"].contains(&p.moderation_status.as_str()) {
+    if !["pending", "held", "quarantined"].contains(&p.moderation_status.as_str()) {
         return redirect_with_flash(REVIEW_URL, "info", "Only queued posts can be deleted here.");
     }
     let detail = format!("{}: {}", p.moderation_label, p.moderation_reason);

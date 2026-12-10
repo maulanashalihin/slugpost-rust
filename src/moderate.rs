@@ -202,6 +202,8 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
     };
     let mut reviewed = 0usize;
     let mut quarantined = 0usize;
+    // Per-tick action distribution (observability: is the model too lenient?).
+    let (mut n_approve, mut n_delete, mut n_hold) = (0usize, 0usize, 0usize);
     // Parallel calls in small chunks: fills the 5s tick without
     // hammering the gateway. A failed call stops further chunks this
     // tick (fail-soft: everything stays pending, retried next tick).
@@ -236,6 +238,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
             }
             reviewed += 1;
             if d.action == "delete" && d.action_confidence >= QUARANTINE_CONFIDENCE {
+                n_delete += 1;
                 let (pid, cat, reason) = (id.clone(), d.category.clone(), d.reason());
                 let pool3 = pool.clone();
                 let ok =
@@ -247,6 +250,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
                     audit::log(&rc.db_path, "moderate_quarantine", &id, &d.category, "", &d.reason());
                 }
             } else if d.action == "approve" {
+                n_approve += 1;
                 let pool3 = pool.clone();
                 let pid = id.clone();
                 let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
@@ -255,9 +259,25 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
                 if ok {
                     audit::log(&rc.db_path, "moderate_approve", &id, &d.category, "", &d.reason());
                 }
+            } else {
+                // hold / low-confidence delete: marked held (still public,
+                // human decides in /admin/review) so the worker reviews
+                // each post once instead of looping on it forever.
+                n_hold += 1;
+                let (pid, cat, reason) = (id.clone(), d.category.clone(), d.reason());
+                let pool3 = pool.clone();
+                let ok =
+                    db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "held", &cat, &reason))
+                        .await
+                        .unwrap_or(false);
+                if ok {
+                    audit::log(&rc.db_path, "moderate_hold", &id, &d.category, "", &d.reason());
+                }
             }
-            // hold / low-confidence delete: stays pending for a human.
         }
+    }
+    if reviewed > 0 {
+        tracing::info!(reviewed, quarantined, approve = n_approve, delete = n_delete, hold = n_hold, "moderation tick detail");
     }
     (reviewed, quarantined)
 }
@@ -410,7 +430,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn approve_verifies_and_hold_stays_pending() {
+    async fn approve_verifies() {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "clean-post", "my sourdough recipe");
         drop(conn);
@@ -424,7 +444,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn low_confidence_delete_is_hold() {
+    async fn low_confidence_delete_is_held() {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "maybe-spam", "check this link");
         drop(conn);
@@ -433,7 +453,25 @@ mod tests {
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
         let got = db::blocking(&p2, |c| db::posts::by_slug(c, "maybe-spam", "")).await.unwrap().unwrap();
-        assert_eq!(got.moderation_status, "pending", "stays for a human");
+        assert_eq!(got.moderation_status, "held", "marked once, human decides");
+        assert!(got.is_visible(9999999999), "held stays public");
+    }
+
+    #[tokio::test]
+    async fn held_posts_are_not_rereviewed() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "maybe-spam", "check this link");
+        drop(conn);
+        let url = fake_gateway("hold", 0.8, "adult_or_abuse", 0.7);
+        assert_eq!(review_once(&pool, &cfg_for(&url), 10).await, (1, 0));
+        // Second pass: nothing pending, worker idles (no API call needed,
+        // stub would only serve one request anyway).
+        let p2 = pool.clone();
+        let n = db::blocking(&p2, |c| db::posts::list_pending_moderation(c, 10))
+            .await
+            .map(|v| v.len())
+            .unwrap();
+        assert_eq!(n, 0, "held leaves the worker queue");
     }
 
     #[tokio::test]

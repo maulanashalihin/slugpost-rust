@@ -358,24 +358,24 @@ pub fn verify(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Admin review queue: pending first (anonymous first — highest abuse
-/// risk), then quarantined. Oldest first within each bucket.
+/// Admin review queue: pending first, then AI-held, then quarantined
+/// (anonymous first — highest abuse risk — oldest first in each bucket).
 pub fn list_review_queue(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<PostRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLS} FROM posts WHERE moderation_status IN ('pending','quarantined') \
-         ORDER BY CASE WHEN moderation_status='pending' THEN 0 ELSE 1 END, \
+        "SELECT {COLS} FROM posts WHERE moderation_status IN ('pending','held','quarantined') \
+         ORDER BY CASE WHEN moderation_status='pending' THEN 0 WHEN moderation_status='held' THEN 1 ELSE 2 END, \
          (author_id IS NULL) DESC, id ASC LIMIT ?"
     ))?;
     let rows = stmt.query_map(params![limit], map_row)?;
     rows.collect()
 }
 
-/// (pending, quarantined) counts for the admin dashboard.
-pub fn count_by_moderation(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
+/// (pending, held, quarantined) counts for the admin dashboard.
+pub fn count_by_moderation(conn: &Connection) -> rusqlite::Result<(i64, i64, i64)> {
     conn.query_row(
-        "SELECT COALESCE(SUM(moderation_status='pending'),0), COALESCE(SUM(moderation_status='quarantined'),0) FROM posts",
+        "SELECT COALESCE(SUM(moderation_status='pending'),0), COALESCE(SUM(moderation_status='held'),0), COALESCE(SUM(moderation_status='quarantined'),0) FROM posts",
         [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
 }
 
@@ -571,8 +571,8 @@ mod tests {
         assert_eq!(q.len(), 2);
         assert_eq!(q[0].slug, "q1");
         assert!(q[0].moderation_label.is_empty() && q[0].moderated_at.is_none());
-        let (pending, quarantined) = super::count_by_moderation(&c).unwrap();
-        assert_eq!((pending, quarantined), (2, 0));
+        let (pending, held, quarantined) = super::count_by_moderation(&c).unwrap();
+        assert_eq!((pending, held, quarantined), (2, 0, 0));
         // Quarantine hides the post everywhere is_visible matters.
         assert!(super::set_verdict(&c, &id1, "quarantined", "spam", "Bulk pharma links").unwrap());
         let got = super::by_id(&c, &id1).unwrap().unwrap();
@@ -583,8 +583,8 @@ mod tests {
         assert_eq!(q.len(), 2);
         assert_eq!(q[0].slug, "q2", "pending sorts before quarantined");
         assert_eq!(q[1].slug, "q1");
-        let (pending, quarantined) = super::count_by_moderation(&c).unwrap();
-        assert_eq!((pending, quarantined), (1, 1));
+        let (pending, held, quarantined) = super::count_by_moderation(&c).unwrap();
+        assert_eq!((pending, held, quarantined), (1, 0, 1));
         // Restore returns it to public; verdict history cleared.
         assert!(super::restore(&c, &id1).unwrap());
         let got = super::by_id(&c, &id1).unwrap().unwrap();

@@ -2,7 +2,7 @@
 <div class="mb-8 flex items-start justify-between gap-4 flex-wrap">
 <div>
 <h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">Review queue</h1>
-<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400"><%= pending_count %> pending · <%= quarantined_count %> quarantined · pending first, anonymous first</p>
+<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400"><%= pending_count %> pending · <%= held_count %> held for human · <%= quarantined_count %> quarantined · pending first, anonymous first</p>
 </div>
 <a href="/admin" class="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors">← Back to admin</a>
 </div>
@@ -11,7 +11,7 @@
 <% for item in items { %><li class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
 <div class="p-5 sm:p-6">
 <div class="flex items-center gap-2 flex-wrap">
-<% if item.moderation_status == "quarantined" { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400">quarantined</span><% } else { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400">pending</span><% } %>
+<% if item.moderation_status == "quarantined" { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400">quarantined</span><% } else if item.moderation_status == "held" { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-400">held</span><% } else { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400">pending</span><% } %>
 <% if item.is_anon { %><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">anonymous</span><% } %>
 <% if item.domain != "" { %><span class="text-[11px] text-neutral-500 dark:text-neutral-400"><%= item.domain %></span><% } %>
 <span class="ml-auto text-[11px] text-neutral-400 dark:text-neutral-500"><%= item.created_fmt %></span>

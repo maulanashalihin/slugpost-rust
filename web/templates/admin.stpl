@@ -2,7 +2,7 @@
 <div class="mb-8 flex items-start justify-between gap-4 flex-wrap">
 <div>
 <h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">Admin</h1>
-<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">users: <%= total_users %> · queue depth: <%= queue_depth %> · review: <%= pending_count %> pending, <%= quarantined_count %> quarantined</p>
+<p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">users: <%= total_users %> · queue depth: <%= queue_depth %> · review: <%= pending_count %> pending, <%= held_count %> held, <%= quarantined_count %> quarantined</p>
 </div>
 <a href="/admin/review" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-sm font-semibold hover:opacity-90 transition-opacity">Review queue →</a>
 </div>
