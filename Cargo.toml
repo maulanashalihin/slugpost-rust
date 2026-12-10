@@ -35,6 +35,10 @@ hex = "0.4.3"
 hmac = "0.12"
 bytes = "1.12.2"
 futures-core = "0.3.34"
+http = "1"
+hyper = { version = "1" }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

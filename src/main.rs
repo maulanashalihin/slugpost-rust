@@ -12,6 +12,7 @@ mod markdown;
 mod middleware;
 mod moderate;
 mod s3;
+mod serve;
 mod templates;
 mod validate;
 
@@ -169,8 +170,10 @@ async fn main() {
     // with_connect_info: without this, ConnectInfo<SocketAddr> is absent
     // and all direct (non-proxy) traffic shares one "unknown" rate-limit
     // bucket. Required for per-IP limiting + client_ip logging.
-    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal())
+    // serve::run mirrors axum::serve (auto h1/h2, graceful shutdown) but
+    // caps each connection's lifetime (see serve.rs: idle keep-alive
+    // connections once piled up to the fd limit).
+    serve::run(listener, app, serve::MAX_CONN_AGE, shutdown_signal())
         .await
         .unwrap();
     tracing::info!("bye");
