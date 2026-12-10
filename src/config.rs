@@ -85,6 +85,14 @@ pub struct Config {
     /// Decisions API base (no trailing path). Overridable for tests
     /// (fake HTTP stub) and endpoint migrations.
     pub openrouter_base_url: String,
+    /// Second brain (OpenCode Go gateway): server-side key consulted only
+    /// when the first reviewer is unsure (hold / low-confidence delete).
+    /// Empty = holds go straight to a human.
+    pub opencode_api_key: String,
+    /// Second-brain model (bare ID, no provider prefix).
+    pub opencode_model: String,
+    /// Second-brain endpoint base (no trailing path).
+    pub opencode_base_url: String,
     /// Master switch for the reviewer worker (MODERATE_ENABLE=0 pauses it).
     pub moderate_enable: bool,
     /// CNAME target shown in the domain setup UI (e.g. cname.slugpost.com).
@@ -181,6 +189,9 @@ impl Config {
                 .unwrap_or_default(),
             openrouter_model: get("OPENROUTER_MODEL", "respan/span-02"),
             openrouter_base_url: get("OPENROUTER_BASE_URL", "https://openrouter.ai/api"),
+            opencode_api_key: get("OPENCODE_API", ""),
+            opencode_model: get("OPENCODE_MODEL", "muse-spark-1.3-contributor"),
+            opencode_base_url: get("OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
             moderate_enable: get_bool("MODERATE_ENABLE", false),
             cname_target: get("CNAME_TARGET", "cname.slugpost.com"),
         }
@@ -207,6 +218,13 @@ impl Config {
     /// worker logs one line and skips, so keyless dev stays quiet.
     pub fn reviewer_enabled(&self) -> bool {
         self.moderate_enable && !self.openrouter_api_key.is_empty()
+    }
+
+    /// Second brain active: master switch on AND a second-brain key present.
+    /// Missing key is not a boot problem — holds just go to a human.
+    #[allow(dead_code)]
+    pub fn second_brain_enabled(&self) -> bool {
+        self.moderate_enable && !self.opencode_api_key.is_empty()
     }
 
     pub fn is_dev(&self) -> bool {
@@ -384,6 +402,9 @@ mod tests {
             openrouter_api_key: "".into(),
             openrouter_model: "respan/span-02".into(),
             openrouter_base_url: "https://openrouter.ai/api".into(),
+            opencode_api_key: "".into(),
+            opencode_model: "muse-spark-1.3-contributor".into(),
+            opencode_base_url: "https://opencode.ai/inference/go/openai/v1".into(),
             moderate_enable: true,
             cname_target: "cname.slugpost.com".into(),
             require_email_verification: true,
@@ -396,6 +417,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn second_brain_enabled_needs_switch_and_key() {
+        let mut c = test_cfg("dev", "log", "http://localhost:8081");
+        assert!(!c.second_brain_enabled(), "empty key means holds go to a human");
+        c.opencode_api_key = "oc_test".into();
+        assert!(c.second_brain_enabled());
+        c.moderate_enable = false;
+        assert!(!c.second_brain_enabled(), "switch off pauses the worker");
+    }
     #[test]
     fn reviewer_enabled_needs_switch_and_key() {
         let mut c = test_cfg("dev", "log", "http://localhost:8081");

@@ -5,6 +5,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+#[derive(Clone)]
 pub struct PostRow {
     pub id: String,
     pub slug: String,

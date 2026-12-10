@@ -17,6 +17,9 @@ use crate::{audit, config::Config, db};
 
 /// Locked-in reviewer decision model (OpenRouter ID).
 pub const DEFAULT_MODEL: &str = "respan/span-02";
+/// Second brain: tiebreaker chat model consulted only when the first
+/// reviewer is unsure (bare ID — the gateway takes no provider prefix).
+pub const SECOND_MODEL: &str = "muse-spark-1.3-contributor";
 /// Minimum confidence for auto-quarantine. Below this a `delete` verdict
 /// is treated as `hold` (stays pending, human decides).
 pub const QUARANTINE_CONFIDENCE: f64 = 0.95;
@@ -35,6 +38,8 @@ const MAX_CONTENT_CHARS: usize = 8000;
 /// Stable routing session for the Go gateway: plain server-side calls
 /// without it are rejected (MissingSessionID). One ID for the whole
 /// worker is correct — it is a single logical conversation.
+const SESSION_ID: &str = "slugpost-moderation-v1";
+
 /// Reviewer credentials + endpoint, cloned out of Config at boot.
 #[derive(Clone)]
 pub struct ReviewCfg {
@@ -43,6 +48,10 @@ pub struct ReviewCfg {
     pub model: String,
     pub base_url: String,
     pub site_url: String,
+    /// Second brain (tiebreaker for holds). Empty key = disabled.
+    pub oc_api_key: String,
+    pub oc_model: String,
+    pub oc_base_url: String,
     pub db_path: String,
 }
 
@@ -58,8 +67,19 @@ impl ReviewCfg {
             },
             base_url: c.openrouter_base_url.trim_end_matches('/').to_string(),
             site_url: c.base_url.trim_end_matches('/').to_string(),
+            oc_api_key: c.opencode_api_key.clone(),
+            oc_model: if c.opencode_model.trim().is_empty() {
+                SECOND_MODEL.to_string()
+            } else {
+                c.opencode_model.trim().to_string()
+            },
+            oc_base_url: c.opencode_base_url.trim_end_matches('/').to_string(),
             db_path: c.db_path.clone(),
         }
+    }
+
+    fn second_enabled(&self) -> bool {
+        self.enabled && !self.oc_api_key.is_empty()
     }
 }
 
@@ -137,6 +157,98 @@ fn get_choice(v: &serde_json::Value) -> Option<(String, f64)> {
     Some((choice, confidence))
 }
 
+/// Second-brain prompt: same policies as the first reviewer's questions
+/// (casino promos = delete, template SEO floods = hold) so both brains
+/// judge by the same bar.
+const SECOND_SYSTEM_PROMPT: &str = "You are the content moderator for SlugPost, a public publishing platform where anyone can publish instantly, including anonymous users. Review the submitted post and return a JSON verdict.\n\nPolicies — delete (auto-remove) when confident:\n1. gambling: online slots, togel/lottery, gacor/maxwin, deposit pulsa/QRIS, bookmaker links, casino reviews or bonus/promo pages with signup links, number predictions.\n2. spam: link farms, URL shortener layers, fake giveaways, phishing, fake bank/e-wallet login pages, malicious APKs.\n3. fraud: investment scams, illegal loans, account selling, crypto pumps, fake jobs asking for fees.\n4. csam: any sexual content involving minors — zero tolerance.\n5. drugs_weapons: sale, recipes, dealer contacts.\n6. malware: droppers, stealers, cracks/keygens with payloads.\nHold for human review (do NOT auto-delete): adult pornography, doxxing, hate speech, incitement to violence, mass copyright reuploads, template SEO floods, dangerous health/election hoaxes.\nApprove everything else, including opinions, criticism, marketing of legitimate businesses, and personal blogs.\n\nReturn ONLY this JSON object, no other text:\n{\"verdict\":\"approve\"|\"delete\"|\"hold\",\"category\":\"<one of the policy keys above, or other>\",\"confidence\":0.0-1.0,\"reason\":\"<one English sentence>\"}\nUse \"delete\" only when confidence >= 0.95 that the post violates a delete policy. When in doubt, \"hold\".";
+
+pub struct SecondVerdict {
+    pub verdict: String,
+    pub category: String,
+    pub confidence: f64,
+    pub reason: String,
+}
+
+/// Parse the second brain's reply. Tolerates code fences and surrounding
+/// prose; rejects unknown shapes (fail-closed: the post is held).
+fn parse_second_verdict(text: &str) -> Option<SecondVerdict> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&text[start..=end]).ok()?;
+    let verdict = v.get("verdict")?.as_str()?.trim().to_lowercase();
+    if !["approve", "delete", "hold"].contains(&verdict.as_str()) {
+        return None;
+    }
+    let confidence = v.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
+    let category: String = v
+        .get("category")
+        .and_then(|c| c.as_str())
+        .unwrap_or("other")
+        .chars()
+        .take(64)
+        .collect();
+    let reason: String =
+        v.get("reason").and_then(|r| r.as_str()).unwrap_or("").chars().take(500).collect();
+    Some(SecondVerdict { verdict, category, confidence, reason })
+}
+
+fn second_prompt(p: &db::posts::PostRow) -> String {
+    let body: String = p.content.chars().take(MAX_CONTENT_CHARS).collect();
+    format!(
+        "Title: {}\nFormat: {}\nAuthor: {}\nDomain: {}\nContent:\n{}",
+        p.title,
+        p.format,
+        if p.author_id.is_some() { "registered user" } else { "anonymous" },
+        if p.domain.is_empty() { "main site" } else { &p.domain },
+        body
+    )
+}
+
+async fn call_second_brain(
+    client: &reqwest::Client,
+    rc: &ReviewCfg,
+    user_text: &str,
+) -> Result<SecondVerdict, String> {
+    let url = format!("{}/chat/completions", rc.oc_base_url);
+    let text = client
+        .post(&url)
+        .bearer_auth(&rc.oc_api_key)
+        .header("x-opencode-session", SESSION_ID)
+        .json(&serde_json::json!({
+            "model": rc.oc_model,
+            "temperature": 0,
+            // Verdicts are short, but this model thinks before answering —
+            // the thinking shares the token budget, so keep headroom or the
+            // final content arrives null (fail-closed: held for a human).
+            "max_tokens": 1024,
+            // Skip the chain-of-thought: a JSON verdict needs none.
+            "reasoning_effort": "minimal",
+            "messages": [
+                {"role": "system", "content": SECOND_SYSTEM_PROMPT},
+                {"role": "user", "content": user_text},
+            ],
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !text.status().is_success() {
+        return Err(format!("second brain HTTP {}", text.status().as_u16()));
+    }
+    let v: serde_json::Value = text.json().await.map_err(|e| e.to_string())?;
+    let content = v
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| "second brain returned no content".to_string())?;
+    parse_second_verdict(&content).ok_or_else(|| "second brain unparseable".to_string())
+}
+
 async fn call_decisions(
     client: &reqwest::Client,
     rc: &ReviewCfg,
@@ -174,8 +286,142 @@ async fn call_decisions(
     Ok(Decision { action, action_confidence, category, category_confidence })
 }
 
-/// One review pass over the oldest pending posts. Never fails hard —
-/// errors are logged and retried next tick. Returns (reviewed, quarantined).
+/// Outcome of one post's review (aggregated per tick for the log line).
+#[derive(Default)]
+struct PostOutcome {
+    reviewed: bool,
+    quarantined: bool,
+    /// First-model failure: stop further chunks this tick (fail-soft).
+    /// Second-brain/DB failures leave just that post pending.
+    stop: bool,
+    approve: u32,
+    delete: u32,
+    hold: u32,
+    second_calls: u32,
+}
+
+/// Full pipeline for one post: fast decision model first; the second brain
+/// (chat model) only when the first is unsure. Never fails hard — errors
+/// leave the post pending for the next tick.
+async fn review_post(
+    pool: &db::Pool,
+    client: &reqwest::Client,
+    rc: &ReviewCfg,
+    post: db::posts::PostRow,
+) -> PostOutcome {
+    let state = review_state(&post);
+    let d = match call_decisions(client, rc, &state).await {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!("moderation: model call failed: {e}");
+            return PostOutcome { stop: true, ..Default::default() };
+        }
+    };
+    if !["approve", "delete", "hold"].contains(&d.action.as_str()) {
+        tracing::warn!(id = post.id.as_str(), "moderation: unknown action, left pending");
+        return PostOutcome { stop: true, ..Default::default() };
+    }
+    if d.action == "delete" && d.action_confidence >= QUARANTINE_CONFIDENCE {
+        let (pid, cat, reason) = (post.id.clone(), d.category.clone(), d.reason());
+        let pool3 = pool.clone();
+        let ok =
+            db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason))
+                .await
+                .unwrap_or(false);
+        if ok {
+            audit::log(&rc.db_path, "moderate_quarantine", &post.id, &d.category, "", &d.reason());
+            return PostOutcome { reviewed: true, quarantined: true, delete: 1, ..Default::default() };
+        }
+        return PostOutcome::default();
+    }
+    if d.action == "approve" {
+        let pool3 = pool.clone();
+        let pid = post.id.clone();
+        let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
+            .await
+            .unwrap_or(false);
+        if ok {
+            audit::log(&rc.db_path, "moderate_approve", &post.id, &d.category, "", &d.reason());
+            return PostOutcome { reviewed: true, approve: 1, ..Default::default() };
+        }
+        return PostOutcome::default();
+    }
+    // Unsure (hold / low-confidence delete): ask the second brain.
+    if !rc.second_enabled() {
+        return hold_post(pool, rc, &post, &d.category, &d.reason()).await;
+    }
+    let prompt = second_prompt(&post);
+    match call_second_brain(client, rc, &prompt).await {
+        Ok(v) if v.verdict == "delete" && v.confidence >= QUARANTINE_CONFIDENCE => {
+            let (pid, cat, reason) = (post.id.clone(), v.category.clone(), v.reason.clone());
+            let pool3 = pool.clone();
+            let ok = db::write(&pool3, move |c| {
+                db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason)
+            })
+            .await
+            .unwrap_or(false);
+            if ok {
+                audit::log(&rc.db_path, "moderate_quarantine", &post.id, &v.category, "2nd", &v.reason);
+                return PostOutcome {
+                    reviewed: true,
+                    quarantined: true,
+                    delete: 1,
+                    second_calls: 1,
+                    ..Default::default()
+                };
+            }
+            PostOutcome::default()
+        }
+        Ok(v) if v.verdict == "approve" => {
+            let pool3 = pool.clone();
+            let pid = post.id.clone();
+            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
+                .await
+                .unwrap_or(false);
+            if ok {
+                audit::log(&rc.db_path, "moderate_approve", &post.id, &v.category, "2nd", &v.reason);
+                return PostOutcome { reviewed: true, approve: 1, second_calls: 1, ..Default::default() };
+            }
+            PostOutcome::default()
+        }
+        Ok(v) => {
+            // Second brain also unsure: held with its real sentence.
+            let mut out = hold_post(pool, rc, &post, &v.category, &v.reason).await;
+            out.second_calls = 1;
+            out
+        }
+        Err(e) => {
+            // Second brain down: stay pending, retry next tick (don't burn
+            // the post into held without a real second opinion).
+            tracing::warn!("moderation: second brain failed: {e}");
+            PostOutcome::default()
+        }
+    }
+}
+
+/// Mark a post held (still public, human decides in /admin/review).
+async fn hold_post(
+    pool: &db::Pool,
+    rc: &ReviewCfg,
+    post: &db::posts::PostRow,
+    category: &str,
+    reason: &str,
+) -> PostOutcome {
+    let (pid, cat, rsn) = (post.id.clone(), category.to_string(), reason.to_string());
+    let pool3 = pool.clone();
+    let ok =
+        db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "held", &cat, &rsn))
+            .await
+            .unwrap_or(false);
+    if ok {
+        audit::log(&rc.db_path, "moderate_hold", &post.id, category, "", reason);
+        return PostOutcome { reviewed: true, hold: 1, ..Default::default() };
+    }
+    PostOutcome::default()
+}
+/// One review pass over the oldest pending posts. Fast decision model
+/// first, second brain only for unsure posts. Never fails hard — errors
+/// are logged and retried next tick. Returns (reviewed, quarantined).
 pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize, usize) {
     if !rc.enabled {
         return (0, 0);
@@ -187,7 +433,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
     if rows.is_empty() {
         return (0, 0);
     }
-    // Custom UA: the Go gateway asks clients to identify as the product,
+    // Custom UA: the gateways ask clients to identify as the product,
     // not a generic HTTP library (abuse monitoring).
     let client = match reqwest::Client::builder()
         .user_agent("slugpost-moderation/1.0")
@@ -203,9 +449,9 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
     let mut reviewed = 0usize;
     let mut quarantined = 0usize;
     // Per-tick action distribution (observability: is the model too lenient?).
-    let (mut n_approve, mut n_delete, mut n_hold) = (0usize, 0usize, 0usize);
-    // Parallel calls in small chunks: fills the 5s tick without
-    // hammering the gateway. A failed call stops further chunks this
+    let (mut n_approve, mut n_delete, mut n_hold, mut n_second) = (0usize, 0usize, 0usize, 0usize);
+    // Parallel posts in small chunks: fills the 5s tick without hammering
+    // the gateways. A failed first-model call stops further chunks this
     // tick (fail-soft: everything stays pending, retried next tick).
     let mut stop = false;
     for chunk in rows.chunks(MAX_CONCURRENT) {
@@ -214,70 +460,36 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
         }
         let mut set = tokio::task::JoinSet::new();
         for p in chunk {
+            let pool = pool.clone();
             let client = client.clone();
             let rc = rc.clone();
-            let state = review_state(p);
-            let id = p.id.clone();
-            set.spawn(async move { (id, call_decisions(&client, &rc, &state).await) });
+            let post = p.clone();
+            set.spawn(async move { review_post(&pool, &client, &rc, post).await });
         }
         while let Some(r) = set.join_next().await {
-            let Ok((id, res)) = r else {
+            let Ok(out) = r else {
                 continue;
             };
-            let d = match res {
-                Ok(d) => d,
-                Err(e) => {
-                    tracing::warn!("moderation: model call failed: {e}");
+            if !out.reviewed {
+                // First-model failure stops this tick (retry next tick).
+                // Second-brain/DB failures leave just that post pending.
+                if out.stop {
                     stop = true;
-                    continue;
                 }
-            };
-            if !["approve", "delete", "hold"].contains(&d.action.as_str()) {
-                tracing::warn!(id = id.as_str(), "moderation: unknown action, left pending");
                 continue;
             }
             reviewed += 1;
-            if d.action == "delete" && d.action_confidence >= QUARANTINE_CONFIDENCE {
-                n_delete += 1;
-                let (pid, cat, reason) = (id.clone(), d.category.clone(), d.reason());
-                let pool3 = pool.clone();
-                let ok =
-                    db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason))
-                        .await
-                        .unwrap_or(false);
-                if ok {
-                    quarantined += 1;
-                    audit::log(&rc.db_path, "moderate_quarantine", &id, &d.category, "", &d.reason());
-                }
-            } else if d.action == "approve" {
-                n_approve += 1;
-                let pool3 = pool.clone();
-                let pid = id.clone();
-                let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
-                    .await
-                    .unwrap_or(false);
-                if ok {
-                    audit::log(&rc.db_path, "moderate_approve", &id, &d.category, "", &d.reason());
-                }
-            } else {
-                // hold / low-confidence delete: marked held (still public,
-                // human decides in /admin/review) so the worker reviews
-                // each post once instead of looping on it forever.
-                n_hold += 1;
-                let (pid, cat, reason) = (id.clone(), d.category.clone(), d.reason());
-                let pool3 = pool.clone();
-                let ok =
-                    db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "held", &cat, &reason))
-                        .await
-                        .unwrap_or(false);
-                if ok {
-                    audit::log(&rc.db_path, "moderate_hold", &id, &d.category, "", &d.reason());
-                }
+            n_approve += out.approve as usize;
+            n_delete += out.delete as usize;
+            n_hold += out.hold as usize;
+            n_second += out.second_calls as usize;
+            if out.quarantined {
+                quarantined += 1;
             }
         }
     }
     if reviewed > 0 {
-        tracing::info!(reviewed, quarantined, approve = n_approve, delete = n_delete, hold = n_hold, "moderation tick detail");
+        tracing::info!(reviewed, quarantined, approve = n_approve, delete = n_delete, hold = n_hold, second = n_second, "moderation tick detail");
     }
     (reviewed, quarantined)
 }
@@ -290,7 +502,7 @@ pub async fn start(pool: db::Pool, cfg: Arc<Config>) {
         tracing::info!("moderation worker disabled (MODERATE_ENABLE=0 or OPENROUTER_API empty)");
         return;
     }
-    tracing::info!(model = rc.model.as_str(), "moderation worker started");
+    tracing::info!(model = rc.model.as_str(), second = rc.second_enabled(), "moderation worker started");
     let mut t = tokio::time::interval(Duration::from_secs(TICK_SECS));
     loop {
         t.tick().await;
@@ -317,53 +529,155 @@ mod tests {
             model: "test-model".into(),
             base_url: url.into(),
             site_url: "http://test".into(),
+            // Second brain off by default; second-brain tests opt in.
+            oc_api_key: "".into(),
+            oc_model: "test-model".into(),
+            oc_base_url: url.into(),
             db_path,
         }
     }
 
+    fn cfg_second(url: &str) -> ReviewCfg {
+        let mut rc = cfg_for(url);
+        rc.oc_api_key = "test-key-2".into();
+        rc
+    }
+
     /// Minimal stub: accepts one POST, answers a canned Decisions body.
     fn fake_gateway(action: &str, action_conf: f64, category: &str, cat_conf: f64) -> String {
-        fake_gateway_raw(&serde_json::json!({
+        fake_gateway_raw(&decisions_body(action, action_conf, category, cat_conf))
+    }
+
+    /// Minimal stub: serves each canned body to consecutive POSTs.
+    fn serve_bodies(bodies: Vec<String>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", ln.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for body in bodies {
+                let Ok((mut s, _)) = ln.accept() else {
+                    return;
+                };
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).is_err() {
+                        return;
+                    }
+                    let t = line.trim().to_lowercase();
+                    if let Some(v) = t.strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                    if t.is_empty() {
+                        break;
+                    }
+                }
+                let mut buf = vec![0u8; len];
+                if r.read_exact(&mut buf).is_err() {
+                    return;
+                }
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                if s.write_all(resp.as_bytes()).is_err() {
+                    return;
+                }
+            }
+        });
+        url
+    }
+
+    /// Minimal stub: accepts one POST, answers a raw body as-is.
+    fn fake_gateway_raw(body: &str) -> String {
+        serve_bodies(vec![body.to_string()])
+    }
+
+    /// Paired stub: first POST gets the Decisions body, second the chat body.
+    fn fake_pair(decisions_body: &str, chat_body: &str) -> String {
+        serve_bodies(vec![decisions_body.to_string(), chat_body.to_string()])
+    }
+
+    fn decisions_body(action: &str, action_conf: f64, category: &str, cat_conf: f64) -> String {
+        serde_json::json!({
             "model": "test-model",
             "answers": {
                 "action": {"type": "choice", "choice": action, "confidence": action_conf, "probabilities": {action: action_conf}},
                 "category": {"type": "choice", "choice": category, "confidence": cat_conf, "probabilities": {category: cat_conf}},
             },
             "usage": {"input_tokens": 10, "output_tokens": 0},
-        }).to_string())
+        })
+        .to_string()
     }
 
-    /// Minimal stub: accepts one POST, answers a raw body as-is.
-    fn fake_gateway_raw(body: &str) -> String {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", ln.local_addr().unwrap());
-        let body = body.to_string();
-        std::thread::spawn(move || {
-            let (mut s, _) = ln.accept().unwrap();
-            let mut r = BufReader::new(s.try_clone().unwrap());
-            let mut len = 0usize;
-            loop {
-                let mut line = String::new();
-                r.read_line(&mut line).unwrap();
-                let t = line.trim().to_lowercase();
-                if let Some(v) = t.strip_prefix("content-length:") {
-                    len = v.trim().parse().unwrap_or(0);
-                }
-                if t.is_empty() {
-                    break;
-                }
-            }
-            let mut buf = vec![0u8; len];
-            r.read_exact(&mut buf).unwrap();
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            s.write_all(resp.as_bytes()).unwrap();
-        });
-        url
+    #[test]
+    fn second_verdict_parsing_matrix() {
+        let v = parse_second_verdict(r#"{"verdict":"delete","category":"gambling","confidence":0.99,"reason":"Lottery."}"#).unwrap();
+        assert_eq!((v.verdict.as_str(), v.category.as_str()), ("delete", "gambling"));
+        let v = parse_second_verdict("```json\n{\"verdict\":\" Approve \",\"confidence\":2.0}\n```").unwrap();
+        assert_eq!(v.verdict, "approve");
+        assert_eq!(v.confidence, 1.0, "clamped");
+        assert!(parse_second_verdict(r#"{"verdict":"nuke"}"#).is_none());
+        assert!(parse_second_verdict("no json").is_none());
+    }
+
+    #[tokio::test]
+    async fn second_brain_approves_hold() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "held-post", "some promo text");
+        drop(conn);
+        let chat = serde_json::json!({"choices": [{"message": {"content": "{\"verdict\":\"approve\",\"category\":\"other\",\"confidence\":0.9,\"reason\":\"Harmless.\"}"}}]}).to_string();
+        let url = fake_pair(&decisions_body("hold", 0.8, "adult_or_abuse", 0.7), &chat);
+        let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
+        assert_eq!((n, q), (1, 0));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "held-post", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_status, "verified", "second brain breaks the tie");
+    }
+
+    #[tokio::test]
+    async fn second_brain_deletes_hold() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "held-spam", "togel deposit pulsa");
+        drop(conn);
+        let chat = serde_json::json!({"choices": [{"message": {"content": "{\"verdict\":\"delete\",\"category\":\"gambling\",\"confidence\":0.99,\"reason\":\"Lottery links.\"}"}}]}).to_string();
+        let url = fake_pair(&decisions_body("hold", 0.6, "gambling", 0.6), &chat);
+        let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
+        assert_eq!((n, q), (1, 1));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "held-spam", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_status, "quarantined");
+        assert_eq!(got.moderation_reason, "Lottery links.", "second brain writes the real sentence");
+    }
+
+    #[tokio::test]
+    async fn both_unsure_stays_held() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "unsure", "edgy satire post");
+        drop(conn);
+        let chat = serde_json::json!({"choices": [{"message": {"content": "{\"verdict\":\"hold\",\"category\":\"other\",\"confidence\":0.5,\"reason\":\"Needs human.\"}"}}]}).to_string();
+        let url = fake_pair(&decisions_body("hold", 0.7, "other", 0.6), &chat);
+        let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
+        assert_eq!((n, q), (1, 0));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "unsure", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_status, "held");
+    }
+
+    #[tokio::test]
+    async fn second_brain_down_stays_pending() {
+        // Stub serves only the Decisions answer; the second call fails
+        // (connection refused) → post stays pending for the next tick.
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "retry-me", "promo text");
+        drop(conn);
+        let url = fake_gateway("hold", 0.7, "other", 0.6);
+        assert_eq!(review_once(&pool, &cfg_second(&url), 10).await, (0, 0));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "retry-me", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_status, "pending");
     }
 
     #[test]

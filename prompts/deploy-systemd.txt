@@ -98,7 +98,7 @@ Steps:
      Google button hidden).
    - Behind Cloudflare/Caddy proxying: TRUST_PROXY=true.
    - AI moderation worker (runs on the server, never in dev):
-     OPENROUTER_API=<key> + OPENROUTER_MODEL=respan/span-02 + MODERATE_ENABLE=true. Dev default is off;
+     OPENROUTER_API=<key> + OPENROUTER_MODEL=respan/span-02 + MODERATE_ENABLE=true (+ OPENCODE_API=<go key> as second brain for holds, optional). Dev default is off;
      unit tests enable the worker explicitly, so nothing else is needed
      locally.
    The binary reads env from the environment; the systemd unit passes it.
