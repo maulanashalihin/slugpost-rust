@@ -14,6 +14,7 @@ Guidelines for AI coding agents working on this repository.
 
 ```
 src/main.rs        # entry: load config → validate → migrate → purge → serve + graceful shutdown
+src/serve.rs       # accept loop (mirrors axum::serve: auto h1/h2, ConnectInfo, graceful drain) + per-connection lifetime cap MAX_CONN_AGE=120s — axum never closes idle keep-alive, which piled to the fd limit Dec 2026
 src/config.rs      # env config (PORT, DB_PATH, BASE_URL, EMAIL_*, TRUST_PROXY, ACCESS_LOG, LOG_LEVEL, SLOW_QUERY_MS) + Problems()/format_problems() table on boot fail
 src/db.rs          # open + migrate + blocking() (reads) / write() (writes, single-writer thread) helpers (slow-query warn past threshold); Pool type (auto-sized to CPU, DB_POOL_SIZE overrides); REGISTERED list (drift-catch: every migrations/*.sql must be registered)
 src/db/<domain>.rs # users, sessions, resets, verifications, posts, domains, assets, ai_providers, jobs, purge — hand-written, ONE typed fn per query + test (dulak pattern, no codegen)
@@ -201,3 +202,6 @@ the agent generates MUST meet this bar:
 - Follow `prompts/*.txt` exactly (systemd or Docker, back up first, no scheduled local backup: litestream + pre-deploy snapshots only).
 - Migrations are embedded (rusqlite_migration) — no migrations folder on the server.
 - Static dir is copied along (hashed + manifest from build.rs).
+- Origin firewall (Dec 2026): ufw allows 80/443 ONLY from Cloudflare IPs (22 ranges × 2 ports = 44 rules; snapshots /root/cf-ips-v4.txt + /root/cf-ips-v6.txt). Direct-origin hits die in the kernel (zero fd cost). Never re-open with bare `ufw allow <port>/tcp`, never debug via direct-IP curl (times out by design). If unreachable via CF while healthy: re-fetch cloudflare.com/ips-v4+v6, diff vs snapshots, add/del rules. Localhost healthz unaffected (ufw allows loopback). First-deploy prompt (deploy-systemd step 10) sets this up.
+- Systemd unit carries LimitNOFILE=65536 (deploy-systemd step 8) — second layer under the serve.rs cap.
+- build.rs trap: dev-profile runs (test/clippy/dev) delete manifest.json + hashed files, and a later release build does NOT rerun build.rs (rerun-if-changed watches only sources) — if the manifest is missing after a release build, `touch build.rs` + rebuild release.

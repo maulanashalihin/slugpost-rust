@@ -97,7 +97,7 @@ async fn main() {
     };
     // Async mail queue (drains jobs.mail in the background, adaptive poll).
     tokio::spawn(jobs::start(pool.clone(), state.mail.clone()));
-    // AI moderation reviewer (30s ticks, no-op without OPENCODE_API).
+    // AI moderation reviewer (30s ticks, no-op without OPENROUTER_API).
     tokio::spawn(moderate::start(pool.clone(), state.cfg.clone()));
     // Hourly hygiene (v2 parity + token cleanup): promote due schedules,
     // delete expired posts/domains, purge expired sessions/tokens, then

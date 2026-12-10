@@ -2,24 +2,32 @@
 //! the reviewer quarantines afterwards).
 //!
 //! Design (locked plan): same Rust process (no new binary, no new runtime),
-//! direct SQLite access (no HTTP round-trip to our own API), OpenCode Go
-//! gateway for verdicts only. Auto-quarantine fires only on `delete` with
-//! confidence >= 0.95; everything else stays live until a human decides
-//! in /admin/review. The worker never fails the boot and never blocks
-//! request handlers — one task, 30s ticks, per-post timeout.
+//! direct SQLite access (no HTTP round-trip to our own API), OpenRouter
+//! Decisions API for typed verdicts only. Auto-quarantine fires only on
+//! `delete` with confidence >= 0.95; everything else stays live until a
+//! human decides in /admin/review. The worker never fails the boot and
+//! never blocks request handlers — one task, 30s ticks, per-post timeout.
+//! No prompt-and-parse: the decision model returns a typed action +
+//! category with probabilities (fail-closed: unparseable answers stay
+//! pending for a human).
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{audit, config::Config, db};
 
-/// Locked-in reviewer model (bare ID — the gateway takes no provider prefix).
-pub const DEFAULT_MODEL: &str = "muse-spark-1.3-contributor";
+/// Locked-in reviewer decision model (OpenRouter ID).
+pub const DEFAULT_MODEL: &str = "respan/span-02";
 /// Minimum confidence for auto-quarantine. Below this a `delete` verdict
 /// is treated as `hold` (stays pending, human decides).
 pub const QUARANTINE_CONFIDENCE: f64 = 0.95;
-/// Posts reviewed per tick (cost bound: posts here are few, API is cheap).
-const BATCH_LIMIT: i64 = 10;
-const TICK_SECS: u64 = 30;
+/// Posts reviewed per tick. Decision models answer fast and cost
+/// fractions of a cent per 1k posts; 50 posts × 12 ticks/min drains a
+/// 10k backlog in ~20 min instead of ~8h (old: 10 × 30s ticks).
+const BATCH_LIMIT: i64 = 50;
+const TICK_SECS: u64 = 5;
+/// Parallel model calls per tick (the gateway handles it; sequential
+/// 1-2s calls could never fill a 5s tick).
+const MAX_CONCURRENT: usize = 10;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
 /// Prompt cost guard: verdicts don't need the full body.
 const MAX_CONTENT_CHARS: usize = 8000;
@@ -27,8 +35,6 @@ const MAX_CONTENT_CHARS: usize = 8000;
 /// Stable routing session for the Go gateway: plain server-side calls
 /// without it are rejected (MissingSessionID). One ID for the whole
 /// worker is correct — it is a single logical conversation.
-const SESSION_ID: &str = "slugpost-moderation-v1";
-
 /// Reviewer credentials + endpoint, cloned out of Config at boot.
 #[derive(Clone)]
 pub struct ReviewCfg {
@@ -36,6 +42,7 @@ pub struct ReviewCfg {
     pub api_key: String,
     pub model: String,
     pub base_url: String,
+    pub site_url: String,
     pub db_path: String,
 }
 
@@ -43,100 +50,128 @@ impl ReviewCfg {
     pub fn from_cfg(c: &Config) -> Self {
         Self {
             enabled: c.reviewer_enabled(),
-            api_key: c.opencode_api_key.clone(),
-            model: if c.opencode_model.trim().is_empty() {
+            api_key: c.openrouter_api_key.clone(),
+            model: if c.openrouter_model.trim().is_empty() {
                 DEFAULT_MODEL.to_string()
             } else {
-                c.opencode_model.trim().to_string()
+                c.openrouter_model.trim().to_string()
             },
-            base_url: c.opencode_base_url.trim_end_matches('/').to_string(),
+            base_url: c.openrouter_base_url.trim_end_matches('/').to_string(),
+            site_url: c.base_url.trim_end_matches('/').to_string(),
             db_path: c.db_path.clone(),
         }
     }
 }
 
-pub struct Verdict {
-    pub verdict: String,
+/// Typed decision from the Decisions API: what to do + which policy fits.
+pub struct Decision {
+    pub action: String,
+    pub action_confidence: f64,
     pub category: String,
-    pub confidence: f64,
-    pub reason: String,
+    pub category_confidence: f64,
 }
 
-const SYSTEM_PROMPT: &str = "You are the content moderator for SlugPost, a public publishing platform where anyone can publish instantly, including anonymous users. Review the submitted post and return a JSON verdict.\n\nPolicies — delete (auto-remove) when confident:\n1. gambling: online slots, togel/lottery, gacor/maxwin, deposit pulsa/QRIS, bookmaker links, number predictions.\n2. spam: link farms, URL shortener layers, fake giveaways, phishing, fake bank/e-wallet login pages, malicious APKs.\n3. fraud: investment scams, illegal loans, account selling, crypto pumps, fake jobs asking for fees.\n4. csam: any sexual content involving minors — zero tolerance.\n5. drugs_weapons: sale, recipes, dealer contacts.\n6. malware: droppers, stealers, cracks/keygens with payloads.\nHold for human review (do NOT auto-delete): adult pornography, doxxing, hate speech, incitement to violence, mass copyright reuploads, SEO spam floods, dangerous health/election hoaxes.\nApprove everything else, including opinions, criticism, marketing of legitimate businesses, and personal blogs.\n\nReturn ONLY this JSON object, no other text:\n{\"verdict\":\"approve\"|\"delete\"|\"hold\",\"category\":\"<one of the policy keys above, or other>\",\"confidence\":0.0-1.0,\"reason\":\"<one English sentence>\"}\nUse \"delete\" only when confidence >= 0.95 that the post violates a delete policy. When in doubt, \"hold\".";
-
-/// Parse a model reply into a verdict. Tolerates code fences and
-/// surrounding prose; rejects unknown verdict shapes (fail-closed: the
-/// caller leaves the post pending for a human).
-pub fn parse_verdict(text: &str) -> Option<Verdict> {
-    let start = text.find('{')?;
-    let end = text.rfind('}')?;
-    if end <= start {
-        return None;
+impl Decision {
+    /// Human-readable reason stored in `moderation_reason` (the Decisions
+    /// API returns no prose, so we derive it from the typed answer).
+    fn reason(&self) -> String {
+        format!(
+            "action={} conf={:.2} category={} (cat_conf={:.2})",
+            self.action, self.action_confidence, self.category, self.category_confidence
+        )
     }
-    let v: serde_json::Value = serde_json::from_str(&text[start..=end]).ok()?;
-    let verdict = v.get("verdict")?.as_str()?.trim().to_lowercase();
-    if !["approve", "delete", "hold"].contains(&verdict.as_str()) {
-        return None;
-    }
-    let confidence = v.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
-    let category: String = v
-        .get("category")
-        .and_then(|c| c.as_str())
-        .unwrap_or("other")
-        .chars()
-        .take(64)
-        .collect();
-    let reason: String =
-        v.get("reason").and_then(|r| r.as_str()).unwrap_or("").chars().take(500).collect();
-    Some(Verdict { verdict, category, confidence, reason })
 }
 
-fn review_prompt(p: &db::posts::PostRow) -> String {
+/// State sent to the decision model: the post content to evaluate.
+/// Plain object (text only, no media) — accepted by every Decisions model.
+fn review_state(p: &db::posts::PostRow) -> serde_json::Value {
     let body: String = p.content.chars().take(MAX_CONTENT_CHARS).collect();
-    format!(
-        "Title: {}\nFormat: {}\nAuthor: {}\nDomain: {}\nContent:\n{}",
-        p.title,
-        p.format,
-        if p.author_id.is_some() { "registered user" } else { "anonymous" },
-        if p.domain.is_empty() { "main site" } else { &p.domain },
-        body
-    )
+    serde_json::json!({
+        "title": p.title,
+        "format": p.format,
+        "author": if p.author_id.is_some() { "registered user" } else { "anonymous" },
+        "domain": if p.domain.is_empty() { "main site" } else { &p.domain },
+        "content": body,
+    })
 }
 
-async fn call_model(client: &reqwest::Client, rc: &ReviewCfg, user_text: &str) -> Result<String, String> {
-    let url = format!("{}/chat/completions", rc.base_url);
-    let resp = client
+/// The two typed questions asked per post. `action` maps directly onto the
+/// moderation outcome; `category` fills the quarantine label. Criteria text
+/// mirrors the old chat prompt's policies (delete set vs hold set).
+fn questions() -> serde_json::Value {
+    serde_json::json!({
+        "action": {
+            "type": "choice",
+            "instructions": "What should happen to this post?",
+            "criteria": {
+                "approve": "Harmless: opinions, criticism, marketing of legitimate businesses, personal blogs.",
+                "delete": "Confident violation: gambling/slots/togel/gacor, spam/phishing/fake giveaways/link farms, fraud/scams/illegal loans, sexual content involving minors, drug/weapon sales or recipes, malware/cracks with payloads.",
+                "hold": "Suspect but uncertain, or needs human judgment: adult pornography, doxxing, hate speech, incitement to violence, mass copyright reposts, SEO spam floods, dangerous health/election hoaxes."
+            }
+        },
+        "category": {
+            "type": "choice",
+            "instructions": "Which policy category best fits this post?",
+            "criteria": {
+                "other": "Harmless or unclear, no policy violated.",
+                "gambling": "Online slots, togel/lottery, gacor/maxwin, deposit pulsa/QRIS, bookmaker links.",
+                "spam": "Link farms, URL shorteners, fake giveaways, phishing, fake login pages, malicious APKs.",
+                "fraud": "Investment scams, illegal loans, account selling, crypto pumps, fake jobs asking for fees.",
+                "csam": "Any sexual content involving minors.",
+                "drugs_weapons": "Drug/weapon sales, dealer contacts, recipes.",
+                "malware": "Droppers, stealers, cracks/keygens with payloads.",
+                "adult_or_abuse": "Adult pornography, doxxing, hate speech, incitement, mass reposts, spam floods, hoaxes."
+            }
+        }
+    })
+}
+
+/// Extract a `(choice, confidence)` pair from one Decisions answer.
+/// Fail-closed: missing/unknown shapes return None (post stays pending).
+fn get_choice(v: &serde_json::Value) -> Option<(String, f64)> {
+    let choice = v.get("choice")?.as_str()?.trim().to_lowercase();
+    let confidence = v.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
+    if choice.is_empty() {
+        return None;
+    }
+    Some((choice, confidence))
+}
+
+async fn call_decisions(
+    client: &reqwest::Client,
+    rc: &ReviewCfg,
+    state: &serde_json::Value,
+) -> Result<Decision, String> {
+    let url = format!("{}/alpha/decisions", rc.base_url);
+    let req = client
         .post(&url)
         .bearer_auth(&rc.api_key)
-        .header("x-opencode-session", SESSION_ID)
+        .header("HTTP-Referer", rc.site_url.as_str())
+        .header("X-Title", "SlugPost Moderation")
         .json(&serde_json::json!({
             "model": rc.model,
-            "temperature": 0,
-            // Verdicts are short, but this model thinks before answering —
-            // the thinking shares the token budget, so keep headroom or the
-            // final content arrives null (fail-closed: left pending).
-            "max_tokens": 1024,
-            // Skip the chain-of-thought: a JSON verdict needs none.
-            "reasoning_effort": "minimal",
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_text},
-            ],
-        }))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+            "state": state,
+            "questions": questions(),
+        }));
+    let resp = req.send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("reviewer HTTP {}", resp.status().as_u16()));
     }
     let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    v.get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
-        .and_then(|m| m.get("content"))
-        .and_then(|c| c.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "reviewer returned no content".to_string())
+    let answers = v.get("answers").ok_or_else(|| "reviewer returned no answers".to_string())?;
+    let (action, action_confidence) = answers
+        .get("action")
+        .and_then(get_choice)
+        .ok_or_else(|| "reviewer returned no action".to_string())?;
+    if !["approve", "delete", "hold"].contains(&action.as_str()) {
+        return Err(format!("unknown action {action}"));
+    }
+    let (category, category_confidence) = answers
+        .get("category")
+        .and_then(get_choice)
+        .map(|(c, p)| (c.chars().take(64).collect::<String>(), p))
+        .unwrap_or(("other".to_string(), 0.0));
+    Ok(Decision { action, action_confidence, category, category_confidence })
 }
 
 /// One review pass over the oldest pending posts. Never fails hard —
@@ -167,42 +202,62 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
     };
     let mut reviewed = 0usize;
     let mut quarantined = 0usize;
-    for p in &rows {
-        let prompt = review_prompt(p);
-        let text = match call_model(&client, rc, &prompt).await {
-            Ok(t) => t,
-            Err(e) => {
-                // Network/gateway down: stop this batch, retry next tick
-                // (per-post retry here would stall the worker N x timeout).
-                tracing::warn!("moderation: model call failed: {e}");
-                break;
-            }
-        };
-        let Some(v) = parse_verdict(&text) else {
-            tracing::warn!(id = p.id.as_str(), "moderation: unparseable verdict, left pending");
-            continue;
-        };
-        reviewed += 1;
-        let pool3 = pool.clone();
-        if v.verdict == "delete" && v.confidence >= QUARANTINE_CONFIDENCE {
-            let (id, cat, reason) = (p.id.clone(), v.category.clone(), v.reason.clone());
-            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &id, "quarantined", &cat, &reason))
-                .await
-                .unwrap_or(false);
-            if ok {
-                quarantined += 1;
-                audit::log(&rc.db_path, "moderate_quarantine", &p.id, &v.category, "", &v.reason);
-            }
-        } else if v.verdict == "approve" {
-            let id = p.id.clone();
-            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &id, "verified", "", ""))
-                .await
-                .unwrap_or(false);
-            if ok {
-                audit::log(&rc.db_path, "moderate_approve", &p.id, &v.category, "", &v.reason);
-            }
+    // Parallel calls in small chunks: fills the 5s tick without
+    // hammering the gateway. A failed call stops further chunks this
+    // tick (fail-soft: everything stays pending, retried next tick).
+    let mut stop = false;
+    for chunk in rows.chunks(MAX_CONCURRENT) {
+        if stop {
+            break;
         }
-        // hold / low-confidence delete: stays pending for a human.
+        let mut set = tokio::task::JoinSet::new();
+        for p in chunk {
+            let client = client.clone();
+            let rc = rc.clone();
+            let state = review_state(p);
+            let id = p.id.clone();
+            set.spawn(async move { (id, call_decisions(&client, &rc, &state).await) });
+        }
+        while let Some(r) = set.join_next().await {
+            let Ok((id, res)) = r else {
+                continue;
+            };
+            let d = match res {
+                Ok(d) => d,
+                Err(e) => {
+                    tracing::warn!("moderation: model call failed: {e}");
+                    stop = true;
+                    continue;
+                }
+            };
+            if !["approve", "delete", "hold"].contains(&d.action.as_str()) {
+                tracing::warn!(id = id.as_str(), "moderation: unknown action, left pending");
+                continue;
+            }
+            reviewed += 1;
+            if d.action == "delete" && d.action_confidence >= QUARANTINE_CONFIDENCE {
+                let (pid, cat, reason) = (id.clone(), d.category.clone(), d.reason());
+                let pool3 = pool.clone();
+                let ok =
+                    db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason))
+                        .await
+                        .unwrap_or(false);
+                if ok {
+                    quarantined += 1;
+                    audit::log(&rc.db_path, "moderate_quarantine", &id, &d.category, "", &d.reason());
+                }
+            } else if d.action == "approve" {
+                let pool3 = pool.clone();
+                let pid = id.clone();
+                let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
+                    .await
+                    .unwrap_or(false);
+                if ok {
+                    audit::log(&rc.db_path, "moderate_approve", &id, &d.category, "", &d.reason());
+                }
+            }
+            // hold / low-confidence delete: stays pending for a human.
+        }
     }
     (reviewed, quarantined)
 }
@@ -212,7 +267,7 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
 pub async fn start(pool: db::Pool, cfg: Arc<Config>) {
     let rc = ReviewCfg::from_cfg(&cfg);
     if !rc.enabled {
-        tracing::info!("moderation worker disabled (MODERATE_ENABLE=0 or OPENCODE_API empty)");
+        tracing::info!("moderation worker disabled (MODERATE_ENABLE=0 or OPENROUTER_API empty)");
         return;
     }
     tracing::info!(model = rc.model.as_str(), "moderation worker started");
@@ -241,18 +296,29 @@ mod tests {
             api_key: "test-key".into(),
             model: "test-model".into(),
             base_url: url.into(),
+            site_url: "http://test".into(),
             db_path,
         }
     }
 
-    /// Minimal stub: accepts one POST, answers a canned chat-completions body.
-    fn fake_gateway(verdict_json: &str) -> String {
+    /// Minimal stub: accepts one POST, answers a canned Decisions body.
+    fn fake_gateway(action: &str, action_conf: f64, category: &str, cat_conf: f64) -> String {
+        fake_gateway_raw(&serde_json::json!({
+            "model": "test-model",
+            "answers": {
+                "action": {"type": "choice", "choice": action, "confidence": action_conf, "probabilities": {action: action_conf}},
+                "category": {"type": "choice", "choice": category, "confidence": cat_conf, "probabilities": {category: cat_conf}},
+            },
+            "usage": {"input_tokens": 10, "output_tokens": 0},
+        }).to_string())
+    }
+
+    /// Minimal stub: accepts one POST, answers a raw body as-is.
+    fn fake_gateway_raw(body: &str) -> String {
         use std::io::{BufRead, BufReader, Read, Write};
         let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", ln.local_addr().unwrap());
-        // Real gateways return the verdict as a *string* inside content.
-        let content = serde_json::to_string(verdict_json).unwrap();
-        let body = format!("{{\"choices\":[{{\"message\":{{\"content\":{content}}}}}]}}");
+        let body = body.to_string();
         std::thread::spawn(move || {
             let (mut s, _) = ln.accept().unwrap();
             let mut r = BufReader::new(s.try_clone().unwrap());
@@ -281,24 +347,26 @@ mod tests {
     }
 
     #[test]
-    fn verdict_parsing_matrix() {
-        let v = parse_verdict(r#"{"verdict":"delete","category":"gambling","confidence":0.99,"reason":"Online slot links."}"#).unwrap();
-        assert_eq!((v.verdict.as_str(), v.category.as_str()), ("delete", "gambling"));
-        assert!((v.confidence - 0.99).abs() < 1e-9);
-        // Code fences + prose tolerated, verdict normalized.
-        let v = parse_verdict("Sure:\n```json\n{\"verdict\":\" Approve \",\"category\":\"x\",\"confidence\":2.0,\"reason\":\"ok\"}\n```").unwrap();
-        assert_eq!(v.verdict, "approve");
-        assert_eq!(v.confidence, 1.0, "clamped");
-        // Fail-closed: unknown verdict / no JSON / garbage.
-        assert!(parse_verdict(r#"{"verdict":"nuke","confidence":1.0}"#).is_none());
-        assert!(parse_verdict("no json here").is_none());
-        assert!(parse_verdict("{\"verdict\":}").is_none());
+    fn choice_parsing_matrix() {
+        let (c, p) = get_choice(&serde_json::json!({"type": "choice", "choice": " Delete ", "confidence": 0.99})).unwrap();
+        assert_eq!(c, "delete");
+        assert!((p - 0.99).abs() < 1e-9);
+        // Confidence clamps; empty choice fails closed.
+        let (_, p) = get_choice(&serde_json::json!({"choice": "approve", "confidence": 2.0})).unwrap();
+        assert_eq!(p, 1.0, "clamped");
+        assert!(get_choice(&serde_json::json!({"choice": "", "confidence": 1.0})).is_none());
+        assert!(get_choice(&serde_json::json!({"nope": 1})).is_none());
     }
 
     #[test]
-    fn prompt_names_policy_keys() {
-        for key in ["gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "hold"] {
-            assert!(SYSTEM_PROMPT.contains(key), "prompt must name {key}");
+    fn questions_name_action_and_policy_keys() {
+        let q = questions();
+        for key in ["action", "category"] {
+            assert!(q.get(key).is_some(), "questions must have {key}");
+        }
+        let text = q.to_string();
+        for key in ["approve", "delete", "hold", "gambling", "spam", "fraud", "csam", "drugs_weapons", "malware"] {
+            assert!(text.contains(key), "questions must name {key}");
         }
     }
 
@@ -332,7 +400,7 @@ mod tests {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "togel-gacor", "daftar togel online deposit pulsa");
         drop(conn);
-        let url = fake_gateway(r#"{"verdict":"delete","category":"gambling","confidence":0.99,"reason":"Lottery links."}"#);
+        let url = fake_gateway("delete", 0.99, "gambling", 0.91);
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 1));
         let p2 = pool.clone();
@@ -346,7 +414,7 @@ mod tests {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "clean-post", "my sourdough recipe");
         drop(conn);
-        let url = fake_gateway(r#"{"verdict":"approve","category":"other","confidence":0.9,"reason":"Harmless recipe."}"#);
+        let url = fake_gateway("approve", 0.9, "other", 0.8);
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
@@ -360,7 +428,7 @@ mod tests {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "maybe-spam", "check this link");
         drop(conn);
-        let url = fake_gateway(r#"{"verdict":"delete","category":"spam","confidence":0.6,"reason":"Unsure."}"#);
+        let url = fake_gateway("delete", 0.6, "spam", 0.55);
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
@@ -379,5 +447,30 @@ mod tests {
         let p2 = pool.clone();
         let got = db::blocking(&p2, |c| db::posts::by_slug(c, "untouched", "")).await.unwrap().unwrap();
         assert_eq!(got.moderation_status, "pending");
+    }
+
+    #[tokio::test]
+    async fn unparseable_answer_stays_pending() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "garbage", "hello");
+        drop(conn);
+        let url = fake_gateway_raw(r#"{"answers":{},"usage":{"input_tokens":1,"output_tokens":0}}"#);
+        assert_eq!(review_once(&pool, &cfg_for(&url), 10).await, (0, 0));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "garbage", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_status, "pending", "fail-closed for a human");
+    }
+
+    #[tokio::test]
+    async fn quarantine_stores_derived_reason() {
+        let (pool, conn) = db::testutil::test_pool();
+        pending_post(&conn, "togel-2", "daftar togel online deposit pulsa");
+        drop(conn);
+        let url = fake_gateway("delete", 0.99, "gambling", 0.91);
+        assert_eq!(review_once(&pool, &cfg_for(&url), 10).await, (1, 1));
+        let p2 = pool.clone();
+        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "togel-2", "")).await.unwrap().unwrap();
+        assert_eq!(got.moderation_label, "gambling");
+        assert!(got.moderation_reason.contains("action=delete"), "reason derived: {}", got.moderation_reason);
     }
 }

@@ -98,7 +98,7 @@ Steps:
      Google button hidden).
    - Behind Cloudflare/Caddy proxying: TRUST_PROXY=true.
    - AI moderation worker (runs on the server, never in dev):
-     OPENCODE_API=<go key> + MODERATE_ENABLE=true. Dev default is off;
+     OPENROUTER_API=<key> + OPENROUTER_MODEL=respan/span-02 + MODERATE_ENABLE=true. Dev default is off;
      unit tests enable the worker explicitly, so nothing else is needed
      locally.
    The binary reads env from the environment; the systemd unit passes it.
@@ -117,6 +117,7 @@ Steps:
    ExecStart=/opt/slugpost-rust/server
    Restart=on-failure
    RestartSec=5
+   LimitNOFILE=65536
    NoNewPrivileges=true
    AmbientCapabilities=CAP_NET_BIND_SERVICE
    CapabilityBoundingSet=CAP_NET_BIND_SERVICE
@@ -133,7 +134,34 @@ Steps:
    Migrations need no working dir — already embedded in the binary.
    Port 80 needs the two Capabilities lines: NoNewPrivileges=true
    strips file-based setcap, so AmbientCapabilities is the only way.
-   High ports work without them, but keep them — harmless.)
+   High ports work without them, but keep them — harmless.
+   LimitNOFILE=65536: Dec 2026 idle keep-alive connections piled to the
+   1024 default fd limit over ~47h (accept AND the DB pool failed, every
+   request hung). Second layer: src/serve.rs caps each connection at
+   MAX_CONN_AGE 120s.)
+ 9. Enable and start: `systemctl daemon-reload && systemctl enable --now slugpost-rust`.
+10. Firewall: the app port serves web traffic via Cloudflare, so allow
+    ONLY Cloudflare IPs — never bare `sudo ufw allow <port>/tcp` (that
+    re-exposes the origin: direct hits bypass Cloudflare AND can spoof
+    CF-Connecting-IP past the rate limiter when TRUST_PROXY=true):
+    ```
+    curl -s https://www.cloudflare.com/ips-v4 -o /tmp/cf-v4.txt
+    curl -s https://www.cloudflare.com/ips-v6 -o /tmp/cf-v6.txt
+    for r in $(cat /tmp/cf-v4.txt; echo; cat /tmp/cf-v6.txt); do
+      sudo ufw allow from $r to any port <port> proto tcp
+    done
+    ```
+    (Same loop for 443 if the origin ever terminates TLS. The `; echo;`
+    guards a missing trailing newline merging two ranges into one bad
+    rule — seen live Dec 2026.)
+    Save the fetched lists to /root/cf-ips-v4.txt + /root/cf-ips-v6.txt.
+    Verify: `ufw status numbered` shows no `ALLOW IN Anywhere` for the
+    port; direct `curl -H "Host: <domain>" http://<server-ip>/` from
+    outside must time out while `https://<domain>/` returns 200.
+    Localhost healthz is unaffected (ufw always allows loopback).
+    If the site ever goes unreachable via CF while the service is
+    healthy: re-fetch both lists, diff against the snapshots, add rules
+    for new ranges, delete removed ones.
 9. Enable and start: `systemctl daemon-reload && systemctl enable --now slugpost-rust`.
 10. If the port is not in UFW rules, allow it: `sudo ufw allow <port>/tcp`.
 11. Verify: curl http://localhost:<port>/healthz should return 200, and the
