@@ -105,8 +105,8 @@ fn questions() -> serde_json::Value {
             "instructions": "What should happen to this post?",
             "criteria": {
                 "approve": "Harmless: opinions, criticism, marketing of legitimate businesses, personal blogs.",
-                "delete": "Confident violation: gambling/slots/togel/gacor, spam/phishing/fake giveaways/link farms, fraud/scams/illegal loans, sexual content involving minors, drug/weapon sales or recipes, malware/cracks with payloads.",
-                "hold": "Suspect but uncertain, or needs human judgment: adult pornography, doxxing, hate speech, incitement to violence, mass copyright reposts, SEO spam floods, dangerous health/election hoaxes."
+                "delete": "Confident violation: gambling/slots/togel/gacor, casino reviews or bonus/promo pages with signup/deposit/bonus links, spam/phishing/fake giveaways/link farms, fraud/scams/illegal loans, sexual content involving minors, drug/weapon sales or recipes, malware/cracks with payloads.",
+                "hold": "Suspect but uncertain, or needs human judgment: adult pornography, doxxing, hate speech, incitement to violence, mass copyright reposts, template SEO floods (many near-identical tool-promo or 'what users ask' posts), dangerous health/election hoaxes."
             }
         },
         "category": {
@@ -114,7 +114,7 @@ fn questions() -> serde_json::Value {
             "instructions": "Which policy category best fits this post?",
             "criteria": {
                 "other": "Harmless or unclear, no policy violated.",
-                "gambling": "Online slots, togel/lottery, gacor/maxwin, deposit pulsa/QRIS, bookmaker links.",
+                "gambling": "Online slots, togel/lottery, gacor/maxwin, deposit pulsa/QRIS, bookmaker links, casino reviews and bonus/promo pages with signup links.",
                 "spam": "Link farms, URL shorteners, fake giveaways, phishing, fake login pages, malicious APKs.",
                 "fraud": "Investment scams, illegal loans, account selling, crypto pumps, fake jobs asking for fees.",
                 "csam": "Any sexual content involving minors.",
@@ -365,7 +365,7 @@ mod tests {
             assert!(q.get(key).is_some(), "questions must have {key}");
         }
         let text = q.to_string();
-        for key in ["approve", "delete", "hold", "gambling", "spam", "fraud", "csam", "drugs_weapons", "malware"] {
+        for key in ["approve", "delete", "hold", "gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "casino", "SEO"] {
             assert!(text.contains(key), "questions must name {key}");
         }
     }
