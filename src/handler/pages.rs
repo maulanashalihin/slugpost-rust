@@ -27,24 +27,35 @@ pub fn routes() -> Router<AppState> {
 const LEGAL_UPDATED: &str = "July 26, 2026";
 
 async fn about() -> impl IntoResponse {
-    Html(templates::s(templates::AboutT))
+    (STATIC_PAGE, Html(templates::s(templates::AboutT)))
 }
 
 async fn terms() -> impl IntoResponse {
-    Html(templates::s(templates::TermsT { updated: LEGAL_UPDATED.into() }))
+    (STATIC_PAGE, Html(templates::s(templates::TermsT { updated: LEGAL_UPDATED.into() })))
 }
 
 async fn privacy() -> impl IntoResponse {
-    Html(templates::s(templates::PrivacyT { updated: LEGAL_UPDATED.into() }))
+    (STATIC_PAGE, Html(templates::s(templates::PrivacyT { updated: LEGAL_UPDATED.into() })))
 }
 
 async fn docs(State(s): State<AppState>) -> impl IntoResponse {
-    Html(templates::s(templates::DocsT { base_url: s.cfg.base_url.clone() }))
+    (STATIC_PAGE, Html(templates::s(templates::DocsT { base_url: s.cfg.base_url.clone() })))
 }
+
+/// Cache policy for fully static pages (no user, no form, no per-request
+/// data): browsers may reuse for a day, and Cloudflare may serve HITs
+/// (`s-maxage` is the shared-cache signal). Dynamic HTML keeps the
+/// stack default (`private, no-store`) — the handler-set value wins.
+const STATIC_PAGE: [(header::HeaderName, &str); 1] =
+    [(header::CACHE_CONTROL, "public, max-age=86400, s-maxage=86400")];
 
 /// v2 kept /tos as a permanent redirect to /terms.
 async fn tos() -> impl IntoResponse {
-    (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, "/terms")], String::new())
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(header::LOCATION, "/terms"), STATIC_PAGE[0].clone()],
+        String::new(),
+    )
 }
 
 #[cfg(test)]
@@ -64,9 +75,13 @@ mod tests {
             let (s, b) = t.get(uri).await;
             assert!(s == StatusCode::OK && b.contains(needle), "{uri}: missing {needle}");
         }
+        // Static pages are edge-cacheable (shared-cache signal for CF HITs).
+        let (_, h, _) = t.get_full("/about").await;
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=86400, s-maxage=86400");
         // /tos is a permanent redirect to /terms (mirrors v2).
         let (s, h, _) = t.get_full("/tos").await;
         assert_eq!(s, StatusCode::MOVED_PERMANENTLY);
         assert_eq!(h.get("location").unwrap(), "/terms");
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=86400, s-maxage=86400");
     }
 }

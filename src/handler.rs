@@ -285,8 +285,14 @@ async fn favicon(State(s): State<AppState>) -> impl IntoResponse {
 
 async fn home(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
     let Some(dom) = ctx.domain.clone() else {
-        // Main app: the landing page.
-        return Html(templates::s(templates::LandingT)).into_response();
+        // Main app: the landing page. Fully static (no user, no form), so
+        // browsers and Cloudflare may cache it — custom-domain `/` below
+        // stays dynamic and keeps the stack's `private, no-store`.
+        return (
+            [(header::CACHE_CONTROL, "public, max-age=3600, s-maxage=3600")],
+            Html(templates::s(templates::LandingT)),
+        )
+            .into_response();
     };
     // Custom domain: homepage post when one is selected, else the
     // domain's public post index (never the main-app landing page).
@@ -509,10 +515,14 @@ mod tests {
     #[tokio::test]
     async fn cache_contract_machine_vs_html() {
         let mut t = testsupport::T::new(true);
-        // HTML pages: full CSP + private, no-store (personalized + CSRF forms).
+        // Static HTML entry points: shared-cacheable (no user, no form) so
+        // Cloudflare can serve HITs; the s-maxage is the edge signal.
         let (s, h, _) = t.get_full("/").await;
         assert_eq!(s, StatusCode::OK);
         assert!(h.get("content-security-policy").is_some(), "HTML must carry CSP");
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=3600, s-maxage=3600");
+        // Dynamic HTML pages: full CSP + private, no-store (personalized + CSRF forms).
+        let (_, h, _) = t.get_full("/login").await;
         assert_eq!(h.get("cache-control").unwrap(), "private, no-store");
         // Machine endpoints: minimal headers, no cookies, no CSP.
         for uri in ["/healthz", "/.well-known/security.txt", "/static/app.js", "/public/slugpost-icon-new-48.png", "/favicon.ico"] {
