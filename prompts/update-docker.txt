@@ -24,7 +24,7 @@ DEPLOY_PATH must be EMPTY (no local mods) or stop.
    the result for step 3.
 2. Zero-impact build (old container keeps serving): `git pull`,
    `docker build -t slugpost-rust:latest .` (askama + hashed assets +
-   release binary all build inside; a failed build fails HERE, before
+   release binary all build inside with huacnlee/cargo; a failed build fails HERE, before
    traffic moves — read the output, never assume success).
 3. Backup — ONLY if step 1 showed `migrations/*.sql` changes;
    code-only deploys skip this. The DB file is on the host

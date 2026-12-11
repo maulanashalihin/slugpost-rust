@@ -4,6 +4,11 @@
 # needs a newer rustc. MSRV floor stays declared in Cargo.toml.
 FROM rust:1-bookworm AS build
 WORKDIR /app
+# huacnlee/cargo fork (sama dengan lokal): drop-in `cargo`, self-GC,
+# fixed dirs. Guard + auto-update dimatikan untuk build container.
+ENV CARGO_FORK_AUTO_UPDATE=0
+RUN curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh -s -- --no-guard \
+  && cargo -V
 # Manifests + build inputs first, so dependency compilation is cached
 # across code-only rebuilds. sailfish reads web/templates at compile time and
 # build.rs reads web/static — both must be present for the cache build.

@@ -19,6 +19,8 @@
 # No .env file needed — config goes in as -e flags (see step 6).
 # Release build ~5-10 min on a small VPS on first deploy (compiles all
 # dependencies once; later builds reuse the cached dependency layer).
+# Builder Dockerfile installs the huacnlee/cargo fork (same as local,
+# self-GC) and gates with `cargo -V` before compiling.
 
 Deploy my slugpost-rust app on my VPS using Docker. Here are the details:
 
@@ -37,7 +39,8 @@ Steps:
    it to the container user (the image runs as non-root UID 65532):
    `mkdir -p /var/lib/slugpost-rust && chown -R 65532:65532 /var/lib/slugpost-rust`.
 5. Build the image: `docker build -t slugpost-rust:latest .`
-   (askama templates + hashed assets + release binary all build inside;
+   (askama templates + hashed assets + release binary all build inside
+   with huacnlee/cargo, same fork as local;
    needs network. A failed build fails HERE, before traffic moves —
    read the output, never assume success).
 6. Ask the user for the env values FIRST — do NOT silently default.
