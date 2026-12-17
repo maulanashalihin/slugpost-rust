@@ -133,6 +133,83 @@ pub fn set_default(conn: &mut Connection, id: &str, user_id: i64) -> rusqlite::R
     Ok(true)
 }
 
+/// Provenance for one hotlinked stock photo handed to the builder
+/// (see migrations/00021). `blocked` is the takedown switch: blocked
+/// URLs are excluded from future search results and rejected at
+/// builder publish time.
+pub struct ImageSourceRow {
+    pub url: String,
+    pub source_url: String,
+    pub creator: String,
+    pub license_name: String,
+    pub license_url: String,
+    pub source: String,
+    pub blocked: bool,
+}
+
+pub struct NewImageSource {
+    pub url: String,
+    pub source_url: String,
+    pub creator: String,
+    pub license_name: String,
+    pub license_url: String,
+    pub source: String,
+    pub width: i64,
+    pub height: i64,
+}
+
+fn map_image_row(r: &rusqlite::Row) -> rusqlite::Result<ImageSourceRow> {
+    Ok(ImageSourceRow {
+        url: r.get(0)?,
+        source_url: r.get(1)?,
+        creator: r.get(2)?,
+        license_name: r.get(3)?,
+        license_url: r.get(4)?,
+        source: r.get(5)?,
+        blocked: r.get::<_, i64>(8)? != 0,
+    })
+}
+
+const IMAGE_COLS: &str =
+    "url, source_url, creator, license_name, license_url, source, width, height, blocked";
+
+/// Record provenance for images handed to one user. Existing rows win
+/// (first recorder owns the audit trail); duplicates are ignored.
+pub fn record_image_sources(
+    conn: &mut Connection,
+    user_id: i64,
+    query: &str,
+    images: &[NewImageSource],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    for im in images {
+        tx.execute(
+            "INSERT OR IGNORE INTO ai_image_sources(url, source_url, creator, license_name, license_url, source, width, height, query, user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            params![im.url, im.source_url, im.creator, im.license_name, im.license_url, im.source, im.width, im.height, query, user_id],
+        )?;
+    }
+    tx.commit()
+}
+
+/// Provenance rows for the given URLs (any subset may be missing).
+pub fn image_sources_by_urls(conn: &Connection, urls: &[String]) -> rusqlite::Result<Vec<ImageSourceRow>> {
+    if urls.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = urls.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!("SELECT {IMAGE_COLS} FROM ai_image_sources WHERE url IN ({placeholders})");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(urls.iter()), map_image_row)?;
+    rows.collect()
+}
+
+/// All currently blocked (taken-down) image URLs, for result filtering.
+pub fn blocked_image_urls(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT url FROM ai_image_sources WHERE blocked=1")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +240,34 @@ mod tests {
         assert!(set_default(&mut c, "id-a", uid).unwrap());
         assert!(get(&c, "id-a", uid).unwrap().unwrap().is_default);
         assert!(!delete_owned(&c, "nope", uid).unwrap().0);
+    }
+
+    #[test]
+    fn image_source_provenance_and_blocked() {
+        let (_pool, mut c) = test_pool();
+        let uid = crate::db::users::create(&c, "img@t.id", "", "h").unwrap();
+        let mk = |url: &str| NewImageSource {
+            url: url.to_string(),
+            source_url: "https://source.test/x".into(),
+            creator: "Jane Doe".into(),
+            license_name: "CC BY 4.0".into(),
+            license_url: "https://creativecommons.org/licenses/by/4.0/".into(),
+            source: "Openverse".into(),
+            width: 800,
+            height: 600,
+        };
+        record_image_sources(&mut c, uid, "cats", &[mk("https://img.test/a.jpg"), mk("https://img.test/b.jpg")]).unwrap();
+        // Re-recording is idempotent (INSERT OR IGNORE on url).
+        record_image_sources(&mut c, uid, "cats", &[mk("https://img.test/a.jpg")]).unwrap();
+        let rows = image_sources_by_urls(&c, &["https://img.test/a.jpg".into(), "https://img.test/missing.jpg".into()]).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].creator, "Jane Doe");
+        assert!(!rows[0].blocked);
+        assert!(blocked_image_urls(&c).unwrap().is_empty());
+        // Takedown: flip blocked directly (admin action).
+        c.execute("UPDATE ai_image_sources SET blocked=1 WHERE url='https://img.test/a.jpg'", []).unwrap();
+        assert_eq!(blocked_image_urls(&c).unwrap(), vec!["https://img.test/a.jpg".to_string()]);
+        let rows = image_sources_by_urls(&c, &["https://img.test/a.jpg".into()]).unwrap();
+        assert!(rows[0].blocked);
     }
 }

@@ -990,6 +990,86 @@ fn builder_snapshot(css: &str, html: &str) -> String {
     format!("<style data-wb-page>\n{css}\n</style>\n{html}")
 }
 
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Extract absolute http(s) URLs from snapshot markup, in order of
+/// first appearance, deduped. Byte-scan bounded by ASCII delimiters.
+fn extract_urls(s: &str) -> Vec<String> {
+    let bytes = s.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i + 4 <= s.len() {
+        if s.get(i..).is_some_and(|rest| rest.starts_with("http://") || rest.starts_with("https://")) {
+            let mut j = i;
+            while j < bytes.len() && !matches!(bytes[j], b'"' | b'\'' | b' ' | b'\n' | b'\t' | b'\r' | b')' | b'>' | b'<') {
+                j += 1;
+            }
+            // Snapshot markup HTML-escapes attribute ampersands
+            // (&amp;); provenance URLs are stored raw. Unescape so
+            // lookup (and the blocked check) actually matches.
+            let u = s[i..j].replace("&amp;", "&");
+            if !out.iter().any(|x| x == &u) {
+                out.push(u);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// AI-fetched images (see /api/ai-images) embed license attribution at
+/// publish time; a blocked (taken-down) image URL rejects the publish.
+/// Returns Err(blocked_urls) when any embedded image is blocked.
+async fn apply_ai_image_credits(pool: &crate::db::Pool, snapshot: String) -> Result<String, Vec<String>> {
+    let urls = extract_urls(&snapshot);
+    if urls.is_empty() {
+        return Ok(snapshot);
+    }
+    let urls_q = urls.clone();
+    let rows = db::blocking(pool, move |c| db::ai::image_sources_by_urls(c, &urls_q))
+        .await
+        .unwrap_or_default();
+    if rows.is_empty() {
+        return Ok(snapshot);
+    }
+    let blocked: Vec<String> = rows.iter().filter(|r| r.blocked).map(|r| r.url.clone()).collect();
+    if !blocked.is_empty() {
+        return Err(blocked);
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for u in &urls {
+        if let Some(r) = rows.iter().find(|r| &r.url == u) {
+            let creator = if r.creator.is_empty() { "Unknown".to_string() } else { r.creator.clone() };
+            let who = if r.source_url.starts_with("http") {
+                format!("<a href=\"{}\">{}</a>", html_escape(&r.source_url), html_escape(&creator))
+            } else {
+                html_escape(&creator)
+            };
+            let lic = if r.license_url.starts_with("http") {
+                format!("<a href=\"{}\">{}</a>", html_escape(&r.license_url), html_escape(&r.license_name))
+            } else {
+                html_escape(&r.license_name)
+            };
+            parts.push(format!("{who} · {lic} · via {}", html_escape(&r.source)));
+        }
+    }
+    if parts.is_empty() {
+        return Ok(snapshot);
+    }
+    let footer = format!(
+        "\n<footer data-slugpost-ai-credits style=\"padding:1rem;font-size:.75rem;opacity:.7\">Photos: {}</footer>",
+        parts.join(" · ")
+    );
+    Ok(format!("{snapshot}{footer}"))
+}
+
 struct BuilderShell<'a> {
     ctx: &'a Ctx,
     s: &'a AppState,
@@ -1239,7 +1319,16 @@ async fn builder_publish(
     }
     let vis = apply_indexable(&p.visibility, &req.page);
     let fonts = if req.fonts.is_array() { req.fonts.to_string() } else { String::new() };
-    let snapshot = builder_snapshot(&req.css, &req.html);
+    let snapshot = match apply_ai_image_credits(&pool, builder_snapshot(&req.css, &req.html)).await {
+        Ok(s) => s,
+        Err(blocked) => {
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                &format!("{} image(s) were taken down and cannot be published. Remove them and try again.", blocked.len()),
+            )
+            .into_response();
+        }
+    };
     let pool = s.pool.clone();
     let id = p.id.clone();
     let slug_in_tx = new_slug.clone();
@@ -1337,10 +1426,20 @@ async fn elementor_publish(State(s): State<AppState>, ctx: Ctx, axum::Json(req):
         _ => "public".to_string(),
     };
     let uid = ctx.user.as_ref().map(|u| u.id);
+    let snapshot = match apply_ai_image_credits(&s.pool, builder_snapshot(&req.css, &req.html)).await {
+        Ok(s) => s,
+        Err(blocked) => {
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                &format!("{} image(s) were taken down and cannot be published. Remove them and try again.", blocked.len()),
+            )
+            .into_response();
+        }
+    };
     match do_publish(
         &s,
         PublishRequest {
-            content: builder_snapshot(&req.css, &req.html),
+            content: snapshot,
             slug,
             title,
             format: "builder".to_string(),
@@ -1875,6 +1974,21 @@ mod tests {
 
     fn body(slug: &str, extra: &str) -> String {
         format!("{{\"content\":\"# Hi\\n\\nbody\",\"slug\":\"{slug}\",\"format\":\"markdown\"{extra}}}")
+    }
+
+    #[test]
+    fn extract_urls_unescapes_ampersands() {
+        // Snapshot markup escapes & as &amp; in attributes; provenance
+        // lookup must see the raw URL or credits/blocked checks miss.
+        let html = r#"<img src="https://up.test/a.jpg?utm_source=x&amp;utm_campaign=y" alt="z"><img src='https://up.test/b.jpg'> text https://up.test/a.jpg?utm_source=x&amp;utm_campaign=y dup"#;
+        let urls = extract_urls(html);
+        assert_eq!(
+            urls,
+            vec![
+                "https://up.test/a.jpg?utm_source=x&utm_campaign=y".to_string(),
+                "https://up.test/b.jpg".to_string()
+            ]
+        );
     }
 
     #[test]

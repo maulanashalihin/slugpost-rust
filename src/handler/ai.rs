@@ -35,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/providers/{id}", put(update_provider).delete(delete_provider))
         .route("/api/ai/providers/{id}/default", post(set_default))
         .route("/api/ai/rewrite", post(rewrite))
+        .route("/api/ai-images", post(ai_images))
         .route("/api/ai/llm/models", get(llm_models))
         .route("/api/ai/llm/chat/completions", post(llm_chat_completions))
         .merge(authed)
@@ -692,6 +693,402 @@ async fn llm_chat_completions(
     (status, [(header::CONTENT_TYPE, ct)], text).into_response()
 }
 
+// --- AI stock image search (builder find_images) ---
+// External sources only: Openverse (primary, no key) with Wikimedia
+// Commons fallback. License allowlist is CC0 / public domain / CC BY
+// only — NC excluded (user pages are commercial), ND excluded (images
+// get cropped/resized), BY-SA excluded for now (share-alike ambiguity).
+// Results are hotlinked thumbnails; provenance rows are recorded so
+// published pages can carry attribution and takedowns can find them.
+
+#[derive(serde::Deserialize, Default)]
+struct AiImagesBody {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    count: Option<i64>,
+    #[serde(default)]
+    orientation: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct AiImageOut {
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    alt: String,
+    credit: String,
+    license: String,
+    source: String,
+}
+
+struct ImgCand {
+    url: String,
+    source_url: String,
+    creator: String,
+    license_name: String,
+    license_url: String,
+    source: String,
+    width: i64,
+    height: i64,
+    alt: String,
+}
+
+impl ImgCand {
+    fn credit(&self) -> String {
+        if self.creator.is_empty() {
+            self.license_name.clone()
+        } else {
+            format!("{} · {}", self.creator, self.license_name)
+        }
+    }
+
+    fn to_out(&self, fallback_alt: &str) -> AiImageOut {
+        AiImageOut {
+            url: self.url.clone(),
+            width: (self.width > 0).then_some(self.width),
+            height: (self.height > 0).then_some(self.height),
+            alt: if self.alt.is_empty() { fallback_alt.to_string() } else { self.alt.clone() },
+            credit: self.credit(),
+            license: self.license_name.clone(),
+            source: self.source.clone(),
+        }
+    }
+
+    fn to_new(&self) -> db::ai::NewImageSource {
+        db::ai::NewImageSource {
+            url: self.url.clone(),
+            source_url: self.source_url.clone(),
+            creator: self.creator.clone(),
+            license_name: self.license_name.clone(),
+            license_url: self.license_url.clone(),
+            source: self.source.clone(),
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
+fn orientation_ok(w: i64, h: i64, orientation: Option<&str>) -> bool {
+    if w <= 0 || h <= 0 {
+        return true;
+    }
+    match orientation {
+        Some("landscape") => (w as f64) > (h as f64) * 1.15,
+        Some("portrait") => (h as f64) > (w as f64) * 1.15,
+        Some("square") => (w as f64) <= (h as f64) * 1.15 && (h as f64) <= (w as f64) * 1.15,
+        _ => true,
+    }
+}
+
+fn parse_openverse(
+    v: &serde_json::Value,
+    want: usize,
+    orientation: Option<&str>,
+    blocked: &std::collections::HashSet<String>,
+) -> Vec<ImgCand> {
+    let mut out: Vec<ImgCand> = Vec::new();
+    let Some(results) = v.get("results").and_then(|r| r.as_array()) else {
+        return out;
+    };
+    for r in results {
+        if out.len() >= want {
+            break;
+        }
+        let lic_raw = r.get("license").and_then(|x| x.as_str()).unwrap_or("").to_ascii_lowercase();
+        let ver = r.get("license_version").and_then(|x| x.as_str()).unwrap_or("");
+        let (license_name, license_url) = match lic_raw.as_str() {
+            "cc0" => ("CC0".to_string(), "https://creativecommons.org/publicdomain/zero/1.0/".to_string()),
+            "pdm" => ("Public Domain".to_string(), "https://creativecommons.org/publicdomain/mark/1.0/".to_string()),
+            "by" => {
+                let v = if ver.is_empty() { "4.0" } else { ver };
+                (format!("CC BY {v}"), format!("https://creativecommons.org/licenses/by/{v}/"))
+            }
+            _ => continue,
+        };
+        let url = ["thumbnail", "url"]
+            .iter()
+            .filter_map(|k| r.get(*k).and_then(|x| x.as_str()))
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+        if url.is_empty() || blocked.contains(url) || out.iter().any(|o: &ImgCand| o.url == url) {
+            continue;
+        }
+        let w = r.get("width").and_then(|x| x.as_i64()).unwrap_or(0);
+        let h = r.get("height").and_then(|x| x.as_i64()).unwrap_or(0);
+        if !orientation_ok(w, h, orientation) {
+            continue;
+        }
+        let mut creator = r.get("creator").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        creator.truncate(80);
+        out.push(ImgCand {
+            url: url.to_string(),
+            source_url: r.get("foreign_landing_url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            creator,
+            license_name,
+            license_url,
+            source: "Openverse".into(),
+            width: w,
+            height: h,
+            alt: r.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string(),
+        });
+    }
+    out
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut intag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => intag = true,
+            '>' => intag = false,
+            _ if !intag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn parse_wikimedia(
+    v: &serde_json::Value,
+    want: usize,
+    orientation: Option<&str>,
+    blocked: &std::collections::HashSet<String>,
+) -> Vec<ImgCand> {
+    let mut out: Vec<ImgCand> = Vec::new();
+    let Some(pages) = v.pointer("/query/pages").and_then(|p| p.as_object()) else {
+        return out;
+    };
+    for page in pages.values() {
+        if out.len() >= want {
+            break;
+        }
+        let Some(info) = page.get("imageinfo").and_then(|a| a.as_array()).and_then(|a| a.first()) else {
+            continue;
+        };
+        let mime = info.get("mime").and_then(|x| x.as_str()).unwrap_or("");
+        if !mime.starts_with("image/") {
+            continue;
+        }
+        let meta = info.get("extmetadata");
+        let lic_name = meta
+            .and_then(|m| m.get("LicenseShortName"))
+            .and_then(|x| x.get("value"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let up = lic_name.to_ascii_uppercase();
+        let lic_ok = up.starts_with("CC0")
+            || up.starts_with("PUBLIC DOMAIN")
+            || (up.starts_with("CC BY") && !up.contains("-SA") && !up.contains("NC") && !up.contains("ND"));
+        if !lic_ok {
+            continue;
+        }
+        let url = ["thumburl", "url"]
+            .iter()
+            .filter_map(|k| info.get(*k).and_then(|x| x.as_str()))
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+        if url.is_empty() || blocked.contains(url) || out.iter().any(|o: &ImgCand| o.url == url) {
+            continue;
+        }
+        let w = info.get("width").and_then(|x| x.as_i64()).unwrap_or(0);
+        let h = info.get("height").and_then(|x| x.as_i64()).unwrap_or(0);
+        if !orientation_ok(w, h, orientation) {
+            continue;
+        }
+        let artist_raw = meta
+            .and_then(|m| m.get("Artist"))
+            .and_then(|x| x.get("value"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let mut creator = strip_tags(artist_raw);
+        creator.truncate(120);
+        out.push(ImgCand {
+            url: url.to_string(),
+            source_url: info.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            creator,
+            license_name: lic_name,
+            license_url: meta
+                .and_then(|m| m.get("LicenseUrl"))
+                .and_then(|x| x.get("value"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            source: "Wikimedia Commons".into(),
+            width: w,
+            height: h,
+            alt: page.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().to_string(),
+        });
+    }
+    out
+}
+
+fn ai_image_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent("slugpost-rust (+https://slugpost.com)")
+        .build()
+        .ok()
+}
+
+async fn fetch_openverse(
+    query: &str,
+    count: usize,
+    orientation: Option<&str>,
+    blocked: &std::collections::HashSet<String>,
+) -> Vec<ImgCand> {
+    let Some(client) = ai_image_client() else {
+        return Vec::new();
+    };
+    let Ok(mut url) = reqwest::Url::parse("https://api.openverse.org/v1/images/") else {
+        return Vec::new();
+    };
+    let page_size = (count * 3).clamp(1, 60);
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("license_type", "commercial")
+        .append_pair("filter_dead", "false")
+        .append_pair("page_size", &page_size.to_string())
+        .append_pair("fields", "url,thumbnail,width,height,title,license,license_version,creator,foreign_landing_url");
+    let Ok(resp) = client.get(url).send().await else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(v) = resp.json::<serde_json::Value>().await else {
+        return Vec::new();
+    };
+    parse_openverse(&v, count, orientation, blocked)
+}
+
+async fn fetch_wikimedia(
+    query: &str,
+    count: usize,
+    orientation: Option<&str>,
+    blocked: &std::collections::HashSet<String>,
+) -> Vec<ImgCand> {
+    let Some(client) = ai_image_client() else {
+        return Vec::new();
+    };
+    let Ok(mut url) = reqwest::Url::parse("https://commons.wikimedia.org/w/api.php") else {
+        return Vec::new();
+    };
+    let limit = (count * 3).clamp(1, 50);
+    url.query_pairs_mut()
+        .append_pair("action", "query")
+        .append_pair("format", "json")
+        .append_pair("generator", "search")
+        .append_pair("gsrsearch", &format!("{query} filetype:bitmap"))
+        .append_pair("gsrnamespace", "6")
+        .append_pair("gsrlimit", &limit.to_string())
+        .append_pair("prop", "imageinfo")
+        .append_pair("iiprop", "url|size|mime|extmetadata")
+        .append_pair("iiurlwidth", "1200");
+    let Ok(resp) = client.get(url).send().await else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(v) = resp.json::<serde_json::Value>().await else {
+        return Vec::new();
+    };
+    parse_wikimedia(&v, count, orientation, blocked)
+}
+
+/// Per-user sliding-window limit for the image search proxy (30/min):
+/// the endpoint spends our egress on external APIs, so it cannot be
+/// an anonymous or unbounded fetch oracle. Keyed by user (not IP) so
+/// it stays correct behind Cloudflare.
+fn ai_image_rate_ok(user_id: i64) -> bool {
+    use std::collections::{HashMap, VecDeque};
+    static HITS: OnceLock<Mutex<HashMap<i64, VecDeque<Instant>>>> = OnceLock::new();
+    let map = HITS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut g = map.lock().unwrap();
+    if g.len() > 1024 {
+        g.retain(|_, v| v.back().is_some_and(|t| t.elapsed() < Duration::from_secs(60)));
+    }
+    let entry = g.entry(user_id).or_default();
+    while entry.front().is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
+        entry.pop_front();
+    }
+    if entry.len() >= 30 {
+        return false;
+    }
+    entry.push_back(Instant::now());
+    true
+}
+
+fn ai_images_err(status: StatusCode, msg: &str) -> impl axum::response::IntoResponse {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        format!("{{\"images\":[],\"error\":{}}}", serde_json::Value::String(msg.to_string())),
+    )
+        .into_response()
+}
+
+async fn ai_images(
+    State(s): State<AppState>,
+    ctx: Ctx,
+    axum::Json(b): axum::Json<AiImagesBody>,
+) -> impl axum::response::IntoResponse {
+    let Ok(user_id) = uid(&ctx) else {
+        return ai_images_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+    };
+    let query = b.query.trim().to_string();
+    if query.is_empty() || query.chars().count() > 200 {
+        return ai_images_err(StatusCode::BAD_REQUEST, "query required (English keywords)").into_response();
+    }
+    if !ai_image_rate_ok(user_id) {
+        return ai_images_err(StatusCode::TOO_MANY_REQUESTS, "Image search rate limit exceeded. Wait a moment and try again.").into_response();
+    }
+    let count = b.count.unwrap_or(4).clamp(1, 8) as usize;
+    let orientation = match b.orientation.as_deref() {
+        Some(o @ ("landscape" | "portrait" | "square")) => Some(o),
+        _ => None,
+    };
+    let pool = s.pool.clone();
+    let blocked: std::collections::HashSet<String> = db::blocking(&pool, |c| db::ai::blocked_image_urls(c))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let mut cands = fetch_openverse(&query, count, orientation, &blocked).await;
+    if cands.len() < count {
+        let mut more = fetch_wikimedia(&query, count - cands.len(), orientation, &blocked).await;
+        for m in more.drain(..) {
+            if cands.len() >= count {
+                break;
+            }
+            if !cands.iter().any(|c| c.url == m.url) {
+                cands.push(m);
+            }
+        }
+    }
+    if cands.is_empty() {
+        return ai_images_err(StatusCode::OK, &format!("No openly licensed images found for “{query}”; try different English keywords.")).into_response();
+    }
+    let news: Vec<db::ai::NewImageSource> = cands.iter().map(|c| c.to_new()).collect();
+    let pool = s.pool.clone();
+    let q2 = query.clone();
+    let _ = db::write(&pool, move |c| db::ai::record_image_sources(c, user_id, &q2, &news)).await;
+    let images: Vec<AiImageOut> = cands.iter().map(|c| c.to_out(&query)).collect();
+    ([(header::CONTENT_TYPE, "application/json")], serde_json::json!({ "images": images }).to_string()).into_response()
+}
+
 /// Emit an SSE comment frame after this much downstream silence.
 const REWRITE_HEARTBEAT: Duration = Duration::from_secs(15);
 
@@ -1121,6 +1518,57 @@ mod tests {
             other => panic!("expected keepalive comment, got {other:?}"),
         }
         assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
+    }
+
+    #[test]
+    fn parse_openverse_license_allowlist() {
+        use super::parse_openverse;
+        let v: serde_json::Value = serde_json::json!({"results": [
+            {"url":"https://img.test/by.jpg","thumbnail":"https://img.test/by-thumb.jpg","width":800,"height":600,"title":"Cat","license":"by","license_version":"4.0","creator":"Jane","foreign_landing_url":"https://source.test/by"},
+            {"url":"https://img.test/nc.jpg","thumbnail":"","width":800,"height":600,"title":"NC","license":"by-nc","license_version":"4.0","creator":"Bo","foreign_landing_url":""},
+            {"url":"https://img.test/cc0.jpg","width":600,"height":800,"title":"Dog","license":"cc0","license_version":"1.0","creator":"","foreign_landing_url":"https://source.test/cc0"},
+            {"url":"https://img.test/sa.jpg","width":800,"height":600,"title":"SA","license":"by-sa","license_version":"4.0","creator":"Al","foreign_landing_url":""}
+        ]});
+        let blocked = std::collections::HashSet::new();
+        let out = parse_openverse(&v, 8, None, &blocked);
+        assert_eq!(out.len(), 2, "only CC BY and CC0 pass the allowlist");
+        assert_eq!(out[0].url, "https://img.test/by-thumb.jpg", "thumbnail preferred over original");
+        assert_eq!(out[0].credit(), "Jane · CC BY 4.0");
+        assert_eq!(out[1].license_name, "CC0");
+        // Blocked URLs and orientation filter both apply.
+        let mut blocked = std::collections::HashSet::new();
+        blocked.insert("https://img.test/by-thumb.jpg".to_string());
+        let out = parse_openverse(&v, 8, Some("portrait"), &blocked);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].url, "https://img.test/cc0.jpg");
+    }
+
+    #[test]
+    fn parse_wikimedia_license_allowlist() {
+        use super::parse_wikimedia;
+        let v: serde_json::Value = serde_json::json!({"query":{"pages":{
+            "1":{"title":"File:A.jpg","imageinfo":[{"url":"https://up.test/a.jpg","thumburl":"https://up.test/a-800.jpg","width":1200,"height":900,"mime":"image/jpeg","extmetadata":{"LicenseShortName":{"value":"CC BY 4.0"},"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"},"Artist":{"value":"<a href=\"#\">Jane Doe</a>"}}}]},
+            "2":{"title":"File:B.jpg","imageinfo":[{"url":"https://up.test/b.jpg","width":1200,"height":900,"mime":"image/jpeg","extmetadata":{"LicenseShortName":{"value":"CC BY-SA 4.0"},"Artist":{"value":"Bo"}}}]},
+            "3":{"title":"File:C.jpg","imageinfo":[{"url":"https://up.test/c.jpg","thumburl":"https://up.test/c-800.jpg","width":900,"height":1200,"mime":"image/png","extmetadata":{"LicenseShortName":{"value":"CC0 1.0"},"Artist":{"value":"<b>Al</b> &amp; Co"}}}]},
+            "4":{"title":"File:D.jpg","imageinfo":[{"url":"https://up.test/d.jpg","width":900,"height":900,"mime":"image/jpeg","extmetadata":{"LicenseShortName":{"value":"CC BY-NC 4.0"},"Artist":{"value":"Dee"}}}]}
+        }}});
+        let blocked = std::collections::HashSet::new();
+        let out = parse_wikimedia(&v, 8, None, &blocked);
+        assert_eq!(out.len(), 2, "CC BY-SA and CC BY-NC are excluded");
+        assert_eq!(out[0].url, "https://up.test/a-800.jpg", "thumburl preferred");
+        assert_eq!(out[0].creator, "Jane Doe", "artist HTML stripped");
+        assert_eq!(out[1].creator, "Al & Co", "entities decoded");
+        assert_eq!(out[1].license_name, "CC0 1.0");
+    }
+
+    #[tokio::test]
+    async fn ai_images_auth_and_validation() {
+        let mut t = testsupport::T::new(true);
+        let (s, _, b) = t.post_json("/api/ai-images", "{\"query\":\"cats\"}").await;
+        assert!(s == StatusCode::UNAUTHORIZED && b.contains("authentication required"), "{b}");
+        let mut t = testsupport::T::login("imgs@t.id").await;
+        let (s, _, b) = t.post_json("/api/ai-images", "{}").await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("query required"), "{b}");
     }
 
     #[tokio::test]

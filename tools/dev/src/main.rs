@@ -541,6 +541,7 @@ fn cmd_js(root: &Path) -> i32 {
             "--jsx=automatic",
             "--alias:@=./web/assets/vendor/builder",
             "--define:import.meta.env.DEV=false",
+            "--define:import.meta.env.SLUGPOST_AI_IMAGES=true",
             "--define:import.meta.env.BASE_URL=\"/\"",
             "--outfile=web/static/builder.js",
         ])

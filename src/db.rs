@@ -145,6 +145,7 @@ pub const REGISTERED: &[&str] = &[
     "00018_hot_path_indexes.sql",
     "00019_posts_builder_doc.sql",
     "00020_posts_moderation.sql",
+    "00021_ai_image_sources.sql",
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
@@ -172,6 +173,7 @@ static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("../migrations/00018_hot_path_indexes.sql")),
         M::up(include_str!("../migrations/00019_posts_builder_doc.sql")),
         M::up(include_str!("../migrations/00020_posts_moderation.sql")),
+        M::up(include_str!("../migrations/00021_ai_image_sources.sql")),
     ])
 });
 

@@ -22,9 +22,13 @@ export interface ImageQuery {
   orientation?: 'landscape' | 'portrait' | 'square'
 }
 
-export const canFetchImages = import.meta.env.DEV
+// True in the original Vite dev server and in the SlugPost build
+// (esbuild define SLUGPOST_AI_IMAGES — the Rust server implements
+// the same /api/ai-images contract with Openverse/Wikimedia).
+export const canFetchImages = import.meta.env.DEV || import.meta.env.SLUGPOST_AI_IMAGES
 export const DEV_ONLY = 'Görsel indirme yalnızca geliştirme sunucusunda çalışır.'
 const ENDPOINT = `${import.meta.env.BASE_URL}api/ai-images`
+const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content
 
 const parse = (status: number, text: string): ImageResult => {
   try {
@@ -42,6 +46,8 @@ export function fetchImagesSync(q: ImageQuery): ImageResult {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', ENDPOINT, false)
     xhr.setRequestHeader('content-type', 'application/json')
+    const csrf = csrfToken()
+    if (csrf) xhr.setRequestHeader('x-csrf-token', csrf)
     xhr.send(JSON.stringify(q))
     return parse(xhr.status, xhr.responseText)
   } catch (e) {
@@ -58,7 +64,8 @@ export interface ImageJob {
 export function startImageJob(query: ImageQuery): ImageJob {
   const job: ImageJob = { query, done: false, value: { images: [] } }
   if (!canFetchImages) return Object.assign(job, { done: true, value: { images: [], error: DEV_ONLY } })
-  fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(query) })
+  const csrf = csrfToken()
+  fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json', ...(csrf ? { 'x-csrf-token': csrf } : {}) }, body: JSON.stringify(query) })
     .then(async (r) => parse(r.status, await r.text()))
     .catch((e: Error) => ({ images: [], error: `Görsel servisine ulaşılamadı: ${e.message}` }))
     .then((v) => Object.assign(job, { done: true, value: v }))
