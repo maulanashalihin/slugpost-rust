@@ -23,8 +23,15 @@ pub fn routes() -> Router<AppState> {
 
 /// Same edge-cache policy as the static pages (see pages.rs): blog
 /// content only changes at deploy time, when the deploy purges it.
+/// Dev gets no-store instead, so template/content edits are visible
+/// on a plain refresh (a cached day-old page looks like a lost edit).
 const STATIC_PAGE: [(header::HeaderName, &str); 1] =
     [(header::CACHE_CONTROL, "public, max-age=86400, s-maxage=86400")];
+const DEV_PAGE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
+
+fn page_cache(s: &AppState) -> [(header::HeaderName, &str); 1] {
+    if s.cfg.env == "prod" { STATIC_PAGE } else { DEV_PAGE }
+}
 
 #[derive(Clone)]
 struct PostMeta {
@@ -181,7 +188,7 @@ async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
         "blog",
         templates::s(templates::BlogIndexT { featured, has_featured, posts: rest, has_posts }),
     );
-    (STATIC_PAGE, Html(body)).into_response()
+    (page_cache(&s), Html(body)).into_response()
 }
 
 async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> Response {
@@ -218,7 +225,7 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         "blog",
         frag,
     );
-    (STATIC_PAGE, Html(page)).into_response()
+    (page_cache(&s), Html(page)).into_response()
 }
 
 #[cfg(test)]

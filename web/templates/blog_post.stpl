@@ -17,6 +17,13 @@ All articles</a>
 </div>
 <h1 class="mt-4 text-4xl sm:text-[2.75rem] font-bold tracking-tight leading-[1.1] text-neutral-900 dark:text-white"><%= title %></h1>
 <p class="mt-5 text-xl text-neutral-600 dark:text-neutral-300 leading-relaxed"><%= description %></p>
+<div class="mt-7 flex items-center gap-3">
+<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slugpost-600 text-sm font-bold text-white" aria-hidden="true">M</div>
+<div>
+<p class="text-sm font-semibold text-neutral-900 dark:text-white"><a href="https://fondasi.dev" target="_blank" rel="noopener" class="hover:text-slugpost-600 dark:hover:text-slugpost-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slugpost-500 rounded-sm">Maulana Shalihin</a></p>
+<p class="text-sm text-neutral-500 dark:text-neutral-400">Performance &amp; security engineering</p>
+</div>
+</div>
 <hr class="mt-8 border-neutral-200 dark:border-white/[0.08]"/>
 <article class="blog-article mt-8"><%- html_content %></article>
 <div class="mt-14 flex items-center gap-4 border-t border-neutral-200 dark:border-white/[0.08] pt-8">
