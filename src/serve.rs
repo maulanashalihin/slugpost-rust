@@ -24,10 +24,39 @@ use hyper_util::{
 use tokio::{net::TcpListener, sync::Notify, task::JoinSet};
 use tower::{Service, ServiceExt};
 
-/// Max lifetime of one TCP connection in production. Idle keep-alive
-/// hoarders are reaped; active requests comfortably fit (slowest legit
-/// traffic is ~1s, uploads stream for seconds).
+/// Idle window for one TCP connection: a connection is reaped when
+/// it has been idle (no new request started) for this long. It is a
+/// DEADLINE, not a lifetime cap — every request pushes it out, and
+/// `/api/ai/*` requests push it out by LONG_ROUTE_GRACE instead, so
+/// minute-long AI streams are never cut mid-flight while idle
+/// keep-alive hoarders still disappear within minutes.
 pub const MAX_CONN_AGE: Duration = Duration::from_secs(120);
+
+/// Reap deadline granted to long-streaming AI routes (generations
+/// legitimately run for minutes; the upstream client times out at
+/// 300s, so 420s covers a full generation plus headroom).
+const LONG_ROUTE_GRACE: Duration = Duration::from_secs(420);
+
+#[derive(Debug)]
+struct ConnDeadline {
+    at: std::sync::Mutex<tokio::time::Instant>,
+}
+
+impl ConnDeadline {
+    fn new(at: tokio::time::Instant) -> Self {
+        Self { at: std::sync::Mutex::new(at) }
+    }
+    fn deadline(&self) -> tokio::time::Instant {
+        *self.at.lock().unwrap()
+    }
+    fn extend(&self, by: Duration) {
+        let mut g = self.at.lock().unwrap();
+        let until = tokio::time::Instant::now() + by;
+        if until > *g {
+            *g = until;
+        }
+    }
+}
 
 /// Serve `app` on `listener` until `shutdown` resolves, then drain
 /// in-flight connections gracefully (each still bounded by `max_age`,
@@ -55,10 +84,19 @@ pub async fn run(
         // injects — reconstructed here because axum keeps its IncomingStream
         // wrapper private.
         // `poll_ready` is trivially ready for IntoMakeService, so call directly.
+        let deadline_state = Arc::new(ConnDeadline::new(tokio::time::Instant::now() + max_age));
+        let dl = deadline_state.clone();
         let tower_svc = <axum::routing::IntoMakeService<Router> as Service<()>>::call(&mut make_svc, ())
             .await
             .unwrap_or_else(|e: Infallible| match e {})
             .map_request(move |req: Request<Incoming>| {
+                // Activity pushes the reap deadline out; long-streaming
+                // AI routes get the grace window.
+                if req.uri().path().starts_with("/api/ai/") {
+                    dl.extend(LONG_ROUTE_GRACE);
+                } else {
+                    dl.extend(max_age);
+                }
                 let mut req = req.map(Body::new);
                 req.extensions_mut().insert(ConnectInfo(addr));
                 req
@@ -70,23 +108,32 @@ pub async fn run(
             let conn =
                 builder.serve_connection_with_upgrades(TokioIo::new(stream), hyper_svc);
             tokio::pin!(conn);
-            let task = async {
+            let shutdown = done.notified();
+            tokio::pin!(shutdown);
+            loop {
+                let deadline = deadline_state.deadline();
                 tokio::select! {
                     res = &mut conn => {
                         if let Err(e) = res {
                             tracing::trace!("connection {addr} serve error: {e:#}");
                         }
+                        break;
                     }
-                    _ = done.notified() => {
+                    _ = &mut shutdown => {
                         conn.as_mut().graceful_shutdown();
                         if let Err(e) = (&mut conn).await {
                             tracing::trace!("connection {addr} drain error: {e:#}");
                         }
+                        break;
+                    }
+                    _ = tokio::time::sleep_until(deadline) => {
+                        if tokio::time::Instant::now() >= deadline_state.deadline() {
+                            tracing::debug!("connection {addr} reaped (idle past reap deadline)");
+                            break;
+                        }
+                        // Deadline was extended by a new request; wait again.
                     }
                 }
-            };
-            if tokio::time::timeout(max_age, task).await.is_err() {
-                tracing::debug!("connection {addr} reaped after {max_age:?}");
             }
         });
     }

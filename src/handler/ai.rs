@@ -1,4 +1,5 @@
 use std::{
+    future::Future,
     pin::Pin,
     sync::{Mutex, OnceLock},
     task::{Context, Poll},
@@ -678,6 +679,9 @@ async fn llm_chat_completions(
     (status, [(header::CONTENT_TYPE, ct)], text).into_response()
 }
 
+/// Emit an SSE comment frame after this much downstream silence.
+const REWRITE_HEARTBEAT: Duration = Duration::from_secs(15);
+
 /// Normalized SSE frames we emit: `{"delta":"…"}`, `{"error":"…"}`, `[DONE]`.
 struct RewriteStream {
     inner: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>>,
@@ -689,12 +693,21 @@ struct RewriteStream {
     /// Upstream exhausted and buffer drained: emit one [DONE], then end.
     closing: bool,
     closed: bool,
+    /// Heartbeat timer: emits an SSE comment when no frame has been
+    /// sent downstream for REWRITE_HEARTBEAT (e.g. long model reasoning
+    /// before the first token) so idle timeouts in proxies/edge
+    /// terminate the response instead of cutting the stream.
+    idle: Pin<Box<tokio::time::Sleep>>,
 }
 
 impl RewriteStream {
     fn queue_error(&mut self, msg: &str) {
         self.queued.push_back(format!("{{\"error\":{}}}", serde_json::Value::String(msg.to_string())));
         self.closing = true;
+    }
+
+    fn arm_idle(&mut self) {
+        self.idle.as_mut().reset(tokio::time::Instant::now() + REWRITE_HEARTBEAT);
     }
 
     fn push_line(&mut self, line: &str) -> Option<String> {
@@ -765,6 +778,7 @@ impl Stream for RewriteStream {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         // 1. Queued frames first (error, then the terminal [DONE]).
         if let Some(frame) = self.queued.pop_front() {
+            self.arm_idle();
             return Poll::Ready(Some(Ok(Event::default().data(frame))));
         }
         if self.closed {
@@ -776,6 +790,7 @@ impl Stream for RewriteStream {
                 let raw: Vec<u8> = self.buf.drain(..=pos).collect();
                 let line = String::from_utf8_lossy(&raw[..raw.len().saturating_sub(1)]).into_owned();
                 if let Some(frame) = self.push_line(&line) {
+                    self.arm_idle();
                     return Poll::Ready(Some(Ok(Event::default().data(frame))));
                 }
                 if let Some(frame) = self.queued.pop_front() {
@@ -820,7 +835,13 @@ impl Stream for RewriteStream {
                 Poll::Ready(Some(Ok(chunk))) => {
                     self.buf.extend_from_slice(&chunk);
                 }
-                Poll::Pending => return Poll::Pending,
+                Poll::Pending => {
+                    if self.idle.as_mut().poll(cx).is_ready() {
+                        self.arm_idle();
+                        return Poll::Ready(Some(Ok(Event::default().comment("keepalive"))));
+                    }
+                    return Poll::Pending;
+                }
             }
         }
     }
@@ -893,6 +914,7 @@ async fn rewrite(
         }
     };
     if !resp.status().is_success() {
+        tracing::warn!(provider = %up.provider_name, status = resp.status().as_u16(), model = %model, "ai rewrite upstream rejected");
         let msg = format!("{} returned HTTP {}. Check your API key and quota.", up.provider_name, resp.status().as_u16());
         return sse_err(&msg).into_response();
     }
@@ -904,6 +926,7 @@ async fn rewrite(
         queued: std::collections::VecDeque::new(),
         closing: false,
         closed: false,
+        idle: Box::pin(tokio::time::sleep(REWRITE_HEARTBEAT)),
     };
     Sse::new(stream).into_response()
 }
@@ -940,6 +963,50 @@ async fn ai_page(State(_s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
 mod tests {
     use super::super::testsupport;
     use axum::http::StatusCode;
+
+    struct NeverStream;
+
+    impl futures_core::Stream for NeverStream {
+        type Item = Result<bytes::Bytes, reqwest::Error>;
+        fn poll_next(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Self::Item>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    #[tokio::test]
+    async fn rewrite_stream_heartbeat_when_idle() {
+        use std::pin::Pin;
+        use std::task::{Context, Poll};
+        use std::time::Duration;
+
+        use futures_core::Stream as _;
+
+        use super::{Driver, RewriteStream};
+
+        // Long model reasoning = upstream silence. The stream must emit
+        // a keepalive comment instead of leaving the connection idle
+        // for proxies/edge timeouts to reap.
+        let mut stream = RewriteStream {
+            inner: Box::pin(NeverStream),
+            buf: Vec::new(),
+            event: String::new(),
+            driver: Driver::OpenAI,
+            queued: std::collections::VecDeque::new(),
+            closing: false,
+            closed: false,
+            idle: Box::pin(tokio::time::sleep(Duration::from_millis(20))),
+        };
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Ready(Some(Ok(_)))));
+        // Re-armed (15s): quiet again until the next interval.
+        assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
+    }
 
     #[tokio::test]
     async fn ai_guards_and_crud() {
