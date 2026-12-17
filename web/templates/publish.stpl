@@ -1,4 +1,11 @@
-<div class="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12" x-data="publishForm()" data-publish-form data-main-domain="<%= main_domain %>" data-default-domain="<%= default_domain %>">
+<div class="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12" x-data="publishForm()" data-publish-form data-main-domain="<%= main_domain %>" data-default-domain="<%= default_domain %>" @dragenter.window="fileDragEnter($event)" @dragover.window="fileDragOver($event)" @dragleave.window="fileDragLeave($event)" @drop.window="fileDrop($event)">
+<div x-show="draggingFile" x-cloak class="fixed inset-0 z-50 pointer-events-none p-4 sm:p-6">
+<div class="w-full h-full rounded-3xl border-2 border-dashed border-slugpost-500 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center">
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slugpost-600 dark:text-slugpost-400"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2-2H5a2 2 0 0 1-2-2v-4"/></svg>
+<p class="text-lg font-semibold text-neutral-900 dark:text-white">Drop file to load it</p>
+<p class="text-sm text-neutral-500 dark:text-neutral-400">One file: .md, .markdown, .txt, .html</p>
+</div>
+</div>
 <div class="mb-8">
 <h1 class="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-white tracking-tight">New Post</h1>
 <p class="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">Write or paste your content. You'll get a secure edit link after publishing.</p>
@@ -76,7 +83,7 @@ HTML</button>
 </div>
 <div class="flex-1 min-w-0">
 <p class="text-sm font-medium text-neutral-700 dark:text-neutral-300"><span class="text-slugpost-600 dark:text-slugpost-400">Click to upload</span><span class="text-neutral-500 dark:text-neutral-400"> or drag and drop</span></p>
-<p class="text-xs text-neutral-500 dark:text-neutral-500 mt-0.5">.md, .markdown, .txt, .html</p>
+<p class="text-xs text-neutral-500 dark:text-neutral-500 mt-0.5">One file: .md, .markdown, .txt, .html · or drop a file anywhere on this page</p>
 </div>
 <input id="file-upload" type="file" accept=".md,.markdown,.txt,.html" @change="fileUpload" class="hidden"/>
 </label>

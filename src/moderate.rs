@@ -19,7 +19,9 @@ use crate::{audit, config::Config, db};
 pub const DEFAULT_MODEL: &str = "respan/span-02";
 /// Second brain: tiebreaker chat model consulted only when the first
 /// reviewer is unsure (bare ID — the gateway takes no provider prefix).
-pub const SECOND_MODEL: &str = "muse-spark-1.3-contributor";
+/// `glm-5.3`: chat-completions-native on OpenCode Go (the previous
+/// `muse-spark-1.3-contributor` was dropped from the Go catalog).
+pub const SECOND_MODEL: &str = "glm-5.3";
 /// Third brain: final tiebreaker before the deterministic policy.
 /// Cheap + fast flash model — only fires on double-unsure posts.
 pub const THIRD_MODEL: &str = "deepseek-v4.1-flash";

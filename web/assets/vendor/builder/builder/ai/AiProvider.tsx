@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { findSection, loadJSON, saveJSON, uid } from '../data'
 import { useB } from '../store'
+import { hostAi } from '../host'
 import { isAction, plan, type Attachment, type Step, type Target } from './agent'
 import { cloneRequest, fetchClone } from './clone'
 import { pageContext, systemPrompt } from './knowledge'
@@ -17,7 +18,6 @@ export interface AiMessage {
   steps?: { label: string; target?: Target; done: boolean; failed?: boolean }[]
   status: 'thinking' | 'pending' | 'running' | 'done' | 'stopped'
   undoCursor?: number
-  usage?: { input: number; output: number; cost: number; model: string; simulated: boolean }
   suggestions?: string[]
 }
 
@@ -32,16 +32,6 @@ export interface AiSettings {
   budget: number
 }
 
-export interface UsageRecord {
-  at: number
-  provider: string
-  model: string
-  input: number
-  output: number
-  cost: number
-  simulated: boolean
-}
-
 export interface LogEntry {
   id: string
   label: string
@@ -49,7 +39,7 @@ export interface LogEntry {
   at: number
 }
 
-type SettingsTab = 'providers' | 'usage' | 'behavior'
+type SettingsTab = 'providers' | 'behavior'
 
 interface AiApi {
   messages: AiMessage[]
@@ -63,9 +53,6 @@ interface AiApi {
   focus: { target: Target; label: string } | null
   settings: AiSettings
   setSettings: (s: AiSettings) => void
-  usage: UsageRecord[]
-  resetUsage: () => void
-  totals: { input: number; output: number; cost: number; requests: number }
   log: LogEntry[]
   settingsOpen: SettingsTab | null
   setSettingsOpen: (t: SettingsTab | null) => void
@@ -80,17 +67,24 @@ interface AiApi {
 }
 
 type ModelCache = Record<string, { models: ModelDef[]; fetchedAt: number }>
-const MODELS_KEY = 'pursae-builder:ai-models'
+// v2: display names changed from "<provider> · <model>" to model-only;
+// bump to invalidate stale cached lists (24h TTL) on the next load.
+const MODELS_KEY = 'pursae-builder:ai-models:v2'
 const MODELS_TTL = 24 * 60 * 60 * 1000
 
+/** SlugPost server keys: the 'server' sentinel in keys.slugpost only marks
+ * the provider as configured — it is never sent (llm.ts sends no auth
+ * header for the slugpost provider; the host proxy injects real keys). */
+export const SERVER_KEYS = hostAi().serverKeys && !!hostAi().llmBase
+
 const DEFAULT_SETTINGS: AiSettings = {
-  active: 'anthropic',
+  active: SERVER_KEYS ? 'slugpost' : 'anthropic',
   models: {},
   keys: {},
   autoApply: true,
   speed: 'normal',
   showCursor: true,
-  voice: 'Samimi, net ve teknik açıdan güvenilir. Kısa cümleler.',
+  voice: 'Warm, clear and technically reliable. Short sentences.',
   budget: 20,
 }
 
@@ -106,7 +100,6 @@ export const useAi = () => {
 }
 
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
-const tokens = (s: string) => Math.ceil(s.length / 4)
 
 /** Previous turns as plain text, alternating user/assistant as providers require. */
 function toHistory(prior: AiMessage[]): ChatMsg[] {
@@ -114,13 +107,13 @@ function toHistory(prior: AiMessage[]): ChatMsg[] {
   for (const m of prior.slice(-16)) {
     if (m.role === 'user') {
       const note = m.attachments?.length ? `\n[Ekler: ${m.attachments.map((a) => a.name).join(', ')}]` : ''
-      const text = `${m.text}${note}`.trim() || '(boş mesaj)'
+      const text = `${m.text}${note}`.trim() || '(empty message)'
       const last = out[out.length - 1]
       if (last?.role === 'user') last.parts.push({ type: 'text', text })
       else out.push({ role: 'user', parts: [{ type: 'text', text }] })
     } else {
       const done = m.steps?.filter((s) => s.done && !s.failed).map((s) => s.label) ?? []
-      const text = `${m.text.trim()}${done.length ? `\n[Yapılan işlemler: ${done.join('; ')}]` : ''}`.trim() || '(yanıt yok)'
+      const text = `${m.text.trim()}${done.length ? `\n[Actions taken: ${done.join('; ')}]` : ''}`.trim() || '(no reply)'
       if (out[out.length - 1]?.role === 'user') out.push({ role: 'assistant', text, calls: [] })
     }
   }
@@ -133,15 +126,15 @@ function userParts(text: string, attachments: Attachment[]): Part[] {
   const images: Part[] = []
   for (const a of attachments) {
     if (a.kind === 'image') {
-      body += `\n\n[Görsel eki: ${a.name} · sayfada kullanmak için değer: "attachment:${a.id}"]`
+      body += `\n\n[Image attachment: ${a.name} · value to use on the page: "attachment:${a.id}"]`
       if (a.data && a.mediaType) images.push({ type: 'image', mediaType: a.mediaType, data: a.data })
     } else if (a.text) {
       body += `\n\n[Dosya eki: ${a.name}${a.pages ? ` · ${a.pages} sayfa` : ''}]\n${a.text.slice(0, 12000)}`
     } else {
-      body += `\n\n[Dosya eki: ${a.name} · içeriği okunamadı]`
+      body += `\n\n[File attachment: ${a.name} · contents could not be read]`
     }
   }
-  return [{ type: 'text', text: body.trim() || 'Bu dosyayı sayfamda kullan' }, ...images]
+  return [{ type: 'text', text: body.trim() || 'Use this file on my page' }, ...images]
 }
 
 export function AiProvider({ children }: { children: ReactNode }) {
@@ -151,8 +144,15 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<AiMessage[]>([])
   const [running, setRunning] = useState(false)
   const [focus, setFocus] = useState<AiApi['focus']>(null)
-  const [settings, setSettingsState] = useState<AiSettings>(() => ({ ...DEFAULT_SETTINGS, ...loadJSON<Partial<AiSettings>>('pursae-builder:ai', {}) }))
-  const [usage, setUsage] = useState<UsageRecord[]>(() => loadJSON('pursae-builder:ai-usage', []))
+  const [settings, setSettingsState] = useState<AiSettings>(() => {
+    const stored = loadJSON<Partial<AiSettings>>('pursae-builder:ai', {})
+    const init: AiSettings = { ...DEFAULT_SETTINGS, ...stored, keys: { ...(stored.keys ?? {}) } }
+    if (SERVER_KEYS) {
+      init.keys.slugpost = 'server'
+      if (!init.keys[init.active]) init.active = 'slugpost'
+    }
+    return init
+  })
   const [log, setLog] = useState<LogEntry[]>([])
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | null>(null)
   const pending = useRef(new Map<string, Step[]>())
@@ -170,7 +170,6 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const discoverCtl = useRef(new Map<string, AbortController>())
 
   useEffect(() => saveJSON('pursae-builder:ai', settings), [settings])
-  useEffect(() => saveJSON('pursae-builder:ai-usage', usage.slice(-500)), [usage])
   useEffect(() => saveJSON(MODELS_KEY, catalog), [catalog])
 
   const listFor = useCallback((id: string) => {
@@ -189,7 +188,10 @@ export function AiProvider({ children }: { children: ReactNode }) {
     setFetching((f) => ({ ...f, [id]: { busy: true } }))
     try {
       const models = await listModels(p, key, ctrl.signal)
-      setCatalog((c) => ({ ...c, [id]: { models, fetchedAt: Date.now() } }))
+      // Never cache an empty list as fresh: discovery that ran before any
+      // provider existed (or while the server list was momentarily empty)
+      // would otherwise stick at "No model" for the whole 24h TTL.
+      if (models.length) setCatalog((c) => ({ ...c, [id]: { models, fetchedAt: Date.now() } }))
       setFetching((f) => ({ ...f, [id]: {} }))
     } catch (e) {
       if ((e as Error).name === 'AbortError') return
@@ -313,7 +315,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
       if (cloneUrl) {
         const run = { stopped: false }
         token.current = run
-        await typeOut(replyId, `${cloneUrl} adresini gerçek bir tarayıcıda açıyorum; bölümleri, metinleri, görselleri, renkleri ve yerleşimi çıkarıyorum…\n`, run)
+        await typeOut(replyId, `${cloneUrl} — opening in a real browser; extracting sections, texts, images, colors and layout…\n`, run)
         clone = await fetchClone(cloneUrl)
         if (run.stopped) {
           patch(replyId, (m) => ({ ...m, status: 'stopped' }))
@@ -323,17 +325,8 @@ export function AiProvider({ children }: { children: ReactNode }) {
       const api = bRef.current
       const sel = api.selection?.el ? api.selection : null
       const p = plan(text, api.doc, { selection: sel, attachments, clone })
-      // Token estimate: system + page context + conversation + this turn.
       const s = settingsRef.current
-      const provider = providerOf(s.active)
-      const model = infoOf(provider.id, s.models[provider.id])
-      const history = prior.reduce((n, m) => n + tokens(m.text), 0)
-      const attach = attachments.reduce((n, a) => n + (a.kind === 'image' ? 850 : tokens(a.text ?? '')), 0)
-      const input = 900 + tokens(s.voice) + Math.round(JSON.stringify(api.doc).length / 14) + history + tokens(text) + attach
-      const output = p.steps.reduce((n, st) => n + (st.kind === 'say' ? tokens(st.text) : st.kind === 'type' ? tokens(st.text) + 30 : 40), 0)
-      const cost = (input * model.in + output * model.out) / 1_000_000
-      setUsage((u) => [...u, { at: Date.now(), provider: provider.id, model: model.id, input, output, cost, simulated: true }])
-      patch(replyId, (m) => ({ ...m, usage: { input, output, cost, model: `${model.name} · demo`, simulated: true }, suggestions: p.suggestions }))
+      patch(replyId, (m) => ({ ...m, suggestions: p.suggestions }))
 
       const actions = p.steps.filter(isAction)
       if (!s.autoApply && actions.length) {
@@ -343,7 +336,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
       }
       await execute(replyId, p.steps)
     },
-    [execute, patch, infoOf, typeOut],
+    [execute, patch, typeOut],
   )
 
   /* ---------- Live model: plan → act → observe loop ---------- */
@@ -362,8 +355,6 @@ export function AiProvider({ children }: { children: ReactNode }) {
       patch(replyId, (m) => ({ ...m, undoCursor: bRef.current.history.cursor, steps: [] }))
 
       const convo: ChatMsg[] = [...toHistory(prior), { role: 'user', parts: userParts(text, attachments) }]
-      const used = { input: 0, output: 0 }
-      const costOf = () => (used.input * model.in + used.output * model.out) / 1_000_000
       let stepCount = 0
       let changed = false
       let failure = ''
@@ -374,9 +365,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
           const api = bRef.current
           const system = `${systemPrompt(s.voice)}\n\n${pageContext({ doc: api.doc, selection: api.selection, device: api.device, mode: api.mode, page: api.page, canUndo: api.canUndo })}`
           const res = await complete({ provider, model: model.id, key, system, messages: convo, tools: TOOLS, signal: ctrl.signal })
-          used.input += res.usage.input
-          used.output += res.usage.output
-          patch(replyId, (m) => ({ ...m, status: 'running', usage: { input: used.input, output: used.output, cost: costOf(), model: model.name, simulated: false } }))
+          patch(replyId, (m) => ({ ...m, status: 'running' }))
           if (run.stopped) break
           if (res.text.trim()) await typeOut(replyId, `${res.text.trim()}\n`, run)
           if (!res.calls.length) break
@@ -405,7 +394,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
           let vi = 0
           for (const call of res.calls) {
             if (run.stopped) {
-              results.push({ id: call.id, name: call.name, content: JSON.stringify({ error: 'Kullanıcı durdurdu.' }) })
+              results.push({ id: call.id, name: call.name, content: JSON.stringify({ error: 'Stopped by the user.' }) })
               continue
             }
             const cur = bRef.current
@@ -430,20 +419,19 @@ export function AiProvider({ children }: { children: ReactNode }) {
             results.push({ id: call.id, name: call.name, content: JSON.stringify(p.result) })
           }
           convo.push({ role: 'tool', results })
-          if (turn === MAX_TURNS - 1) await typeOut(replyId, '\nTur sınırına ulaştım; devam etmemi istersen “devam et” yaz.', run)
+          if (turn === MAX_TURNS - 1) await typeOut(replyId, '\nI hit the turn limit; say “continue” if you want me to keep going.', run)
         }
       } catch (e) {
         if ((e as Error).name !== 'AbortError') failure = e instanceof LlmError ? e.message : String((e as Error).message ?? e)
       }
 
-      if (failure) await typeOut(replyId, `\nModel isteği başarısız oldu: ${failure}`, { stopped: false })
-      if (used.input || used.output) setUsage((u) => [...u, { at: Date.now(), provider: provider.id, model: model.id, input: used.input, output: used.output, cost: costOf(), simulated: false }])
+      if (failure) await typeOut(replyId, `\nModel request failed: ${failure}`, { stopped: false })
       window.setTimeout(() => setFocus(null), 900)
       patch(replyId, (m) => ({
         ...m,
         status: run.stopped ? 'stopped' : 'done',
-        text: m.text.trim() || (failure ? m.text : changed ? 'Değişiklikleri yaptım.' : 'Tamam.'),
-        suggestions: changed ? ['Mobilde nasıl görünüyor?', 'Başka ne iyileştirebiliriz?', 'Geri al'] : ['Bölüm nasıl eklerim?', 'Sayfamı incele ve öner', 'Kısayollar neler?'],
+        text: m.text.trim() || (failure ? m.text : changed ? 'Done — I made the changes.' : 'Done.'),
+        suggestions: changed ? ['How does it look on mobile?', 'What else can we improve?', 'Undo'] : ['How do I add a section?', 'Review my page and suggest improvements', 'What are the shortcuts?'],
       }))
       abort.current = null
       setRunning(false)
@@ -485,7 +473,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
       const live = approvals.current.get(id)
       if (live) return live(false)
       pending.current.delete(id)
-      patch(id, (m) => ({ ...m, status: 'stopped', text: m.text || 'Plan iptal edildi; sayfada hiçbir şey değişmedi.' }))
+      patch(id, (m) => ({ ...m, status: 'stopped', text: m.text || 'Plan cancelled; nothing on the page changed.' }))
     },
     [patch],
   )
@@ -499,12 +487,11 @@ export function AiProvider({ children }: { children: ReactNode }) {
       const m = messages.find((x) => x.id === id)
       if (m?.undoCursor === undefined) return
       bRef.current.dispatch({ type: 'jump', cursor: m.undoCursor })
-      bRef.current.notify('AI değişiklikleri geri alındı')
+      bRef.current.notify('AI changes undone')
     },
     [messages],
   )
 
-  const totals = useMemo(() => usage.reduce((t, u) => ({ input: t.input + u.input, output: t.output + u.output, cost: t.cost + u.cost, requests: t.requests + 1 }), { input: 0, output: 0, cost: 0, requests: 0 }), [usage])
   const provider = providerOf(settings.active)
   const live = !!settings.keys[provider.id]
   const engineLabel = `${infoOf(provider.id, settings.models[provider.id]).name}${live ? '' : ' · demo'}`
@@ -521,9 +508,6 @@ export function AiProvider({ children }: { children: ReactNode }) {
     focus,
     settings,
     setSettings: setSettingsState,
-    usage,
-    resetUsage: () => setUsage([]),
-    totals,
     log,
     settingsOpen,
     setSettingsOpen,

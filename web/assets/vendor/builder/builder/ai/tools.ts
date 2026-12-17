@@ -836,59 +836,59 @@ export function describeCall(call: ToolCall, doc: DocState): string {
   if (mo) return mo
   const a = call.input ?? {}
   const s = typeof a.section_id === 'string' ? findSection(doc, a.section_id) : undefined
-  const n = s?.name ?? 'Bölüm'
+  const n = s?.name ?? 'Section'
   switch (call.name) {
     case 'get_section':
-      return `${n} incelendi`
+      return `${n} reviewed`
     case 'find_images':
-      return `“${String(a.query ?? '')}” için ${Math.max(1, Math.min(8, Math.round(Number(a.count) || 4)))} görsel indirildi`
+      return `${Math.max(1, Math.min(8, Math.round(Number(a.count) || 4)))} images downloaded for “${String(a.query ?? '')}”`
     case 'set_text':
-      return s && typeof a.field === 'string' ? `${n} › ${fieldLabel(s, a.field)} yazıldı` : 'Metin yazıldı'
+      return s && typeof a.field === 'string' ? `${n} › ${fieldLabel(s, a.field)} written` : 'Text updated'
     case 'add_section':
-      return `${KINDS[a.kind as SectionKind]?.name ?? 'Yeni'} bölümü eklendi`
+      return `${KINDS[a.kind as SectionKind]?.name ?? 'New'} section added`
     case 'set_section_variant':
-      return s && typeof a.variant === 'string' ? variantLabel(s.kind, a.variant) : `${n} tasarımı değiştirildi`
+      return s && typeof a.variant === 'string' ? variantLabel(s.kind, a.variant) : `${n} design changed`
     case 'section_action':
-      return `${n}: ${({ remove: 'silindi', duplicate: 'çoğaltıldı', move_up: 'yukarı taşındı', move_down: 'aşağı taşındı', hide: 'gizlendi', show: 'gösterildi' } as Record<string, string>)[String(a.action)] ?? 'güncellendi'}`
+      return `${n}: ${({ remove: 'deleted', duplicate: 'duplicated', move_up: 'moved up', move_down: 'moved down', hide: 'hidden', show: 'shown' } as Record<string, string>)[String(a.action)] ?? 'updated'}`
     case 'style_section':
-      return `${n} görünümü değiştirildi`
+      return `${n} appearance changed`
     case 'add_item':
-      return `${n} › öğe eklendi`
+      return `${n} › item added`
     case 'update_item':
-      return `${n} › öğe değiştirildi`
+      return `${n} › item updated`
     case 'remove_item':
-      return `${n} › öğe silindi`
+      return `${n} › item deleted`
     case 'set_site':
-      return 'Site stili değiştirildi'
+      return 'Site style changed'
     case 'set_background':
-      return `${n} arka planı ayarlandı`
+      return `${n} background updated`
     case 'style_element':
-      return `${n} › öğe stili değiştirildi`
+      return `${n} › element style changed`
     case 'set_grid':
-      return `${n} ızgarası ayarlandı`
+      return `${n} grid updated`
     case 'set_container':
-      return `${n} kapsayıcısı ayarlandı`
+      return `${n} container updated`
     case 'set_layout':
-      return `${n} düzeni ayarlandı`
+      return `${n} layout updated`
     case 'page_settings':
-      return 'Sayfa ayarları değiştirildi'
+      return 'Page settings changed'
     case 'editor_ui':
       return (
         ({
-          show: `${n} gösterildi`,
-          device: `${a.value === 'mobile' ? 'Mobil' : a.value === 'tablet' ? 'Tablet' : 'Masaüstü'} görünüme geçildi`,
-          preview_on: 'Önizleme açıldı',
-          preview_off: 'Önizleme kapatıldı',
-          open_shortcuts: 'Kısayollar açıldı',
-          open_page_settings: 'Sayfa ayarları açıldı',
-          open_command_palette: 'Komut paleti açıldı',
-          mode: 'Mod değiştirildi',
-          studio_tab: 'Studio sekmesi değiştirildi',
-          basic_view: 'Basit mod ekranı değiştirildi',
-          undo: 'Son değişiklik geri alındı',
-          redo: 'Değişiklik yinelendi',
-          publish: 'Sayfa yayınlandı',
-        } as Record<string, string>)[String(a.action)] ?? 'Editör güncellendi'
+          show: `${n} shown`,
+          device: `${a.value === 'mobile' ? 'Mobile' : a.value === 'tablet' ? 'Tablet' : 'Desktop'} view`,
+          preview_on: 'Preview opened',
+          preview_off: 'Preview closed',
+          open_shortcuts: 'Shortcuts opened',
+          open_page_settings: 'Page settings opened',
+          open_command_palette: 'Command palette opened',
+          mode: 'Mode changed',
+          studio_tab: 'Studio tab changed',
+          basic_view: 'Simple mode view changed',
+          undo: 'Last change undone',
+          redo: 'Change redone',
+          publish: 'Page published',
+        } as Record<string, string>)[String(a.action)] ?? 'Editor updated'
       )
     default:
       return call.name

@@ -207,7 +207,7 @@
 </button>
 </div>
 <div class="p-4 space-y-3">
-<textarea x-model="aiInstruction" rows="3" placeholder="Type what to change…  e.g. &quot;make the intro punchier&quot;" class="w-full resize-none px-3 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-slugpost-500/40 max-h-48"></textarea>
+<textarea id="ai-instruction" x-model="aiInstruction" @keydown.ctrl.enter.prevent="submitAi()" @keydown.meta.enter.prevent="submitAi()" rows="3" placeholder="Type what to change…  e.g. &quot;make the intro punchier&quot;" class="w-full resize-none px-3 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-slugpost-500/40 max-h-48"></textarea>
 <div class="flex items-center gap-2" x-show="aiProviders.length > 1">
 <select x-model="aiProviderId" @change="aiProviderChanged()" class="flex-1 min-w-0 px-2 py-1.5 rounded-md bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs text-neutral-700 dark:text-neutral-300 focus:outline-none focus:ring-1 focus:ring-slugpost-500/40">
 <template x-for="p in aiProviders" :key="p.id"><option :value="p.id" x-text="p.name + (p.is_default ? ' ★' : '')"></option></template>
@@ -222,8 +222,8 @@
 </select>
 </div>
 <div class="flex items-center justify-between">
-<span class="text-[10px] text-neutral-400 dark:text-neutral-500"><span x-text="content.length.toLocaleString()"></span> chars · Enter to <span x-text="content.trim() ? 'edit' : 'generate'"></span> · Esc to cancel</span>
-<button type="button" @click="submitAi()" :disabled="!aiInstruction.trim() || aiLoading" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+<span class="text-[10px] text-neutral-400 dark:text-neutral-500"><span x-text="aiScopeChars ? ('Selection · ' + aiScopeChars.toLocaleString() + ' chars') : (content.length.toLocaleString() + ' chars')"></span> · Ctrl+Enter to <span x-text="content.trim() ? 'edit' : 'generate'"></span> · Esc to cancel</span>
+<button type="button" @click="submitAi()" :disabled="!aiInstruction.trim() || aiLoading || !aiModel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
 <span x-text="content.trim() ? 'Edit' : 'Generate'"></span>
 </button>

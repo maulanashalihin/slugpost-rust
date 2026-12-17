@@ -189,7 +189,13 @@ window.aiProviders = function () {
 			this.fdriver = pr.driver;
 			this.presetDesc = pr.description || '';
 			this.keyUrl = pr.key_url || '';
-			if (pr.id.indexOf('custom-') !== 0) {
+			// Editing an existing provider (fillForm passes keepName):
+			// keep its stored base/models/default — overwriting them
+			// from the preset on every form open silently reset the
+			// user's chosen default model and model list on save.
+			// Manual preset changes (no keepName) and the add flow
+			// (no editingId yet) still autofill from the preset.
+			if (pr.id.indexOf('custom-') !== 0 && (!keepName || !this.editingId)) {
 				if (!keepName || !this.fname) this.fname = pr.label;
 				this.fbase = pr.base_url;
 				this.fmodels = (pr.models || []).slice();
@@ -254,6 +260,7 @@ window.aiProviders = function () {
 				api_key: this.fkey,
 				models: this.fmodels,
 				default_model: this.fdefault,
+				is_default: this.fisDefault,
 			};
 			var path, method;
 			if (this.editingId) {
@@ -262,7 +269,6 @@ window.aiProviders = function () {
 			} else {
 				path = '/api/ai/providers';
 				method = 'POST';
-				body.is_default = this.fisDefault;
 			}
 			this.api(path, method, body)
 				.then(function (res) {

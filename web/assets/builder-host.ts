@@ -174,6 +174,14 @@ export const slugpostHost: BuilderHost = {
   submitForm: async () => ({ ok: true, message: '' }),
   locale: 'en_US',
   pageStatus: boot.status,
+  // Vendor AI agent (chat + tools that edit the doc live). Keys stay on
+  // the server: the agent calls our OpenAI-compatible proxy at
+  // /api/ai/llm, which resolves <provider>/<model> to the signed-in
+  // user's stored OpenAI-driver providers. Logged-out studio visitors
+  // get no AI mode at all (editors show a login gate instead).
+  ai: boot.hasUser
+    ? { enabled: true, serverKeys: true, llmBase: '/api/ai/llm', allowCode: false, cloneEndpoint: null }
+    : { enabled: false, serverKeys: true, llmBase: '/api/ai/llm', allowCode: false, cloneEndpoint: null },
 }
 
 window.__WEB_BUILDER_HOST__ = slugpostHost

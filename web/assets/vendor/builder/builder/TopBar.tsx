@@ -4,7 +4,6 @@ import { ArrowLeft, Check, ChevronDown, CloudCheck, Command, Sparkles, Contrast,
 import { HistoryButton } from './HistoryPanel'
 import { useB } from './store'
 import { useAi } from './ai/AiProvider'
-import { fmtTokens } from './ai/providers'
 import { getHost, hostAi, hostTemplate } from './host'
 import type { Device, Mode } from './types'
 import { IconBtn, Tip, cn, ease, spring } from './ui'
@@ -75,8 +74,6 @@ function AiChip() {
     >
       <Sparkles size={13} />
       {ai.engineLabel}
-      <span className="h-3.5 w-px bg-white/15" />
-      <span className="text-[#c4b5fd]/80">{fmtTokens(ai.totals.input + ai.totals.output)} token</span>
     </button>
   )
 }

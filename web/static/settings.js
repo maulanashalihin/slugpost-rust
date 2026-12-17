@@ -231,8 +231,11 @@ window.settingsPage = function () {
 		},
 		checkSlug: function () {
 			var self = this;
-			this.form.slug = this.form.slug.replace(/^-+|-+$/g, '');
-			var slug = this.form.slug.trim();
+			// Trimmed copy for the check only — never write it back while
+			// typing: stripping a trailing '-' here eats the hyphen the
+			// user just typed if they pause before the next word.
+			// Edge hyphens are normalized on save instead.
+			var slug = this.form.slug.replace(/^-+|-+$/g, '').trim();
 			if (!slug) {
 				this.slugAvailable = false;
 				this.slugMessage = 'Slug cannot be empty.';
@@ -309,7 +312,7 @@ window.settingsPage = function () {
 					return;
 				}
 				var body = {
-					slug: self2.form.slug,
+					slug: self2.form.slug.replace(/^-+|-+$/g, ''),
 					title: self2.form.title,
 					description: self2.form.description,
 					thumbnail: self2.form.thumbnail,

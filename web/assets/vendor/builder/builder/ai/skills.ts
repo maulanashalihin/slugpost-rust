@@ -408,8 +408,8 @@ export function planSkillTool(call: ToolCall, ctx: ToolCtx): ToolPlan | null {
 export function describeSkillCall(call: ToolCall): string | null {
   if (call.name === 'load_skill') {
     const ids = Array.isArray(call.input?.ids) ? (call.input.ids as string[]) : []
-    return `${ids.map((id) => `“${SKILLS.find((s) => s.id === id)?.name ?? id}”`).join(', ') || 'Tasarım'} skill’i yüklendi`
+    return `${ids.map((id) => `“${SKILLS.find((s) => s.id === id)?.name ?? id}”`).join(', ') || 'Design'} skill loaded`
   }
-  if (call.name === 'audit_design') return 'Tasarım denetlendi'
+  if (call.name === 'audit_design') return 'Design audited'
   return null
 }

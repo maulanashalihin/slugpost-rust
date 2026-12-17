@@ -119,5 +119,5 @@ export function planMotionTool(call: ToolCall, ctx: ToolCtx): ToolPlan | null {
 export function describeMotionCall(call: ToolCall, ctx: Pick<ToolCtx, 'doc'>): string | null {
   if (call.name !== 'set_motion') return null
   const s = ctx.doc.sections.find((x) => x.id === call.input?.section_id)
-  return `${s?.name ?? 'Bölüm'} hareket efekti ayarlandı`
+  return `${s?.name ?? 'Section'} motion effect updated`
 }

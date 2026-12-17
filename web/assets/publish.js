@@ -19,6 +19,8 @@ window.publishForm = function () {
 		publishing: false,
 		error: null,
 		slugTimer: null,
+		draggingFile: false,
+		dragDepth: 0,
 		mdPlaceholder:
 			'# My Awesome Post\n\nWrite your markdown content here...\n\n- Support for **bold** and *italic*\n- Code blocks with syntax highlighting\n- Tables, lists, and more!',
 		htmlPlaceholder:
@@ -26,8 +28,11 @@ window.publishForm = function () {
 		csrfToken: (document.querySelector('meta[name="csrf-token"]') || {}).content || '',
 		checkSlug: function () {
 			var self = this;
+			// Trimmed copy for the check only — never write it back while
+			// typing: stripping a trailing '-' here eats the hyphen the
+			// user just typed if they pause before the next word.
+			// Edge hyphens are normalized at publish time instead.
 			var s = this.slug.replace(/^-+|-+$/g, '');
-			this.slug = s;
 			if (!s || s.length < 2) {
 				this.slugAvailable = false;
 				this.slugMessage = 'Slug must be at least 2 characters.';
@@ -86,15 +91,68 @@ window.publishForm = function () {
 		contentInput: function () {
 			if (!this.slug) this.autoSlug(this.content);
 		},
-		fileUpload: function (e) {
-			var input = e.target;
-			var file = input.files && input.files[0];
+		// Whole-page file drop (hybrid UX): the visible dropzone stays the
+		// persistent affordance, but a file drag anywhere over the window
+		// shows the overlay and is accepted on release. Only reacts to
+		// Files drags — text drags (e.g. selection into the textarea)
+		// keep their native behavior untouched.
+		dragHasFiles: function (e) {
+			var t = e.dataTransfer && e.dataTransfer.types;
+			if (!t) return false;
+			for (var i = 0; i < t.length; i++) {
+				if (t[i] === 'Files') return true;
+			}
+			return false;
+		},
+		fileDragEnter: function (e) {
+			if (!this.dragHasFiles(e)) return;
+			e.preventDefault();
+			this.dragDepth++;
+			this.draggingFile = true;
+		},
+		fileDragOver: function (e) {
+			if (!this.dragHasFiles(e)) return;
+			e.preventDefault();
+			this.draggingFile = true;
+		},
+		fileDragLeave: function (e) {
+			if (!this.dragHasFiles(e)) return;
+			// Counter, not relatedTarget: crossing child elements fires
+			// leave+enter pairs, so the overlay only hides when the drag
+			// truly leaves the window.
+			this.dragDepth = Math.max(0, this.dragDepth - 1);
+			if (!this.dragDepth) this.draggingFile = false;
+		},
+		fileDrop: function (e) {
+			if (!this.dragHasFiles(e)) return;
+			e.preventDefault();
+			this.dragDepth = 0;
+			this.draggingFile = false;
+			if (this.publishing) return;
+			var files = e.dataTransfer.files;
+			if (!files || !files.length) return;
+			if (files.length > 1) {
+				this.error = 'Drop one file at a time.';
+				return;
+			}
+			this.loadFile(files[0]);
+		},
+		loadFile: function (file) {
 			if (!file) return;
+			if (!/\.(md|markdown|txt|html?)$/i.test(file.name)) {
+				this.error = 'Unsupported file type. Use .md, .markdown, .txt, or .html.';
+				return;
+			}
+			if (file.size === 0) {
+				this.error = 'That file is empty.';
+				return;
+			}
 			var self = this;
 			var reader = new FileReader();
 			reader.onload = function (ev) {
+				self.error = null;
 				self.content = ev.target.result || '';
-				var name = file.name.replace(/\.(md|markdown|txt|html)$/i, '');
+				var name = file.name.replace(/\.(md|markdown|txt|html?)$/i, '');
 				if (!self.slug) {
 					self.slug = name
 						.toLowerCase()
@@ -103,9 +161,17 @@ window.publishForm = function () {
 					self.checkSlug();
 				}
 				if (/\.html?$/i.test(file.name)) self.format = 'html';
-				else if (/\.md$|\.markdown$|\.txt$/i.test(file.name)) self.format = 'markdown';
+				else self.format = 'markdown';
+			};
+			reader.onerror = function () {
+				self.error = 'Could not read that file.';
 			};
 			reader.readAsText(file);
+		},
+		fileUpload: function (e) {
+			var input = e.target;
+			this.loadFile(input.files && input.files[0]);
+			input.value = '';
 		},
 		publishPost: function () {
 			var self = this;
@@ -113,7 +179,8 @@ window.publishForm = function () {
 				this.error = 'Please enter content.';
 				return;
 			}
-			if (!this.slug.trim()) {
+			var slug = this.slug.replace(/^-+|-+$/g, '');
+			if (!slug) {
 				this.error = 'Please enter a URL slug.';
 				return;
 			}
@@ -126,7 +193,7 @@ window.publishForm = function () {
 			fetch('/publish', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'x-csrf-token': this.csrfToken },
-				body: JSON.stringify({ content: this.content, slug: this.slug, format: this.format, domain: this.domain }),
+				body: JSON.stringify({ content: this.content, slug: slug, format: this.format, domain: this.domain }),
 			})
 				.then(function (r) {
 					return r.json().then(function (d) {

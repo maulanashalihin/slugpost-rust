@@ -82,6 +82,7 @@ function normalizeTs(s: string): string {
 		aiOpen: false,
 		aiGate: false,
 		aiInstruction: "",
+		aiScopeChars: 0,
 		aiLoading: false,
 		showAiUndo: false,
 		get dirty(): boolean {
@@ -171,13 +172,22 @@ function normalizeTs(s: string): string {
 				.catch(() => {});
 		},
 		openAi() {
+			if (this.aiLoading) return;
 			if (this.aiProviders.length === 0) {
 				this.aiGate = true;
 				return;
 			}
 			if (!this.aiProviderId) this.aiProviderChanged();
 			this.aiInstruction = "";
+			const s = view ? view.state.selection.main : null;
+			this.aiScopeChars = s && !s.empty ? s.to - s.from : 0;
 			this.aiOpen = true;
+			// Focus the instruction field: without this, focus stays on
+			// the toolbar button and typed text goes nowhere.
+			setTimeout(() => {
+				const el = document.getElementById("ai-instruction");
+				if (el) el.focus();
+			}, 50);
 		},
 		closeAi() {
 			if (aiAbort) {
@@ -200,17 +210,30 @@ function normalizeTs(s: string): string {
 			const provider = this.aiSelectedProvider() as { id: string } | undefined;
 			if (!provider) return;
 			const model = this.aiModel || "";
-			if (!model) return;
+			if (!model) {
+				this.error = "No model selected. Pick a model for this provider first.";
+				return;
+			}
+			if (!view) return;
+			// Scope: an active selection edits just that range; otherwise
+			// the whole document. The snapshot guards the apply at the
+			// end: if the user typed while waiting, the result is
+			// discarded with a notice instead of clobbering their edits.
+			const sel = view.state.selection.main;
+			const snapshot = view.state.doc.toString();
+			// Empty selection = whole document (range 0..length).
+			const from = sel.empty ? 0 : sel.from;
+			const to = sel.empty ? snapshot.length : sel.to;
+			const targetText = snapshot.slice(from, to);
+			this.error = "";
 			this.aiOpen = false;
 			this.aiLoading = true;
-			if (view) {
+			{
 				const ctrl = new AbortController();
 				aiAbort = ctrl;
 				let acc = "";
-				const applyFull = (text: string) => {
-					if (!view) return;
-					view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
-				};
+				let failed = false;
+				let aborted = false;
 				try {
 					const res = await fetch("/api/ai/rewrite", {
 						method: "POST",
@@ -219,7 +242,7 @@ function normalizeTs(s: string): string {
 							provider_id: provider.id,
 							model,
 							mode: "improve",
-							text: view.state.doc.toString(),
+							text: targetText,
 							instruction,
 							content_type: "html",
 						}),
@@ -246,9 +269,9 @@ function normalizeTs(s: string): string {
 									const ev = JSON.parse(payload);
 									if (ev.delta) {
 										acc += ev.delta as string;
-										applyFull(acc);
 									} else if (ev.error) {
 										this.error = String(ev.error);
+										failed = true;
 									}
 								} catch {
 									/* ignore */
@@ -261,20 +284,44 @@ function normalizeTs(s: string): string {
 							const ev = JSON.parse(buf.trim().slice(6));
 							if (ev.delta) {
 								acc += ev.delta as string;
-								applyFull(acc);
 							} else if (ev.error) {
 								this.error = String(ev.error);
+								failed = true;
 							}
 						} catch {
 							/* ignore */
 						}
 					}
 				} catch (e) {
-					if ((e as Error).name !== "AbortError") this.error = "AI request failed. Please try again.";
-				} finally {
-					if (aiAbort === ctrl) aiAbort = null;
-					this.aiLoading = false;
-					if (view) view.focus();
+					if ((e as Error).name === "AbortError") aborted = true;
+					else {
+						this.error = "AI request failed. Please try again.";
+						failed = true;
+					}
+				}
+				if (aiAbort === ctrl) aiAbort = null;
+				this.aiLoading = false;
+				// Apply once, as a single transaction, only on a clean
+				// stream. Streaming straight into the document left
+				// partial text behind on Stop/error and flooded undo
+				// history with one step per chunk.
+				let applied = false;
+				if (!aborted && !failed) {
+					if (!acc) {
+						this.error = "AI returned no text. Please try again.";
+					} else if (!view) {
+						// Editor went away mid-request; drop the result.
+					} else if (view.state.doc.toString() !== snapshot) {
+						this.error = "The document changed while AI was working, so the result was not applied. Submit again to apply it.";
+					} else {
+						view.dispatch({
+							changes: { from, to, insert: acc },
+							selection: { anchor: from + acc.length },
+						});
+						applied = true;
+					}
+				}
+				if (applied) {
 					this.showAiUndo = true;
 					if (aiUndoTimer) clearTimeout(aiUndoTimer);
 					aiUndoTimer = setTimeout(() => {
@@ -282,8 +329,7 @@ function normalizeTs(s: string): string {
 					}, 6000);
 					this.refreshHistory();
 				}
-			} else {
-				this.aiLoading = false;
+				if (view) view.focus();
 			}
 		},
 		undoAiEdit() {

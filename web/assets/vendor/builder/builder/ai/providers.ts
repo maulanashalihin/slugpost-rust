@@ -30,6 +30,22 @@ export interface ProviderDef {
 
 export const PROVIDERS: ProviderDef[] = [
   {
+    // SlugPost server-side keys: the browser never holds a key; calls go
+    // to this host's OpenAI-compatible proxy (see llm.ts baseOf), which
+    // resolves "<providerId>/<model>" against the signed-in user's
+    // stored providers. Models are discovered from the server. Listed
+    // first: it is the default (and fallback) provider in this build.
+    id: 'slugpost',
+    name: 'SlugPost',
+    color: '#2563eb',
+    keyHint: '',
+    api: 'openai',
+    base: '/api/ai/llm',
+    path: '/chat/completions',
+    modelsPath: '/models',
+    models: [],
+  },
+  {
     id: 'anthropic',
     name: 'Anthropic',
     color: '#d97757',
@@ -169,17 +185,20 @@ export function describeModel(p: ProviderDef, id: string, name?: string): ModelD
 
 /** Resolves the selected model from `list` (discovered or built-in); unknown ids keep working with best-effort pricing. */
 export function modelOf(p: ProviderDef, id?: string, list: ModelDef[] = p.models) {
-  return list.find((m) => m.id === id) ?? (id ? describeModel(p, id) : (list[0] ?? p.models[0]))
+  // Never undefined: providers with an empty built-in catalog (SlugPost
+  // server discovery) have no list[0] until models are fetched.
+  return list.find((m) => m.id === id) ?? (id ? describeModel(p, id) : (list[0] ?? p.models[0] ?? { id: '', name: 'No model', in: 0, out: 0, unknown: true }))
 }
 
-export const fmtPrice = (m: ModelDef) => (m.unknown ? 'fiyat bilinmiyor' : m.in === 0 && m.out === 0 ? 'yerel · ücretsiz' : `$${m.in} / $${m.out}`)
+export const fmtPrice = (m: ModelDef) => (m.unknown ? 'price unknown' : m.in === 0 && m.out === 0 ? 'local · free' : `$${m.in} / $${m.out}`)
 
 export function keyStatus(p: ProviderDef, key?: string): 'empty' | 'ok' | 'warn' {
+  // SlugPost server keys: presence of the sentinel means configured.
+  if (p.id === 'slugpost') return key ? 'ok' : 'empty'
   if (!key) return 'empty'
   if (p.url) return /^https?:\/\//.test(key) ? 'ok' : 'warn'
   if (p.prefix && !key.startsWith(p.prefix)) return 'warn'
   return key.length >= 20 ? 'ok' : 'warn'
 }
 
-export const fmtTokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`)
-export const fmtCost = (n: number) => (n === 0 ? '$0' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`)
+

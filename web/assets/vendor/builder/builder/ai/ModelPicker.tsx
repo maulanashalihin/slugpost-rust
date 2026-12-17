@@ -38,7 +38,7 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
 
   return (
     <div ref={root} className="relative min-w-0">
-      <button type="button" title={ai.running ? 'AI çalışırken model değiştirilemez' : title} disabled={ai.running} aria-expanded={open} onClick={() => setOpen(!open)} className={cn('disabled:cursor-not-allowed disabled:opacity-50', className)}>
+      <button type="button" title={ai.running ? 'Model cannot be changed while AI is running' : title} disabled={ai.running} aria-expanded={open} onClick={() => setOpen(!open)} className={cn('disabled:cursor-not-allowed disabled:opacity-50', className)}>
         {children}
       </button>
       <AnimatePresence>
@@ -57,9 +57,9 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
             {configured.length === 0 ? (
               <div className="p-4 text-center">
                 <KeyRound size={18} className="mx-auto text-ink-500" />
-                <p className="mt-2 text-[12.5px] leading-relaxed text-ink-300">Model seçmek için önce bir sağlayıcıya API anahtarı ekle. Anahtarı girince modeller otomatik listelenir.</p>
+                <p className="mt-2 text-[12.5px] leading-relaxed text-ink-300">Add an API key to a provider first to choose a model. Models are listed automatically once a key is entered.</p>
                 <button type="button" onClick={settings} className="mt-3 h-8 rounded-lg bg-accent px-3.5 text-[12.5px] font-semibold text-white hover:bg-[#6b89ff]">
-                  Sağlayıcılar
+                  Providers
                 </button>
               </div>
             ) : (
@@ -67,7 +67,7 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
                 {total > 8 && (
                   <div className="flex items-center gap-2 border-b border-white/[0.07] px-3">
                     <Search size={13} className="shrink-0 text-ink-500" />
-                    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Model ara…" className="h-9 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink-100 outline-none placeholder:text-ink-500" />
+                    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models…" className="h-9 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink-100 outline-none placeholder:text-ink-500" />
                   </div>
                 )}
                 <div className="scroll-thin max-h-[min(50vh,380px)] overflow-y-auto p-1.5">
@@ -81,10 +81,10 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
                         <div className="flex items-center gap-2 px-2 pb-1 pt-1.5">
                           <ProviderLogo id={p.id} size={12} />
                           <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-ink-400">{p.name}</span>
-                          <span className="shrink-0 text-[10.5px] text-ink-600">{d.count ? `${d.count} model` : 'varsayılan liste'}</span>
+                          <span className="shrink-0 text-[10.5px] text-ink-600">{d.count ? `${d.count} models` : 'default list'}</span>
                           <button
                             type="button"
-                            title="Modelleri yenile"
+                            title="Refresh models"
                             disabled={d.busy}
                             onClick={() => void ai.refreshModels(p.id)}
                             className="grid size-6 shrink-0 place-items-center rounded-md text-ink-500 hover:bg-white/[0.07] hover:text-white disabled:opacity-60"
@@ -112,9 +112,9 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
                             <ProviderLogo id={p.id} size={12} bare className="size-4" />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[12.5px] text-ink-100">{m.name}</span>
-                              {m.name !== m.id && <span className="block truncate font-mono text-[10.5px] text-ink-600">{m.id}</span>}
+                              {m.name !== m.id && p.id !== 'slugpost' && <span className="block truncate font-mono text-[10.5px] text-ink-600">{m.id}</span>}
                             </span>
-                            <span className={cn('shrink-0 text-[10.5px]', m.unknown ? 'text-ink-600' : 'text-ink-400')}>{fmtPrice(m)}</span>
+                            {!m.unknown && <span className="shrink-0 text-[10.5px] text-ink-400">{fmtPrice(m)}</span>}
                             <span className="grid size-4 shrink-0 place-items-center">{current === m.id && <Check size={13} className="text-accent-soft" strokeWidth={2.6} />}</span>
                           </button>
                         ))}
@@ -122,13 +122,13 @@ export function ModelPicker({ up, className, panelClassName, title, children }: 
                     )
                   })}
                   {term && !configured.some((p) => ai.modelsFor(p.id).some((m) => m.name.toLowerCase().includes(term) || m.id.toLowerCase().includes(term))) && (
-                    <p className="px-2 py-3 text-center text-[12px] text-ink-500">“{q}” ile eşleşen model yok</p>
+                    <p className="px-2 py-3 text-center text-[12px] text-ink-500">No model matches “{q}”</p>
                   )}
                 </div>
                 <div className="flex items-center justify-between border-t border-white/[0.07] px-3 py-2 text-[11px] text-ink-500">
-                  <span>Fiyatlar 1M token (girdi / çıktı)</span>
+                  <span>Prices per 1M tokens (input / output)</span>
                   <button type="button" onClick={settings} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-300 hover:bg-white/[0.06] hover:text-white">
-                    <Settings2 size={12} /> AI ayarları
+                    <Settings2 size={12} /> AI settings
                   </button>
                 </div>
               </>

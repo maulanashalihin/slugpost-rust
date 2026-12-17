@@ -1,5 +1,6 @@
 import { describeModel, type ModelDef, type ProviderDef } from './providers'
 import type { ToolCall, ToolDef } from './tools'
+import { hostAi } from '../host'
 
 export type Part = { type: 'text'; text: string } | { type: 'image'; mediaType: string; data: string }
 
@@ -34,15 +35,26 @@ export class LlmError extends Error {
 }
 
 function baseOf(p: ProviderDef, key: string) {
+  // SlugPost server keys: always the host proxy, never a browser-held key.
+  if (p.id === 'slugpost') return (hostAi().llmBase || '/api/ai/llm').replace(/\/+$/, '')
   if (p.url) return key.replace(/\/+$/, '') || p.base
   return import.meta.env.DEV ? `/llm/${p.id}` : p.base
 }
 const endpoint = (p: ProviderDef, key: string) => `${baseOf(p, key)}${p.path}`
 
 const authHeaders = (p: ProviderDef, key: string): Record<string, string> =>
-  p.api === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } : p.url ? {} : { authorization: `Bearer ${key}` }
+  p.id === 'slugpost'
+    ? {}
+    : p.api === 'anthropic'
+      ? { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
+      : p.url
+        ? {}
+        : { authorization: `Bearer ${key}` }
 
-const post = (url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal) => request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal })
+const post = (url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal) => {
+  const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content
+  return request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(csrf ? { 'x-csrf-token': csrf } : {}), ...headers }, body: JSON.stringify(body), signal })
+}
 
 async function request(url: string, init: RequestInit) {
   let res: Response
@@ -50,7 +62,7 @@ async function request(url: string, init: RequestInit) {
     res = await fetch(url, init)
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e
-    throw new LlmError(`Sağlayıcıya ulaşılamadı (${(e as Error).message}). İnternet bağlantını, adresi ya da CORS ayarını kontrol et.`)
+    throw new LlmError(`Could not reach the provider (${(e as Error).message}). Check your connection, address, or CORS settings.`)
   }
   const raw = await res.text()
   let json: Record<string, unknown> = {}
@@ -66,7 +78,7 @@ async function request(url: string, init: RequestInit) {
       (typeof json.detail === 'string' ? json.detail : undefined) ??
       (Array.isArray(json) ? (json[0] as { error?: { message?: string } })?.error?.message : undefined) ??
       raw.slice(0, 300)
-    const hint = res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(msg)) ? ' API anahtarını kontrol et.' : res.status === 404 ? ' Model adı ya da adres yanlış olabilir.' : res.status === 429 ? ' Hız ya da kota sınırına takıldın.' : ''
+    const hint = res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(msg)) ? ' Check your API key.' : res.status === 404 ? ' The model name or address may be wrong.' : res.status === 429 ? ' You hit a rate or quota limit.' : ''
     throw new LlmError(`${res.status}: ${(msg || res.statusText).replace(/\.\s*$/, '')}.${hint}`, res.status)
   }
   return json
@@ -203,6 +215,9 @@ export async function listModels(p: ProviderDef, key: string, signal?: AbortSign
       })
       .filter((m) => !m.deprecation)
       .map((m) => ({ id: String(m.id), created: m.created as number | undefined }))
+  else if (p.id === 'slugpost')
+    // Server-curated list ("<providerId>/<model>" ids, display names included).
+    rows = data.map((m) => ({ id: String(m.id), name: (m.display_name as string | undefined) ?? (m.name as string | undefined) }))
   else
     rows = data
       .map((m) => ({ id: String(m.id), created: m.created as number | undefined }))

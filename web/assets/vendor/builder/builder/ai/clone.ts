@@ -462,5 +462,5 @@ export function describeCloneCall(call: ToolCall): string | null {
   if (!isCloneTool(call.name)) return null
   const url = String(call.input?.url ?? '')
   const host = url.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]
-  return call.name === 'clone_site' ? `${host} sitesi klonlandı` : `${host} incelendi`
+  return call.name === 'clone_site' ? `${host} site cloned` : `${host} reviewed`
 }
