@@ -123,7 +123,7 @@ fn meta_of(slug: &str, meta: &[(String, String)], body: &str) -> PostMeta {
         date,
         description: get("description").unwrap_or_default(),
         category: get("category").unwrap_or_default(),
-        reading_mins: ((body.split_whitespace().count() + 199) / 200).max(1),
+        reading_mins: body.split_whitespace().count().div_ceil(200).max(1),
     }
 }
 
