@@ -8,7 +8,6 @@ Instant publishing: write or paste, get a link. No account needed —
 claim the post later. Rust port (`axum` + SQLite + Sailfish), pixel-faithful
 to [slugpost.com](https://slugpost.com).
 
-[![CI](https://github.com/maulanashalihin/slugpost-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/slugpost-rust)
 [![Rust](https://img.shields.io/badge/rust-1.85-orange?logo=rust)](https://www.rust-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite)](https://www.sqlite.org/wal.html)
 [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
