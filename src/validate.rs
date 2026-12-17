@@ -116,11 +116,33 @@ pub fn post_content(content: &str, format: &str) -> Errors {
     let mut e = Errors::new();
     if !required(content) {
         add(&mut e, "content", "content required");
+    } else if looks_like_binary(content) {
+        add(&mut e, "content", "content appears to be binary data, not text");
     }
     if !(format.is_empty() || format == "markdown" || format == "html" || format == "builder") {
         add(&mut e, "format", "format must be markdown, html, or builder");
     }
     e
+}
+
+/// Deterministic binary-payload check (no AI): a "post" whose body is a
+/// file's raw bytes (images-as-text abuse, e.g. a PNG submitted as
+/// markdown) carries a heavy load of control characters and/or U+FFFD
+/// replacement chars from lossy decoding. Legitimate text — markdown,
+/// HTML, builder JSON, emoji, ANSI-colored logs — has essentially none:
+/// ESC is exempt (color codes), and both signals need >= 20 hits plus a
+/// 1% (replacement) / 5% (control) share of the whole body.
+pub fn looks_like_binary(content: &str) -> bool {
+    let (mut ctrl, mut repl, mut n) = (0usize, 0usize, 0usize);
+    for c in content.chars() {
+        n += 1;
+        if c == '\u{fffd}' {
+            repl += 1;
+        } else if (c < '\u{20}' && !matches!(c, '\n' | '\r' | '\t' | '\u{1b}')) || c == '\u{7f}' {
+            ctrl += 1;
+        }
+    }
+    (repl >= 20 && repl * 100 > n) || (ctrl >= 20 && ctrl * 20 > n)
 }
 
 /// Visibility value check (empty = leave unchanged).
@@ -226,6 +248,23 @@ mod tests {
         assert!(!get(&site_theme("nope"), "theme").is_empty());
         assert!(body_font("").is_empty() && body_font("sans").is_empty());
         assert!(!get(&body_font("serif"), "body_font").is_empty());
+    }
+
+    #[test]
+    fn binary_content_detected() {
+        // PNG-as-latin1-text: every byte value as a char, repeated.
+        let latin1: String = (0u8..=255).map(|b| b as char).collect::<String>().repeat(20);
+        assert!(looks_like_binary(&latin1));
+        assert!(get(&post_content(&latin1, "markdown"), "content").contains("binary"));
+        // Lossy-decoded binary: replacement-char flood.
+        let lossy = format!("{}hello", "\u{fffd}".repeat(500));
+        assert!(looks_like_binary(&lossy));
+        // Legit text passes: markdown, emoji, tabs, code fences, ANSI logs.
+        assert!(!looks_like_binary("# Title\n\nSome text 🎉 with\ttabs\n```rust\ncode()\n```\n"));
+        assert!(!looks_like_binary(&"\u{1b}[31mred\u{1b}[0m plain log line\n".repeat(50)));
+        // A few stray control chars in real text are not a binary payload.
+        assert!(!looks_like_binary(&format!("{}tail text", "\u{7}".repeat(3))));
+        assert!(post_content("plain body", "markdown").is_empty());
     }
 
     #[test]

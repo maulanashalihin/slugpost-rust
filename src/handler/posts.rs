@@ -210,9 +210,13 @@ pub(crate) async fn do_publish(
     auto_slug: bool,
 ) -> Result<Published, (StatusCode, String)> {
     let err = |st: StatusCode, m: &str| (st, m.to_string());
-    if !crate::validate::post_content(&req.content, &req.format).is_empty() {
+    let errs = crate::validate::post_content(&req.content, &req.format);
+    if !errs.is_empty() {
         if req.content.trim().is_empty() {
             return Err(err(StatusCode::BAD_REQUEST, "content is required"));
+        }
+        if let Some(m) = errs.get("content") {
+            return Err(err(StatusCode::BAD_REQUEST, m));
         }
         return Err(err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'"));
     }
@@ -1209,6 +1213,9 @@ async fn builder_publish(
     if req.html.trim().is_empty() {
         return json_err(StatusCode::BAD_REQUEST, "snapshot html is required").into_response();
     }
+    if crate::validate::looks_like_binary(&req.html) || crate::validate::looks_like_binary(&req.css) {
+        return json_err(StatusCode::BAD_REQUEST, "content appears to be binary data, not text").into_response();
+    }
     let (title, desc) = builder_meta(&req.page, &p.title);
     // Explicit slug rename (Page settings Address). Validated + collision
     // checked like the Settings page; the editor session ends at publish
@@ -1391,9 +1398,13 @@ async fn update(
         Ok(p) => p,
         Err(_) => return json_err(StatusCode::NOT_FOUND, "Invalid edit link").into_response(),
     };
-    if !crate::validate::post_content(&req.content, if req.format.is_empty() { &p.format } else { &req.format }).is_empty() {
+    let errs = crate::validate::post_content(&req.content, if req.format.is_empty() { &p.format } else { &req.format });
+    if !errs.is_empty() {
         if req.content.trim().is_empty() {
             return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
+        }
+        if let Some(m) = errs.get("content") {
+            return json_err(StatusCode::BAD_REQUEST, m).into_response();
         }
         return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'").into_response();
     }
@@ -2335,6 +2346,26 @@ mod tests {
         let (s, b) = publish_anon(&mut t, "rl-5").await;
         assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
         assert!(b["error"].as_str().unwrap().contains("Sign in to raise your limit"), "{b}");
+    }
+
+    #[tokio::test]
+    async fn publish_binary_content_rejected() {
+        let mut t = testsupport::T::new(true);
+        // PNG-as-text abuse: raw byte values as chars, repeated.
+        let bin: String = (0u8..=255).map(|b| b as char).collect::<String>().repeat(40);
+        let payload = serde_json::json!({"content": bin, "slug": "bin-spam", "format": "markdown"}).to_string();
+        let (s, _, b) = t.post_json("/publish", &payload).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+        assert!(b.contains("binary"), "{b}");
+        let n: i64 = testsupport::q(&t.state, "SELECT COUNT(*) FROM posts WHERE slug='bin-spam'").await;
+        assert_eq!(n, 0);
+        // The edit path rejects binary too (can't smuggle it in afterwards).
+        let (_id, token) = publish_owned(&mut t, "bin-edit").await;
+        let payload2 = serde_json::json!({"content": bin, "format": "markdown"}).to_string();
+        let (s, _, b) = t.post_json(&format!("/bin-edit/edit/{token}"), &payload2).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+        let body: String = testsupport::q(&t.state, "SELECT content FROM posts WHERE slug='bin-edit'").await;
+        assert!(body.contains("# Hi"), "{body}");
     }
 
     #[tokio::test]

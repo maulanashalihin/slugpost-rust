@@ -215,7 +215,11 @@ async fn v1_update(
     if b.content.trim().is_empty() {
         return json_err(StatusCode::BAD_REQUEST, "content is required").into_response();
     }
-    if !crate::validate::post_content(&b.content, if b.format.is_empty() { &p.format } else { &b.format }).is_empty() {
+    let errs = crate::validate::post_content(&b.content, if b.format.is_empty() { &p.format } else { &b.format });
+    if !errs.is_empty() {
+        if let Some(m) = errs.get("content") {
+            return json_err(StatusCode::BAD_REQUEST, m).into_response();
+        }
         return json_err(StatusCode::BAD_REQUEST, "invalid format; must be 'markdown', 'html', or 'builder'").into_response();
     }
     let format = if b.format.is_empty() { p.format.clone() } else { b.format.clone() };
