@@ -15,6 +15,7 @@ pub fn purge(conn: &Connection) -> rusqlite::Result<(u64, u64, u64)> {
         "DELETE FROM email_verifications WHERE expires_at < strftime('%s','now') OR used_at IS NOT NULL",
         params![],
     )? as u64;
+    let _ = super::exec_cached(conn, "DELETE FROM device_codes WHERE expires_at < strftime('%s','now')", params![]);
     Ok((s, r, v))
 }
 

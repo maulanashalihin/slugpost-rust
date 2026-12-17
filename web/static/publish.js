@@ -8,6 +8,7 @@ window.publishForm = function () {
 	var mainDomain = (root && root.dataset.mainDomain) || window.location.host;
 	var defaultDomain = (root && root.dataset.defaultDomain) || '';
 	var hasUser = !!root && root.dataset.hasUser === 'true';
+	var skillUrl = window.location.protocol + '//' + mainDomain + '/public/skills/slugpost-landing/SKILL.md';
 	var aiAbort = null;
 	var aiUndoTimer = null;
 	var aiUndoSnapshot = null;
@@ -43,6 +44,13 @@ window.publishForm = function () {
 		aiChars: 0,
 		showAiUndo: false,
 		aiStyleId: '',
+		skillPrompt:
+			'Build a landing page with this skill: ' +
+			skillUrl +
+			' — ask me what it\'s for if I didn\'t say, then follow it end to end.',
+		skillOpen: false,
+		skillCopied: false,
+		skillCopyTimer: null,
 		// Style cards for HTML generation: compact, original summaries of
 		// layout/palette/motion direction (not copied design files).
 		aiStyles: [
@@ -56,6 +64,29 @@ window.publishForm = function () {
 			// Guests have no providers (the endpoint requires auth) —
 			// skip the fetch instead of eating a 401 in the console.
 			if (this.hasUser) this.loadAiProviders();
+		},
+		copySkillPrompt: function () {
+			var self = this;
+			function done() {
+				self.skillCopied = true;
+				clearTimeout(self.skillCopyTimer);
+				self.skillCopyTimer = setTimeout(function () {
+					self.skillCopied = false;
+				}, 2000);
+			}
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(this.skillPrompt).then(done, function () {});
+			} else {
+				var ta = document.createElement('textarea');
+				ta.value = self.skillPrompt;
+				document.body.appendChild(ta);
+				ta.select();
+				try {
+					document.execCommand('copy');
+					done();
+				} catch (e) {}
+				document.body.removeChild(ta);
+			}
 		},
 		checkSlug: function () {
 			var self = this;

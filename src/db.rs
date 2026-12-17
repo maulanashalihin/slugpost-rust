@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub mod ai;
 pub mod assets;
+pub mod device;
 pub mod jobs;
 pub mod models;
 pub mod domains;
@@ -15,6 +16,7 @@ pub mod posts;
 pub mod purge;
 pub mod resets;
 pub mod sessions;
+pub mod tokens;
 pub mod users;
 pub mod verifications;
 
@@ -146,6 +148,8 @@ pub const REGISTERED: &[&str] = &[
     "00019_posts_builder_doc.sql",
     "00020_posts_moderation.sql",
     "00021_ai_image_sources.sql",
+    "00022_api_tokens.sql",
+    "00023_device_codes.sql",
 ];
 
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
@@ -174,6 +178,8 @@ static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("../migrations/00019_posts_builder_doc.sql")),
         M::up(include_str!("../migrations/00020_posts_moderation.sql")),
         M::up(include_str!("../migrations/00021_ai_image_sources.sql")),
+        M::up(include_str!("../migrations/00022_api_tokens.sql")),
+        M::up(include_str!("../migrations/00023_device_codes.sql")),
     ])
 });
 

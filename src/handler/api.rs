@@ -1,6 +1,6 @@
 use axum::{
     Router,
-    extract::{Path, Query, State},
+    extract::{FromRequest, Multipart, Path, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
     routing::{get, post},
@@ -17,6 +17,9 @@ pub fn v1_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/posts", get(v1_list).post(v1_create))
         .route("/api/v1/posts/{slug}", get(v1_get).put(v1_update).delete(v1_delete))
+        // Multipart publish (curl-only clients, no local runtime) reads the
+        // whole body; cap it explicitly instead of axum's 2 MB default.
+        .layer(axum::extract::DefaultBodyLimit::max(3 * 1024 * 1024))
 }
 
 pub fn moderation_routes() -> Router<AppState> {
@@ -61,6 +64,19 @@ async fn api_user(s: &AppState, headers: &HeaderMap) -> Result<i64, impl IntoRes
     }
     let hash = auth::token::hash_token(&raw);
     let pool = s.pool.clone();
+    let hash2 = hash.clone();
+    // Named tokens first (device-approved or manual), legacy column as
+    // fallback so pre-existing keys keep working.
+    let token = db::blocking(&pool, move |c| db::tokens::by_hash(c, &hash2)).await.unwrap_or(None);
+    if let Some(tok) = token {
+        // Refresh last-used at most hourly — the hot path stays read-only
+        // in the common case.
+        if posts::now_secs() - tok.last_used_at > 3600 {
+            let pool = s.pool.clone();
+            let _ = db::write(&pool, move |c| db::tokens::touch(c, tok.id, posts::now_secs())).await;
+        }
+        return Ok(tok.user_id);
+    }
     let row = db::blocking(&pool, move |c| db::users::by_api_key_hash(c, &hash)).await.unwrap_or(None);
     match row {
         Some(u) => Ok(u.id),
@@ -138,28 +154,45 @@ async fn v1_get(
 async fn v1_create(
     State(s): State<AppState>,
     headers: HeaderMap,
-    axum::Json(mut body): axum::Json<serde_json::Value>,
+    req: Request,
 ) -> impl IntoResponse {
     let uid = match api_user(&s, &headers).await {
         Ok(u) => u,
         Err(e) => return e.into_response(),
     };
-    // Shape the free-form JSON into PublishRequest (same validation path).
-    let req = posts::PublishRequest {
-        content: str_of(&body, "content"),
-        slug: str_of(&body, "slug"),
-        title: str_of(&body, "title"),
-        format: str_of(&body, "format"),
-        status: str_of(&body, "status"),
-        domain: str_of(&body, "domain"),
-        builder_doc: str_of(&body, "builder_doc"),
-        builder_fonts: str_of(&body, "builder_fonts"),
-        description: str_of(&body, "description"),
-        visibility: str_of(&body, "visibility"),
-        scheduled_at: i64_of(&body, "scheduled_at"),
-        expires_at: i64_of(&body, "expires_at"),
+    // JSON or multipart/form-data (curl-only clients: -F content=@file.html).
+    // Both shape into the same PublishRequest (same validation path).
+    let req = match parse_body(req).await {
+        Ok(BodyData::Json(body)) => posts::PublishRequest {
+            content: str_of(&body, "content"),
+            slug: str_of(&body, "slug"),
+            title: str_of(&body, "title"),
+            format: str_of(&body, "format"),
+            status: str_of(&body, "status"),
+            domain: str_of(&body, "domain"),
+            builder_doc: str_of(&body, "builder_doc"),
+            builder_fonts: str_of(&body, "builder_fonts"),
+            description: str_of(&body, "description"),
+            visibility: str_of(&body, "visibility"),
+            scheduled_at: i64_of(&body, "scheduled_at"),
+            expires_at: i64_of(&body, "expires_at"),
+        },
+        Ok(BodyData::Form(f)) => posts::PublishRequest {
+            content: form_str(&f, "content"),
+            slug: form_str(&f, "slug"),
+            title: form_str(&f, "title"),
+            format: form_str(&f, "format"),
+            status: form_str(&f, "status"),
+            domain: form_str(&f, "domain"),
+            builder_doc: form_str(&f, "builder_doc"),
+            builder_fonts: form_str(&f, "builder_fonts"),
+            description: form_str(&f, "description"),
+            visibility: form_str(&f, "visibility"),
+            scheduled_at: form_i64(&f, "scheduled_at"),
+            expires_at: form_i64(&f, "expires_at"),
+        },
+        Err((st, m)) => return json_err(st, &m).into_response(),
     };
-    let _ = &mut body;
     match posts::do_publish(&s, req, Some(uid), true).await {
         Ok(p) => {
             let pool = s.pool.clone();
@@ -181,6 +214,54 @@ fn i64_of(v: &serde_json::Value, k: &str) -> i64 {
     v.get(k).and_then(|x| x.as_i64()).unwrap_or(0)
 }
 
+const MAX_BODY: usize = 3 * 1024 * 1024;
+
+enum BodyData {
+    Json(serde_json::Value),
+    Form(std::collections::HashMap<String, String>),
+}
+
+/// Parse a create/update body as JSON or multipart/form-data. The
+/// multipart path exists so publish works with nothing but curl
+/// (`curl -F content=@index.html -F format=html …`) — no local
+/// python/node/jq needed to JSON-escape a whole HTML file.
+async fn parse_body(req: Request) -> Result<BodyData, (StatusCode, String)> {
+    let is_multipart = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("multipart/form-data"));
+    if is_multipart {
+        let mut mp = Multipart::from_request(req, &())
+            .await
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        let mut fields = std::collections::HashMap::new();
+        while let Some(field) = mp.next_field().await.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))? {
+            let name = field.name().unwrap_or("").to_string();
+            let bytes = field.bytes().await.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            if bytes.len() > MAX_BODY {
+                return Err((StatusCode::PAYLOAD_TOO_LARGE, "request body too large".into()));
+            }
+            fields.insert(name, String::from_utf8_lossy(&bytes).into_owned());
+        }
+        return Ok(BodyData::Form(fields));
+    }
+    let bytes = axum::body::to_bytes(req.into_body(), MAX_BODY)
+        .await
+        .map_err(|_| (StatusCode::PAYLOAD_TOO_LARGE, "request body too large".to_string()))?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "invalid JSON body".to_string()))?;
+    Ok(BodyData::Json(v))
+}
+
+fn form_str(f: &std::collections::HashMap<String, String>, k: &str) -> String {
+    f.get(k).cloned().unwrap_or_default()
+}
+
+fn form_i64(f: &std::collections::HashMap<String, String>, k: &str) -> i64 {
+    f.get(k).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
 #[derive(Deserialize, Default)]
 struct UpdateBody {
     #[serde(default)]
@@ -194,6 +275,9 @@ struct UpdateBody {
     scheduled_at: i64,
     #[serde(default)]
     expires_at: i64,
+    /// public/unlisted/password/private. Empty = keep current.
+    #[serde(default)]
+    visibility: String,
 }
 
 async fn v1_update(
@@ -201,11 +285,27 @@ async fn v1_update(
     headers: HeaderMap,
     Path(slug): Path<String>,
     Query(q): Query<DomainQuery>,
-    axum::Json(b): axum::Json<UpdateBody>,
+    req: Request,
 ) -> impl IntoResponse {
     let uid = match api_user(&s, &headers).await {
         Ok(u) => u,
         Err(e) => return e.into_response(),
+    };
+    let b: UpdateBody = match parse_body(req).await {
+        Ok(BodyData::Json(v)) => match serde_json::from_value(v) {
+            Ok(x) => x,
+            Err(_) => return json_err(StatusCode::BAD_REQUEST, "invalid JSON body").into_response(),
+        },
+        Ok(BodyData::Form(f)) => UpdateBody {
+            content: form_str(&f, "content"),
+            format: form_str(&f, "format"),
+            status: form_str(&f, "status"),
+            domain: f.get("domain").cloned(),
+            scheduled_at: form_i64(&f, "scheduled_at"),
+            expires_at: form_i64(&f, "expires_at"),
+            visibility: form_str(&f, "visibility"),
+        },
+        Err((st, m)) => return json_err(st, &m).into_response(),
     };
     let ns = ns_of(&q.domain);
     let p = match v1_lookup(&s, &slug, &ns, uid).await {
@@ -235,6 +335,13 @@ async fn v1_update(
     }
     if b.status.is_empty() {
         status = p.status.clone();
+    }
+    let visibility = if b.visibility.is_empty() { p.visibility.clone() } else { b.visibility.clone() };
+    if !crate::validate::visibility(&visibility).is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "invalid visibility; must be public, unlisted, password, or private").into_response();
+    }
+    if visibility == "password" && p.password_hash.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "password is required for password-protected posts").into_response();
     }
     // Domain move: null/missing = keep, "" = main, host = verify ownership.
     let mut new_domain = p.domain.clone();
@@ -282,6 +389,11 @@ async fn v1_update(
     .await;
     if upd.is_err() {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "update failed").into_response();
+    }
+    if visibility != p.visibility {
+        let pool = s.pool.clone();
+        let (pid2, vis) = (p.id.clone(), visibility.clone());
+        let _ = db::write(&pool, move |c| db::posts::update_visibility(c, &pid2, &vis)).await;
     }
     let pool = s.pool.clone();
     match db::blocking(&pool, move |c| db::posts::by_slug(c, &pslug, &new_domain)).await.unwrap_or(None) {
@@ -605,6 +717,72 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("flag-me"), "{b}");
         let (s, _) = v1(&mut t, "DELETE", &format!("/api/v1/moderation/posts/{pid}"), "test-moderation-token", Some("{}")).await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn v1_visibility_flip() {
+        let mut t = testsupport::T::new(true);
+        let key = mkkey(&mut t, "visflip@t.id", 'v').await;
+        let (s, b) = v1(&mut t, "POST", "/api/v1/posts", &key, Some("{\"content\":\"# Prev\\n\\nx\",\"slug\":\"prev-test\",\"format\":\"markdown\",\"visibility\":\"unlisted\"}")).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert!(b.contains("\"visibility\":\"unlisted\""), "{b}");
+        // Flip preview -> final in place, same slug.
+        let (s, b) = v1(&mut t, "PUT", "/api/v1/posts/prev-test", &key, Some("{\"content\":\"# Prev\\n\\ny\",\"visibility\":\"public\"}")).await;
+        assert!(s == StatusCode::OK && b.contains("\"visibility\":\"public\""), "{s} {b}");
+        // Invalid visibility and password-without-password are rejected.
+        let (s, _) = v1(&mut t, "PUT", "/api/v1/posts/prev-test", &key, Some("{\"content\":\"x\",\"visibility\":\"nope\"}")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, b) = v1(&mut t, "PUT", "/api/v1/posts/prev-test", &key, Some("{\"content\":\"x\",\"visibility\":\"password\"}")).await;
+        assert!(s == StatusCode::BAD_REQUEST && b.contains("password is required"), "{s} {b}");
+    }
+
+    #[tokio::test]
+    async fn v1_multipart_create_and_flip() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        let mut t = testsupport::T::new(true);
+        let key = mkkey(&mut t, "mp@t.id", 'm').await;
+        let mp = |fields: &[(&str, &str)], file_name: &str, file_body: &str| -> String {
+            let mut b = String::new();
+            for (n, v) in fields {
+                b.push_str(&format!("--XBOUND\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n"));
+            }
+            b.push_str(&format!(
+                "--XBOUND\r\nContent-Disposition: form-data; name=\"content\"; filename=\"{file_name}\"\r\nContent-Type: text/html\r\n\r\n{file_body}\r\n--XBOUND--\r\n"
+            ));
+            b
+        };
+        let body = mp(
+            &[("slug", "mp-post"), ("format", "html"), ("title", "MP Post"), ("visibility", "unlisted")],
+            "index.html",
+            "<h1>MP Post</h1>\n<p>via curl</p>",
+        );
+        let req = axum::http::Request::builder()
+            .uri("/api/v1/posts")
+            .method("POST")
+            .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+            .header(axum::http::header::CONTENT_TYPE, "multipart/form-data; boundary=XBOUND")
+            .body(Body::from(body))
+            .unwrap();
+        let resp = t.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        let b = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(b.contains("\"visibility\":\"unlisted\"") && b.contains("mp-post"), "{b}");
+        // Flip preview -> public over multipart PUT, same slug.
+        let body = mp(&[("visibility", "public")], "index.html", "<h1>MP Post</h1>\n<p>final</p>");
+        let req = axum::http::Request::builder()
+            .uri("/api/v1/posts/mp-post")
+            .method("PUT")
+            .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+            .header(axum::http::header::CONTENT_TYPE, "multipart/form-data; boundary=XBOUND")
+            .body(Body::from(body))
+            .unwrap();
+        let resp = t.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 512 * 1024).await.unwrap();
+        let b = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(b.contains("\"visibility\":\"public\"") && b.contains("final"), "{b}");
     }
 
     #[tokio::test]

@@ -1,0 +1,27 @@
+{
+  "skills": [
+    {
+      "name": "slugpost-landing",
+      "version": "18",
+      "files": [
+        "SKILL.md",
+        "LICENSE.txt",
+        "references/slugpost-publish.md",
+        "references/craft.md",
+        "references/assets.md",
+        "references/review.md",
+        "references/techniques/INDEX.md",
+        "references/techniques/3d-and-webgl.md",
+        "references/techniques/depth-and-interaction.md",
+        "references/techniques/layout-and-ui.md",
+        "references/techniques/scroll.md",
+        "references/techniques/surfaces-and-buttons.md",
+        "references/techniques/type-and-text-motion.md",
+        "references/techniques/video-and-media.md",
+        "scripts/publish.py",
+        "scripts/publish.mjs",
+        "scripts/shoot.py"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 use axum::{
     Router,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse},
     routing::{get, post},
@@ -21,6 +21,7 @@ pub fn routes() -> Router<AppState> {
         .route("/setting/api-key/status", get(key_status))
         .route("/setting/api-key/generate", post(key_generate))
         .route("/setting/api-key/revoke", post(key_revoke))
+        .route("/setting/api-key/tokens/{id}/revoke", post(token_revoke))
         .merge(authed)
 }
 
@@ -49,7 +50,7 @@ fn masked(raw: &str) -> String {
     }
 }
 
-fn new_raw_key() -> String {
+pub(crate) fn new_raw_key() -> String {
     use rand::RngCore;
     let mut b = [0u8; 24];
     rand::thread_rng().fill_bytes(&mut b);
@@ -128,7 +129,20 @@ async fn api_key_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse 
     let pool = s.pool.clone();
     let hash = db::blocking(&pool, move |c| db::users::api_key_hash(c, user_id)).await.unwrap_or(None);
     let has_key = hash.is_some_and(|h| !h.is_empty());
-    let body = templates::s(templates::ApiKeyT { has_key });
+    let pool = s.pool.clone();
+    let tokens = db::blocking(&pool, move |c| db::tokens::list_by_user(c, user_id))
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t| templates::ApiKeyTokenT {
+            id: t.id,
+            name: t.name,
+            suffix: t.key_suffix,
+            created_at: t.created_at.split(' ').next().unwrap_or("").to_string(),
+            last_used_at: t.last_used_text,
+        })
+        .collect();
+    let body = templates::s(templates::ApiKeyT { has_key, tokens });
     Html(templates::slug_page_with_title(&ctx.csrf, "API Key — SlugPost", super::posts::slug_user(&ctx), "", body)).into_response()
 }
 
@@ -140,10 +154,14 @@ async fn key_status(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
     // status only reports presence. The masked value is shown once, at
     // generation time (mirrors v2's one-time reveal).
     let pool = s.pool.clone();
-    let has = db::blocking(&pool, move |c| db::users::api_key_hash(c, user_id))
-        .await
-        .unwrap_or(None)
-        .is_some_and(|h| !h.is_empty());
+    let has = db::blocking(&pool, move |c| {
+        Ok::<_, rusqlite::Error>(
+            db::users::api_key_hash(c, user_id)?.is_some_and(|h| !h.is_empty())
+                || !db::tokens::list_by_user(c, user_id)?.is_empty(),
+        )
+    })
+    .await
+    .unwrap_or(false);
     json_ok(serde_json::json!({"has_api_key": has, "masked": null})).into_response()
 }
 
@@ -169,6 +187,19 @@ async fn key_revoke(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to revoke key").into_response();
     }
     json_ok(serde_json::json!({"success": true})).into_response()
+}
+
+async fn token_revoke(State(s): State<AppState>, ctx: Ctx, Path(id): Path<i64>) -> impl IntoResponse {
+    let Ok(user_id) = uid(&ctx) else {
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+    };
+    let pool = s.pool.clone();
+    let ok = db::write(&pool, move |c| db::tokens::revoke(c, id, user_id)).await.unwrap_or(false);
+    if ok {
+        json_ok(serde_json::json!({"success": true})).into_response()
+    } else {
+        json_err(StatusCode::NOT_FOUND, "token not found").into_response()
+    }
 }
 
 #[cfg(test)]

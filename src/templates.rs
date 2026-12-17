@@ -498,6 +498,30 @@ pub struct SettingT {
 #[template(path = "api_key.stpl")]
 pub struct ApiKeyT {
     pub has_key: bool,
+    pub tokens: Vec<ApiKeyTokenT>,
+}
+
+pub struct ApiKeyTokenT {
+    pub id: i64,
+    pub name: String,
+    pub suffix: String,
+    pub created_at: String,
+    pub last_used_at: String,
+}
+
+/// Device-approval page (`/device`): state is one of
+/// "pending" | "approved" | "denied" | "invalid".
+#[derive(TemplateSimple)]
+#[template(path = "device.stpl")]
+pub struct DeviceT {
+    pub state: String,
+    pub user_code: String,
+    pub client_name: String,
+    pub client_ip: String,
+    pub user_agent: String,
+    pub requested_ago: String,
+    pub expires_in_min: i64,
+    pub csrf: String,
 }
 
 #[derive(TemplateSimple)]

@@ -60,6 +60,7 @@
 @source not "../../**/*.js";
 @source not "../../**/*.json";
 @source not "../../**/*.lock";
+@source not "../../**/*.py";
 
 /* Alpine dropdowns stay hidden until Alpine boots (no unstyled flash). */
 [x-cloak] {

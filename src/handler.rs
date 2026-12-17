@@ -3,6 +3,7 @@ pub mod ai;
 pub mod api;
 pub mod auth;
 pub mod blog;
+pub mod device;
 pub mod domains;
 pub mod errors;
 pub mod media;
@@ -159,10 +160,12 @@ pub fn router(state: AppState) -> Router {
     let enforce_csrf = state.cfg.env == "prod";
     let rl = mw::ratelimit::RateLimit::new(20).with_trust_proxy(state.cfg.trust_proxy);
     let view_rl = mw::ratelimit::RateLimit::new(60).with_trust_proxy(state.cfg.trust_proxy);
+    let device_rl = mw::ratelimit::RateLimit::new(30).with_trust_proxy(state.cfg.trust_proxy);
     let machine = Router::new()
         .route("/healthz", get(healthz))
         .merge(api::v1_routes())
         .merge(api::moderation_routes())
+        .merge(device::machine_routes().route_layer(middleware::from_fn_with_state(device_rl, rate_limit)))
         .route("/api/views/{slug}", post(posts::record_view).route_layer(middleware::from_fn_with_state(view_rl, rate_limit)))
         .route(
             "/public/{*path}",
@@ -196,6 +199,7 @@ pub fn router(state: AppState) -> Router {
         .merge(media::routes())
         .merge(seo::routes())
         .merge(setting::routes())
+        .merge(device::routes().route_layer(middleware::from_fn(require_auth)))
         .merge(ai::routes())
         .merge(posts::routes())
         .layer(middleware::from_fn(mw::flash::load_flash))
@@ -226,6 +230,7 @@ fn mime_for(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or("") {
         "css" => "text/css",
         "js" => "application/javascript",
+        "mjs" => "text/javascript; charset=utf-8",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -233,6 +238,8 @@ fn mime_for(path: &str) -> &'static str {
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
+        "json" => "application/json",
+        "md" => "text/markdown; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -568,6 +575,7 @@ mod tests {
     #[test]
     fn mime_for_all() {
         assert_eq!(super::mime_for("a.css"), "text/css");
+        assert_eq!(super::mime_for("a.mjs"), "text/javascript; charset=utf-8");
         assert_eq!(super::mime_for("a.js"), "application/javascript");
         assert_eq!(super::mime_for("a.svg"), "image/svg+xml");
         assert_eq!(super::mime_for("a.png"), "image/png");
@@ -577,6 +585,8 @@ mod tests {
         assert_eq!(super::mime_for("a.woff2"), "font/woff2");
         assert_eq!(super::mime_for("a.woff"), "font/woff");
         assert_eq!(super::mime_for("a.bin"), "application/octet-stream");
+        assert_eq!(super::mime_for("index.json"), "application/json");
+        assert_eq!(super::mime_for("SKILL.md"), "text/markdown; charset=utf-8");
     }
 }
 

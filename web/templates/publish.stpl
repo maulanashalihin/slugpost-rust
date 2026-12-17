@@ -48,11 +48,17 @@ HTML</button>
 <div>
 <div class="flex items-center justify-between mb-2.5">
 <label for="content" class="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 uppercase tracking-wide" x-text="format === 'markdown' ? 'Markdown Content' : 'HTML Content'"></label>
+<div class="flex items-center gap-2">
 <button type="button" @click="openAi()" :disabled="aiLoading" :title="aiProviders.length === 0 ? (hasUser ? 'No AI provider configured — add one in Settings → AI' : 'Log in to use AI') : 'AI edit'" class="relative inline-flex items-center justify-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium bg-slugpost-50 dark:bg-slugpost-500/15 text-slugpost-700 dark:text-slugpost-300 hover:bg-slugpost-100 dark:hover:bg-slugpost-500/25 transition-colors disabled:opacity-40" aria-label="AI edit">
 <svg x-show="!aiLoading" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>
 <svg x-show="aiLoading" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
 <span class="hidden sm:inline">AI</span>
 </button>
+<button type="button" @click="skillOpen = true" title="Copy a prompt for your AI agent" class="inline-flex items-center justify-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors" aria-label="Copy agent prompt">
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+<span class="hidden sm:inline">Agent</span>
+</button>
+</div>
 </div>
 <textarea id="content" x-model="content" :readonly="aiLoading" @input="contentInput" rows="14" :placeholder="format === 'markdown' ? mdPlaceholder : htmlPlaceholder" class="w-full px-4 py-3 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-sm text-neutral-900 dark:text-neutral-100 font-mono resize-y focus:outline-none focus:border-slugpost-500 focus:ring-2 focus:ring-slugpost-500/20 transition-all placeholder:text-neutral-400 dark:placeholder:text-neutral-600"></textarea>
 <p class="text-xs text-neutral-500 dark:text-neutral-500 mt-2" x-text="format === 'markdown' ? 'Supports full markdown — code blocks, tables, images.' : 'Paste raw HTML. Need a landing page? Build it visually after publishing.'"></p>
@@ -178,6 +184,37 @@ HTML</button>
 <a x-show="!hasUser" href="/register" class="inline-flex items-center px-4 py-2 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 text-sm font-medium transition-colors">Create account</a>
 <a x-show="hasUser" href="/setting/ai" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white text-sm font-medium transition-colors">Add AI provider</a>
 <button type="button" @click="aiGate = false" class="inline-flex items-center px-4 py-2 rounded-lg text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 text-sm font-medium transition-colors">Not now</button>
+</div>
+</div>
+</div>
+</div>
+<div x-show="skillOpen" x-cloak class="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Build with your AI agent" @keydown.escape.window="skillOpen = false">
+<div class="absolute inset-0 bg-black/40 backdrop-blur-sm" @click="skillOpen = false"></div>
+<div class="relative w-full max-w-lg bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden">
+<div class="flex items-center justify-between px-4 py-3 border-b border-neutral-200 dark:border-neutral-800">
+<div class="flex items-center gap-2">
+<div class="w-7 h-7 rounded-lg bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-600 dark:text-neutral-300">
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594 1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>
+</div>
+<div>
+<div class="text-sm font-semibold text-neutral-900 dark:text-white">Build it with your AI agent</div>
+<div class="text-[10px] text-neutral-500 dark:text-neutral-400">Paste this prompt into OpenCode, Claude Code, or any coding agent</div>
+</div>
+</div>
+<button type="button" @click="skillOpen = false" class="p-1 rounded-md text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors" aria-label="Close">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+</button>
+</div>
+<div class="p-4 space-y-3">
+<p class="text-sm text-neutral-500 dark:text-neutral-400">The agent designs a cinematic landing page from a real reference, screenshot-checks its own work, then publishes it here for you. The first publish asks you to approve your agent once on SlugPost — no API key copying needed. Never paste an API key into the chat.</p>
+<textarea id="skill-prompt" x-model="skillPrompt" readonly rows="4" aria-label="Prompt for your AI agent" class="w-full resize-none px-3 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-sm text-neutral-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-slugpost-500/40">Build a landing page with this skill: https://<%= main_domain %>/public/skills/slugpost-landing/SKILL.md — ask me what it's for if I didn't say, then follow it end to end.</textarea>
+<div class="flex items-center justify-between gap-3">
+<span class="text-[10px] text-neutral-400 dark:text-neutral-500">Esc to close</span>
+<button type="button" @click="copySkillPrompt()" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slugpost-600 hover:bg-slugpost-700 text-white text-xs font-medium transition-colors active:scale-[0.98]">
+<svg x-show="!skillCopied" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+<svg x-show="skillCopied" x-cloak xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-green-300"><polyline points="20 6 9 17 4 12"/></svg>
+<span x-text="skillCopied ? 'Copied' : 'Copy prompt'">Copy prompt</span>
+</button>
 </div>
 </div>
 </div>

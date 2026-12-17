@@ -83,6 +83,32 @@ window.apiKeyPage = function () {
 					self.error = 'Network error.';
 				});
 		},
+		revokeToken: function (id) {
+			var self = this;
+			this.loading = true;
+			this.error = null;
+			fetch('/setting/api-key/tokens/' + id + '/revoke', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', 'x-csrf-token': this.csrfToken },
+			})
+				.then(function (r) {
+					return r.json().then(function (d) {
+						return { ok: r.ok, data: d };
+					});
+				})
+				.then(function (res) {
+					self.loading = false;
+					if (res.ok) {
+						window.location.reload();
+					} else {
+						self.error = (res.data && res.data.error) || 'Failed to revoke token.';
+					}
+				})
+				.catch(function () {
+					self.loading = false;
+					self.error = 'Network error.';
+				});
+		},
 		init: function () {
 			var self = this;
 			fetch('/setting/api-key/status')
