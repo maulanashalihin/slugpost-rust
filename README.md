@@ -5,8 +5,8 @@
 # SlugPost (Rust)
 
 Instant publishing: write or paste, get a link. No account needed —
-claim the post later. Rust port (`axum` + SQLite + Sailfish), pixel-faithful
-to [slugpost.com](https://slugpost.com).
+claim the post later. Rust port (`axum` + SQLite + Sailfish) powering
+[slugpost.com](https://slugpost.com).
 
 [![Rust](https://img.shields.io/badge/rust-1.85-orange?logo=rust)](https://www.rust-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite)](https://www.sqlite.org/wal.html)
@@ -16,7 +16,8 @@ to [slugpost.com](https://slugpost.com).
 
 - **Publish in seconds** — anonymous posting, shareable slug URLs, no signup wall. Claim a post into your account later via secure edit link.
 - **Three editors** — Markdown (CodeMirror, live preview), raw HTML (dark IDE, device widths, autosave), and a **Visual Builder** (click-to-select, in-place text edit, image/link/typography panels, undo, device preview).
-- **AI rewrite** — OpenAI / Anthropic providers with masked keys, streaming SSE edits in both code editors.
+- **AI** — rewrite in publish and both code editors (streaming SSE, live-apply, selection or whole document) plus Visual Builder generation with automatic rights-cleared photos, all through your own OpenAI-compatible/Anthropic provider keys (server-side proxy — browsers never hold keys).
+- **Moderation** — posts go live instantly; a binary-spam filter plus an in-process AI reviewer quarantines abuse afterwards.
 - **Custom domains** — pending → verify → promote flow, per-domain homepages and post scoping.
 - **Media library** — S3-compatible uploads (Wasabi), thumbnails, private objects served via `/media/*` proxy, presigned uploads.
 - **SEO built in** — `/sitemap.xml`, `/rss.xml`, `/robots.txt`, all domain-aware.
@@ -64,16 +65,26 @@ Same names as the Go app (`.env` files are interchangeable):
 | `BASE_URL` | `http://localhost:8081` | used in email links |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies |
 | `EMAIL_DRIVER` | `log` | `log` \| `resend` \| `cloudflare` (no SMTP: Gmail-only) |
-| `REQUIRE_EMAIL_VERIFICATION` | `false` | `true` = verify before login |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` | `false` = register logs straight in |
 | `ACCESS_LOG` | `true` | `true` \| `false` \| `errors` |
 | `LOG_LEVEL` | `info` | `RUST_LOG` overrides when set |
 | `TRUST_PROXY` | `false` | `true` behind Cloudflare/Caddy (else all users share one rate-limit bucket) |
 | `FROM_EMAIL` | `noreply@example.com` | sender address |
 | `RESEND_API_KEY` | — | `re_...` |
-| `CF_API_TOKEN` / `CF_API_ID` | — | Cloudflare Email Service |
+| `CF_API_TOKEN` / `CF_ACCOUNT_ID` | — | Cloudflare Email Service |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google OAuth (both or none; unset = button hidden) |
-| `S3_*` / `WASABI_*` | — | media storage (endpoint, bucket, keys, region) |
+| `WASABI_*` | — | media storage: `ACCESS_KEY`/`SECRET_KEY`/`BUCKET`/`REGION`/`ENDPOINT` (region defaults `ap-southeast-1`) |
+| `SLOW_QUERY_MS` | `0` | log DB queries slower than this (ms); 0 = off |
+| `DB_POOL_SIZE` | `0` | SQLite read pool; 0 = auto (one connection per CPU) |
+| `ENABLE_JSON_API` | `false` | JSON on list pages when `Accept: application/json` |
+| `CNAME_TARGET` | `cname.slugpost.com` | custom-domain CNAME target shown to users |
 | `MODERATION_API_TOKEN` | — | enables the moderation API |
+| `MODERATE_ENABLE` | `false` | master switch for the AI review worker |
+| `OPENROUTER_API` | — | server-side reviewer key (`OPENROUTER_API_KEY` also accepted) |
+| `OPENROUTER_MODEL` | `respan/span-02` | reviewer decision model |
+| `OPENCODE_API` | — | server-side second/third-brain key |
+| `OPENCODE_MODEL` | `muse-ember-1.1` | second-brain model (tiebreaker) |
+| `OPENCODE_THIRD_MODEL` | `deepseek-v4.1-flash` | third-brain model (double-unsure only) |
 
 Prod refuses to boot with a localhost `BASE_URL`. `EMAIL_DRIVER=log` is
 allowed in prod (Gmail-only: no outbound mail exists).
@@ -82,18 +93,21 @@ allowed in prod (Gmail-only: no outbound mail exists).
 
 ```
 src/main.rs        # entry: config → migrate → purge → serve + graceful shutdown
+src/serve.rs       # accept loop + idle reap deadline (mirrors axum::serve) + graceful drain
+src/moderate.rs    # AI review worker: quarantine abuse after publish
 src/config.rs      # env config + boot validation table
 src/db.rs          # open + migrate + blocking() helper; REGISTERED drift check
 src/db/<domain>.rs # dulak: ONE typed fn per query + test in the same file
-src/handler/       # one file per domain: posts, domains, media, seo, api, ai, setting, pages, auth, admin, errors
+src/handler/       # one file per domain: posts, domains, media, seo, api, ai, setting, pages, auth, admin, errors (+ testsupport)
 src/middleware/    # flash, session, csrf, security, ratelimit, requestid, recover, domain gate
-src/auth|cookies|mail|validate|assets|templates|s3|jobs
+src/auth|cookies|mail|validate|assets|templates|s3|jobs|audit|markdown|invariants
 migrations/        # 0000N_name.sql, one table per file, embedded in the binary
 web/assets/        # sources: input.css, app.js, theme.js, page scripts, editor-*.ts (bundled)
-web/static/        # build outputs (committed): app.css, app.js, edit.js, html_editor.js, visual_builder.js
+web/static/        # build outputs (committed): app.css, app.js, theme.js, edit.js, html_editor.js, visual_builder.js
 web/public/        # hand-placed images served as-is via /public (og-image, thumbnails)
 web/templates/     # sailfish *.stpl: pages + _list partials
 tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/css/js)
+tools/backup       # `just backup`: VACUUM INTO snapshot + gzip + prune
 tools/new          # app scaffolder (install time only)
 ```
 
@@ -122,7 +136,7 @@ dir ships with the build (hashed assets + manifest in release).
 
 - [ ] `EMAIL_DRIVER` is `resend`/`cloudflare` if outbound mail is needed (Gmail-only: `log` is fine)
 - [ ] `BASE_URL` is your `https://` domain
-- [ ] Daily backup cron active (set up by the deploy prompt)
+- [ ] Litestream replication + monitor set up (deploy prompt); no scheduled local DB dumps by design
 - [ ] HTTPS in front (required for Secure cookies + CSRF)
 - [ ] `TRUST_PROXY=true` behind that proxy (origin reachable only via the proxy)
 - [ ] `cargo test` + clippy green on the commit you deploy
