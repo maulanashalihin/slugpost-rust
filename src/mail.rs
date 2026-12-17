@@ -125,7 +125,7 @@ mod tests {
             openrouter_model: "respan/span-02".into(),
             openrouter_base_url: "http://test".into(),
             opencode_api_key: "".into(),
-            opencode_model: "glm-5.3".into(),
+            opencode_model: "muse-ember-1.1".into(),
             opencode_third_model: "deepseek-v4.1-flash".into(),
             opencode_base_url: "http://test".into(),
             moderate_enable: true,
