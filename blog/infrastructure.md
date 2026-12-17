@@ -14,6 +14,19 @@ SlugPost runs on a single small virtual machine. No Kubernetes, no managed datab
 - **Disk:** 59 GB, a little over half used
 - **OS:** Ubuntu 24.04 LTS, nineteen weeks of uptime when this was written
 
+Service footprint, measured in December 2026. Memory is systemd cgroup usage at snapshot time; idle CPU was near zero for every row:
+
+| Service | Memory | Disk | Role |
+|---|---:|---:|---|
+| `slugpost-rust` | ~540 MiB | 77 MB + 336 MB DB | Main app (9 tasks) |
+| `litestream` | ~33 MiB | — | DB replication to Wasabi |
+| `asset-slugpost` | ~11 MiB | 18 MB | Static companion |
+| [`fondasi`](https://demo-go.fondasi.dev) | ~11 MiB | — | Side project (Go) |
+| [`fondasi-rust`](https://demo-rust.fondasi.dev) | ~7 MiB | — | Side project (Rust) |
+| [`trends`](https://trends.slugpost.com) | ~44 MiB | — | Side project |
+
+The database directory at snapshot time held a 291 MB database and a 41 MB WAL; systemd journals take another 155 MB of disk. Those numbers drift; the point is the distance to every ceiling.
+
 The same VM also hosts a few of my other small side projects, which is why the firewall rules are written per-port and per-service rather than "open the web ports and done."
 
 ## The application

@@ -2,6 +2,7 @@
 title: 3 Million Requests, One Small VM
 date: 2026-12-17
 category: Performance
+featured: true
 description: Thirty days of Cloudflare traffic for slugpost.com: 3M requests and 55 GB transferred through one 2-vCPU VM, a cache that woke up in early December, and one post URL fetched a million times.
 ---
 
@@ -36,7 +37,9 @@ Geography needs an asterisk the size of the chart. Pageviews by country are led 
 
 ## Performance: the origin is not the bottleneck
 
-Origin response time (Cloudflare to the VM) sits at **p50 191 ms, p95 497 ms, p99 1.1 s** for the month. That includes the network hop from edge to a Singapore origin; the VM itself answers most requests in well under 200 ms. One honest anomaly: on 9 December the p99 line spikes to roughly 76 seconds for a single day while the median barely moves — a tail event we did not isolate to one cause, and not a trend.
+Origin response time (Cloudflare to the VM) sits at **p50 191 ms, p95 497 ms, p99 1.1 s** for the month. That includes the network hop from edge to a Singapore origin; the VM itself answers most requests in well under 200 ms.
+
+That p99 spike on 9 December — roughly 76 seconds for a day while the median barely moved — deserves its real explanation: it was not traffic, it was file descriptors. Idle keep-alive connections accumulated to ~1,010 over ~47 hours until the process hit its 1024-descriptor limit. `axum::serve` never closes an idle connection (correct per the RFC, fatal in practice: ~2% of clients and edge connections never say goodbye, ~21/hour). With every descriptor gone, both `accept()` and the SQLite pool failed — requests hung against an otherwise healthy process, while Cloudflare's cache kept the median looking innocent. We fixed it on 10 December with our own accept loop that reaps connections idle for over 120 seconds, plus a raised `LimitNOFILE=65536` as a second layer. The full postmortem is in [1,010 Idle Connections Ate the Server](/blog/idle-connections-ate-the-fds).
 
 ![Cloudflare dashboard, Performance tab: origin response percentiles, protocol and TLS mix, top paths by data transfer](/public/blog-traffic-performance.png)
 

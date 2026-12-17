@@ -1,8 +1,9 @@
 //! File-backed blog: markdown posts from `blog/` rendered at /blog.
 //! One `*.md` file per post, YAML-ish front matter (title/date/
-//! description) parsed by hand — no new dependencies. Files are read
-//! per request (tiny content, low traffic), so editing a post in dev
-//! shows up without a rebuild; production syncs the dir at deploy.
+//! description/category, optional `featured: true` pin) parsed by
+//! hand — no new dependencies. Files are read per request (tiny
+//! content, low traffic), so editing a post in dev shows up without
+//! a rebuild; production syncs the dir at deploy.
 
 use axum::{
     Router,
@@ -41,6 +42,9 @@ struct PostMeta {
     date_display: String,
     description: String,
     category: String,
+    /// Pinned headline post (`featured: true` in front matter). At
+    /// most one wins: the first pinned post in sort order.
+    featured: bool,
     reading_mins: usize,
 }
 
@@ -130,6 +134,7 @@ fn meta_of(slug: &str, meta: &[(String, String)], body: &str) -> PostMeta {
         date,
         description: get("description").unwrap_or_default(),
         category: get("category").unwrap_or_default(),
+        featured: get("featured").is_some_and(|v| v.eq_ignore_ascii_case("true")),
         reading_mins: body.split_whitespace().count().div_ceil(200).max(1),
     }
 }
@@ -175,11 +180,21 @@ fn not_found(ctx: &Ctx) -> Response {
 
 async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
     let all = list_posts(&s.blog_dir);
-    let (featured, has_featured) = match all.first() {
-        Some(f) => (to_card(f), true),
+    // Headline = the pinned post (`featured: true`) if present, else
+    // the newest. Without a pin, same-date posts fall back to the
+    // title tie-break — which made a digit-leading title ("1,010…")
+    // the accidental hero; the pin makes the choice editorial.
+    let pick = all.iter().position(|p| p.featured).or(Some(0)).filter(|&i| i < all.len());
+    let (featured, has_featured) = match pick {
+        Some(i) => (to_card(&all[i]), true),
         None => (templates::BlogCard::default(), false),
     };
-    let rest: Vec<templates::BlogCard> = all.iter().skip(1).map(to_card).collect();
+    let rest: Vec<templates::BlogCard> = all
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != pick)
+        .map(|(_, p)| to_card(p))
+        .collect();
     let has_posts = !rest.is_empty();
     let body = templates::slug_page_with_title(
         &ctx.csrf,
@@ -240,6 +255,33 @@ mod tests {
         assert!(s == StatusCode::OK && b.contains("Sample Post") && b.contains("/blog/sample-post"), "{s}");
         let (s, b) = t.get("/blog/sample-post").await;
         assert!(s == StatusCode::OK && b.contains("Hello Blog") && b.contains("<h1"), "{s}");
+    }
+
+    #[tokio::test]
+    async fn featured_pin_wins_over_sort_order() {
+        let mut t = testsupport::T::new(true);
+        // "Aardvark" sorts before the sample post (same date), but the
+        // pinned "Zebra" must become the headline regardless.
+        let dir = t.state.blog_dir.trim_end_matches('/');
+        std::fs::write(
+            format!("{dir}/aardvark.md"),
+            "---\ntitle: Aardvark\ndate: 2026-12-17\ndescription: Sorts first.\n---\n# Aardvark\n\nBody.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/zebra.md"),
+            "---\ntitle: Zebra Pinned\ndate: 2026-12-17\ndescription: Pinned headline.\nfeatured: true\n---\n# Zebra Pinned\n\nBody.\n",
+        )
+        .unwrap();
+        let (s, b) = t.get("/blog").await;
+        assert_eq!(s, StatusCode::OK);
+        let zebra = b.find("Zebra Pinned").expect("pinned post listed");
+        let aardvark = b.find("Aardvark").expect("aardvark listed");
+        let sample = b.find("Sample Post").expect("sample listed");
+        assert!(zebra < aardvark && zebra < sample, "pinned post must headline: zebra@{zebra} aardvark@{aardvark} sample@{sample}");
+        // Both non-pinned posts still appear exactly once in the rest.
+        assert_eq!(b.matches("Aardvark").count(), 1);
+        assert_eq!(b.matches("Sample Post").count(), 1);
     }
 
     #[tokio::test]
