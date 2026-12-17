@@ -93,7 +93,7 @@ const DEFAULT_SETTINGS: AiSettings = {
 
 const SPEED = { slow: { ms: 40, chunk: 1 }, normal: { ms: 18, chunk: 1 }, fast: { ms: 12, chunk: 3 } }
 /** Upper bound on model round-trips per user message. */
-const MAX_TURNS = 10
+const MAX_TURNS = 16
 
 const AiCtx = createContext<AiApi | null>(null)
 export const useAi = () => {

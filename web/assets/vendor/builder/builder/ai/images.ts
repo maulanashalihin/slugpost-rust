@@ -26,6 +26,8 @@ export interface ImageQuery {
 // (esbuild define SLUGPOST_AI_IMAGES — the Rust server implements
 // the same /api/ai-images contract with Openverse/Wikimedia).
 export const canFetchImages = import.meta.env.DEV || import.meta.env.SLUGPOST_AI_IMAGES
+/** True only in the SlugPost build (Rust /api/ai-images with attribution footer). */
+export const slugpostImages = !!import.meta.env.SLUGPOST_AI_IMAGES
 export const DEV_ONLY = 'Görsel indirme yalnızca geliştirme sunucusunda çalışır.'
 const ENDPOINT = `${import.meta.env.BASE_URL}api/ai-images`
 const csrfToken = () => (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content
