@@ -1,6 +1,7 @@
 ---
 title: Constantly Attacked, Quietly Defended
 date: 2026-12-17
+category: Security
 description: 2,725 failed SSH password attempts in a single week, round-the-clock port scans, and a binary-spam incident — what actually probes slugpost.com, and the layers that answer it.
 ---
 

@@ -174,17 +174,23 @@ pub struct DocsT {
 }
 
 /// One row on the blog index (front matter of a blog/*.md file).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct BlogCard {
     pub slug: String,
     pub title: String,
     pub date: String,
+    pub date_display: String,
     pub description: String,
+    pub category: String,
+    pub has_category: bool,
+    pub reading_mins: usize,
 }
 
 #[derive(TemplateSimple)]
 #[template(path = "blog.stpl")]
 pub struct BlogIndexT {
+    pub featured: BlogCard,
+    pub has_featured: bool,
     pub posts: Vec<BlogCard>,
     pub has_posts: bool,
 }
@@ -194,7 +200,14 @@ pub struct BlogIndexT {
 pub struct BlogPostT {
     pub title: String,
     pub date: String,
+    pub date_display: String,
     pub description: String,
+    pub category: String,
+    pub has_category: bool,
+    pub reading_mins: usize,
+    pub has_next: bool,
+    pub next_slug: String,
+    pub next_title: String,
     pub html_content: String,
     pub code_css: String,
     pub code_css_dark: String,

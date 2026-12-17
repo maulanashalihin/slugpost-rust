@@ -1,6 +1,7 @@
 ---
 title: One Small VM Runs All of SlugPost
 date: 2026-12-17
+category: Infrastructure
 description: A 2-vCPU Tencent Cloud VM in Singapore, one Rust binary, one SQLite file, and Cloudflare in front — the entire SlugPost infrastructure, deliberately boring.
 ---
 

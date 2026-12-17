@@ -31,7 +31,41 @@ struct PostMeta {
     slug: String,
     title: String,
     date: String,
+    date_display: String,
     description: String,
+    category: String,
+    reading_mins: usize,
+}
+
+/// "2026-12-17" -> "17 Dec 2026"; anything unparsable passes through.
+fn format_date(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut it = date.split('-');
+    let (Some(y), Some(m), Some(d)) = (it.next(), it.next(), it.next()) else {
+        return date.to_string();
+    };
+    let Ok(m) = m.parse::<usize>() else {
+        return date.to_string();
+    };
+    if !(1..=12).contains(&m) || d.is_empty() {
+        return date.to_string();
+    }
+    format!("{} {} {}", d.trim_start_matches('0'), MONTHS[m - 1], y)
+}
+
+fn to_card(p: &PostMeta) -> templates::BlogCard {
+    templates::BlogCard {
+        slug: p.slug.clone(),
+        title: p.title.clone(),
+        date: p.date.clone(),
+        date_display: p.date_display.clone(),
+        description: p.description.clone(),
+        category: p.category.clone(),
+        has_category: !p.category.is_empty(),
+        reading_mins: p.reading_mins,
+    }
 }
 
 /// Slugs are bare filenames: lowercase ASCII words joined by hyphens.
@@ -81,11 +115,15 @@ fn meta_of(slug: &str, meta: &[(String, String)], body: &str) -> PostMeta {
             .map(|h| h.trim().to_string())
             .unwrap_or_else(|| slug.to_string())
     });
+    let date = get("date").unwrap_or_default();
     PostMeta {
         slug: slug.to_string(),
         title,
-        date: get("date").unwrap_or_default(),
+        date_display: format_date(&date),
+        date,
         description: get("description").unwrap_or_default(),
+        category: get("category").unwrap_or_default(),
+        reading_mins: ((body.split_whitespace().count() + 199) / 200).max(1),
     }
 }
 
@@ -129,17 +167,19 @@ fn not_found(ctx: &Ctx) -> Response {
 }
 
 async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
-    let posts: Vec<templates::BlogCard> = list_posts(&s.blog_dir)
-        .into_iter()
-        .map(|p| templates::BlogCard { slug: p.slug, title: p.title, date: p.date, description: p.description })
-        .collect();
-    let has_posts = !posts.is_empty();
+    let all = list_posts(&s.blog_dir);
+    let (featured, has_featured) = match all.first() {
+        Some(f) => (to_card(f), true),
+        None => (templates::BlogCard::default(), false),
+    };
+    let rest: Vec<templates::BlogCard> = all.iter().skip(1).map(to_card).collect();
+    let has_posts = !rest.is_empty();
     let body = templates::slug_page_with_title(
         &ctx.csrf,
         "Blog — SlugPost",
         super::posts::slug_user(&ctx),
         "blog",
-        templates::s(templates::BlogIndexT { posts, has_posts }),
+        templates::s(templates::BlogIndexT { featured, has_featured, posts: rest, has_posts }),
     );
     (STATIC_PAGE, Html(body)).into_response()
 }
@@ -154,10 +194,19 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
     };
     let (meta, body) = split_front_matter(&raw);
     let m = meta_of(&slug, &meta, body);
+    let listed = list_posts(&s.blog_dir);
+    let next = listed.iter().position(|p| p.slug == slug).and_then(|i| listed.get(i + 1));
     let frag = templates::s(templates::BlogPostT {
         title: m.title.clone(),
         date: m.date.clone(),
+        date_display: m.date_display.clone(),
         description: m.description.clone(),
+        category: m.category.clone(),
+        has_category: !m.category.is_empty(),
+        reading_mins: m.reading_mins,
+        has_next: next.is_some(),
+        next_slug: next.map(|p| p.slug.clone()).unwrap_or_default(),
+        next_title: next.map(|p| p.title.clone()).unwrap_or_default(),
         html_content: markdown::render(body),
         code_css: markdown::code_css_light().to_string(),
         code_css_dark: markdown::code_css_dark().to_string(),

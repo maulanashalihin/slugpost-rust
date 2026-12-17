@@ -260,3 +260,26 @@
 	height: auto;
 	border-radius: 12px;
 }
+/* Editorial openers: drop cap on the first paragraph, balanced
+   headings, pretty-wrapped body copy (progressive enhancement). */
+.blog-article > p:first-of-type::first-letter {
+	float: left;
+	padding: 0.06em 0.12em 0 0;
+	font-size: 3.1em;
+	line-height: 0.85;
+	font-weight: 700;
+	color: var(--color-slugpost-600);
+}
+.dark .blog-article > p:first-of-type::first-letter {
+	color: var(--color-slugpost-400);
+}
+.blog-article h1,
+.blog-article h2,
+.blog-article h3,
+.blog-article h4 {
+	text-wrap: balance;
+}
+.blog-article p,
+.blog-article li {
+	text-wrap: pretty;
+}
