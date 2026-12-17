@@ -450,6 +450,23 @@
 				</div>
 			</section>
 
+			<!-- ─── Built by ──────────────────────────────────────── -->
+			<section>
+				<div class="container">
+					<h2>Built by Maulana Shalihin</h2>
+					<p>
+						SlugPost is designed, built, and maintained by <strong>Maulana Shalihin</strong>
+						through <a href="https://fondasi.dev" target="_blank" rel="noopener">fondasi.dev</a>,
+						a performance and security engineering practice focused on systems that stay fast,
+						resilient, and maintainable in production. SlugPost is one of its reference
+						implementations. Fondasi.dev is also open for collaboration — pre-launch security
+						audits, performance rescues, and custom production builds for teams that need to
+						ship quickly without creating operational debt.
+						<a href="https://fondasi.dev/#collaborate" target="_blank" rel="noopener">Explore the services</a>.
+					</p>
+				</div>
+			</section>
+
 			<!-- ─── Next steps ─────────────────────────────────── -->
 			<section id="next">
 				<div class="container">
@@ -490,6 +507,7 @@
 						<a href="/publish">Publish</a>
 						<a href="https://github.com/maulanashalihin/slugpost-rust">GitHub</a>
 					</div>
+					<p><a href="mailto:hello@slugpost.com">hello@slugpost.com</a></p>
 					<p>© SlugPost. All rights reserved.</p>
 				</div>
 			</footer>
