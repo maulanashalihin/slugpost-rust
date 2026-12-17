@@ -827,6 +827,28 @@ impl Stream for RewriteStream {
 }
 
 
+/// Craft rules for HTML page work, distilled from the MotionSites Web
+/// Builder skill (MIT License, Copyright (c) 2026 MotionSites — skill
+/// instructions/references; its example prompts and media are excluded
+/// and not redistributed here).
+const HTML_CRAFT: &str = " Craft rules for a polished page: output one complete, self-contained HTML document (hand-written inline CSS in <style> preferred; pinned CDN libraries only for effects vanilla CSS/JS cannot do, e.g. three.js — avoid utility-class frameworks such as Tailwind Play CDN unless the brief truly needs them); set the page background on html,body in the first CSS rule to avoid a white flash; use semantic HTML with a real <title>, alt text and visible focus states; one accent colour and at most two font families; write sharp, specific copy — never lorem ipsum, placeholder boxes, invented prices, stats or discounts, or emoji as icons (inline SVG instead); keep motion to one restrained signature interaction and respect prefers-reduced-motion; no horizontal overflow at 360px; ensure readable contrast. Hero/layout safety: reserve at least 6rem of top padding under any fixed header; do not pin oversized hero content with min-height:100svh + flex-end — cap display headlines around 6.5rem so the hero still fits short viewports (embedded preview panes, landscape phones) without the first line hiding under the header; every content container keeps at least 1.25rem inline padding at all widths so text never touches the edges. If the content is fictional demo material, label it as demo in the page footer.";
+
+fn rewrite_instruction(instruction: &str, mode: &str, content_type: &str) -> Option<String> {
+    if !instruction.trim().is_empty() {
+        let guard = if content_type == "html" {
+            " Return only the edited HTML, no markdown code fences, no preamble or explanation."
+        } else if content_type == "markdown" {
+            " Return only the edited Markdown, no HTML tags (unless in the original), no code fences around the whole response, no preamble or explanation."
+        } else {
+            " Return only the edited text, no preamble or explanation."
+        };
+        let craft = if content_type == "html" { HTML_CRAFT } else { "" };
+        Some(format!("{}{}{}", instruction.trim(), guard, craft))
+    } else {
+        mode_instruction(mode).map(|i| i.to_string())
+    }
+}
+
 async fn rewrite(
     State(s): State<AppState>,
     ctx: Ctx,
@@ -836,20 +858,9 @@ async fn rewrite(
         // SSE errors must also be events (EventSource can't read status).
         return sse_err("authentication required").into_response();
     };
-    let instruction = if !b.instruction.trim().is_empty() {
-        let guard = if b.content_type == "html" {
-            " Return only the edited HTML, no markdown code fences, no preamble or explanation."
-        } else if b.content_type == "markdown" {
-            " Return only the edited Markdown, no HTML tags (unless in the original), no code fences around the whole response, no preamble or explanation."
-        } else {
-            " Return only the edited text, no preamble or explanation."
-        };
-        format!("{}{}", b.instruction.trim(), guard)
-    } else {
-        match mode_instruction(&b.mode) {
-            Some(i) => i.to_string(),
-            None => return sse_err("Unknown rewrite mode.").into_response(),
-        }
+    let instruction = match rewrite_instruction(&b.instruction, &b.mode, &b.content_type) {
+        Some(i) => i,
+        None => return sse_err("Unknown rewrite mode.").into_response(),
     };
     if b.text.trim().is_empty() && b.instruction.trim().is_empty() {
         return sse_err("No text to rewrite.").into_response();
@@ -1088,6 +1099,26 @@ mod tests {
         r.base_url = "https://api.openai.com/v1".into();
         let (models, _) = super::effective_models(&r, &live);
         assert_eq!(models, ["dead-model:free", "openai/gpt-5.5", "openrouter/free"]);
+    }
+
+    #[test]
+    fn rewrite_instruction_html_gets_craft_rules() {
+        let html = super::rewrite_instruction("make a hero", "improve", "html").unwrap();
+        assert!(html.contains("make a hero"), "{html}");
+        assert!(html.contains("Return only the edited HTML"), "{html}");
+        assert!(html.contains("prefers-reduced-motion"), "{html}");
+        assert!(html.contains("never lorem ipsum"), "{html}");
+        assert!(html.contains("100svh"), "{html}");
+        assert!(html.contains("1.25rem inline padding"), "{html}");
+        assert!(html.contains("hand-written inline CSS"), "{html}");
+        let md = super::rewrite_instruction("make a hero", "improve", "markdown").unwrap();
+        assert!(md.contains("Return only the edited Markdown"), "{md}");
+        assert!(!md.contains("prefers-reduced-motion"), "{md}");
+        // Mode-only path stays the plain mode text, no craft block.
+        let mode = super::rewrite_instruction("", "improve", "html").unwrap();
+        assert!(mode.starts_with("Improve the following text"), "{mode}");
+        assert!(!mode.contains("prefers-reduced-motion"), "{mode}");
+        assert!(super::rewrite_instruction("", "nope", "html").is_none());
     }
 
     #[test]

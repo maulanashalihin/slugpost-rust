@@ -32,9 +32,12 @@ function normalizeTs(s: string): string {
 	const editToken = (root && root.getAttribute("data-edit-token")) || "";
 	const mainDomain = (root && root.getAttribute("data-main-domain")) || window.location.host;
 	const backHref = (root && root.getAttribute("data-back-href")) || "/";
-	const hasUser = (root && root.getAttribute("data-has-user")) === "1";
+	// Server renders these booleans as "true"/"false" (sailfish bool) —
+	// comparing against "1" made hasUser permanently false here, so the
+	// AI gate always showed its logged-out variant for signed-in users.
+	const hasUser = (root && root.getAttribute("data-has-user")) === "true";
 	const userInitial = (root && root.getAttribute("data-user-initial")) || "";
-	const showClaim = (root && root.getAttribute("data-show-claim")) === "1";
+	const showClaim = (root && root.getAttribute("data-show-claim")) === "true";
 	const csrfToken = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content || "";
 	const PREFS_KEY = "htmleditor:prefs";
 	const DRAFT_KEY = "htmleditor:draft:" + post.slug;
@@ -161,8 +164,10 @@ function normalizeTs(s: string): string {
 		loadAiProviders() {
 			// Guests have no providers (the endpoint requires auth) —
 			// skip the fetch instead of eating a 401 in the console.
-			if (!this.hasUser) return;
-			fetch("/api/ai/providers")
+			// Returned so openAi can await a still-pending first load
+			// (the providers response merges live catalogs server-side).
+			if (!this.hasUser) return Promise.resolve([]);
+			return fetch("/api/ai/providers")
 				.then((r) => (r.ok ? r.json() : { providers: [] }))
 				.then((data) => {
 					this.aiProviders = (data && data.providers) || [];
@@ -171,11 +176,15 @@ function normalizeTs(s: string): string {
 						this.aiProviderId = def.id;
 						this.aiModel = def.default_model || (def.models && def.models[0]) || "";
 					}
+					return this.aiProviders;
 				})
-				.catch(() => {});
+				.catch(() => this.aiProviders);
 		},
-		openAi() {
+		async openAi() {
 			if (this.aiLoading) return;
+			if (this.aiProviders.length === 0 && this.hasUser) {
+				await this.loadAiProviders();
+			}
 			if (this.aiProviders.length === 0) {
 				this.aiGate = true;
 				return;

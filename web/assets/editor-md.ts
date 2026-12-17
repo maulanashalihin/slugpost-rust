@@ -231,8 +231,10 @@ function injectHljs() {
 		loadAiProviders() {
 			// Guests have no providers (the endpoint requires auth) —
 			// skip the fetch instead of eating a 401 in the console.
-			if (!this.hasUser) return;
-			fetch("/api/ai/providers")
+			// Returned so openAi can await a still-pending first load
+			// (the providers response merges live catalogs server-side).
+			if (!this.hasUser) return Promise.resolve([]);
+			return fetch("/api/ai/providers")
 				.then((r) => (r.ok ? r.json() : { providers: [] }))
 				.then((data) => {
 					this.aiProviders = (data && data.providers) || [];
@@ -241,11 +243,15 @@ function injectHljs() {
 						this.aiProviderId = def.id;
 						this.aiModel = def.default_model || (def.models && def.models[0]) || "";
 					}
+					return this.aiProviders;
 				})
-				.catch(() => {});
+				.catch(() => this.aiProviders);
 		},
-		openAi() {
+		async openAi() {
 			if (this.aiLoading) return;
+			if (this.aiProviders.length === 0 && this.hasUser) {
+				await this.loadAiProviders();
+			}
 			if (this.aiProviders.length === 0) {
 				this.aiGate = true;
 				return;

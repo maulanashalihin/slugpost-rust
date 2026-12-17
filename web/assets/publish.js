@@ -41,6 +41,16 @@ window.publishForm = function () {
 		aiScopeChars: 0,
 		aiLoading: false,
 		showAiUndo: false,
+		aiStyleId: '',
+		// Style cards for HTML generation: compact, original summaries of
+		// layout/palette/motion direction (not copied design files).
+		aiStyles: [
+			{ id: 'cinematic', label: 'Cinematic dark', card: 'Style — cinematic dark: near-black background, one warm amber accent, huge display type, slow fade-and-rise entrances, soft gradient glow, full-bleed hero, wide letter-spaced small-caps labels.' },
+			{ id: 'editorial', label: 'Editorial light', card: 'Style — editorial light: warm paper background, ink-black text with one deep accent, serif display type with sans body, strict grid, hairline rules, numbered sections, black primary buttons, motion limited to fades.' },
+			{ id: 'playful', label: 'Playful bold', card: 'Style — playful bold: saturated colour blocks, oversized rounded shapes, bouncy easing, sticker-style badges, a scrolling marquee strip, big friendly type.' },
+			{ id: 'glass', label: 'Premium glass', card: 'Style — premium glass: deep gradient background with soft colour orbs, frosted glass cards with backdrop-blur and translucent borders, elegant thin typography, gentle glow.' },
+			{ id: 'minimal', label: 'Minimal', card: 'Style — minimal: off-white background, single accent colour, abundant whitespace, small-caps labels, hairline dividers, typography does the work, motion limited to subtle fades.' },
+		],
 		init: function () {
 			// Guests have no providers (the endpoint requires auth) —
 			// skip the fetch instead of eating a 401 in the console.
@@ -210,6 +220,17 @@ window.publishForm = function () {
 			var self = this;
 			var instruction = this.aiInstruction.trim();
 			if (!instruction || this.aiLoading) return;
+			// Optional HTML style preset: prepend its direction card so
+			// the composed instruction sent to the model is transparent
+			// in what it asks for (the user's own text stays intact).
+			if (this.format === 'html' && this.aiStyleId) {
+				for (var si = 0; si < this.aiStyles.length; si++) {
+					if (this.aiStyles[si].id === this.aiStyleId) {
+						instruction = 'Build following this style: ' + this.aiStyles[si].card + '\n\nBrief: ' + instruction;
+						break;
+					}
+				}
+			}
 			var provider = this.aiSelectedProvider();
 			if (!provider) return;
 			var model = this.aiModel || '';
