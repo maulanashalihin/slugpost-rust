@@ -98,8 +98,12 @@ export interface BuilderHostAi {
    * no AI request is ever made.
    */
   locked?: boolean
-  /** How to turn AI on while locked: where to sign in / create an account. */
-  guide?: { loginUrl: string; registerUrl?: string }
+  /**
+   * How to turn AI on while locked. Signed-out hosts give login/register
+   * URLs (the guide's sign-in variant); signed-in hosts without a usable
+   * provider give providersUrl (the guide's add-a-provider variant).
+   */
+  guide?: { loginUrl: string; registerUrl?: string; providersUrl?: string }
   /** Base URL the LLM client calls instead of the provider APIs; undefined = call providers directly. */
   llmBase?: string
   /** The host holds the provider keys: the browser never asks for or sends one. */

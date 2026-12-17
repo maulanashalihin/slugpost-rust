@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="<%= builder_css %>"/>
 <link rel="stylesheet" href="<%= wb_css %>"/>
 </head><body class="h-full">
-<div id="builder-data" data-mode="<%= mode %>" data-doc="<%= doc_json %>" data-page="<%= page_json %>" data-title="<%= title %>" data-site-url="<%= site_url %>" data-save-url="<%= save_url %>" data-publish-url="<%= publish_url %>" data-exit-url="<%= exit_url %>" data-status="<%= status %>" data-has-user="<%= has_user %>"></div>
+<div id="builder-data" data-mode="<%= mode %>" data-doc="<%= doc_json %>" data-page="<%= page_json %>" data-title="<%= title %>" data-site-url="<%= site_url %>" data-save-url="<%= save_url %>" data-publish-url="<%= publish_url %>" data-exit-url="<%= exit_url %>" data-status="<%= status %>" data-has-user="<%= has_user %>" data-has-provider="<%= has_provider %>"></div>
 <div id="root"></div>
 <script src="<%= builder_js %>"></script>
 </body></html>

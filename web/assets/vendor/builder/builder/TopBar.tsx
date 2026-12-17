@@ -28,9 +28,14 @@ function ModeSwitch() {
           {
             m: 'ai' as const,
             label: 'AI',
-            // Locked (signed-out): the pill stays visible as a signpost —
-            // picking it opens the setup guide (see Builder.setMode).
-            tip: aiLocked ? t('AI Assistant — sign in and add a provider to turn it on') : t('Edit by chatting'),
+            // Locked: the pill stays visible as a signpost — picking it
+            // opens the setup guide (see Builder.setMode). Signed-in
+            // users without a provider skip the sign-in wording.
+            tip: aiLocked
+              ? hostAi().guide?.providersUrl
+                ? t('AI Assistant — add a provider to turn it on')
+                : t('AI Assistant — sign in and add a provider to turn it on')
+              : t('Edit by chatting'),
           },
         ]
       : []),

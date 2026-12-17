@@ -341,32 +341,53 @@ function ResetDialog() {
 }
 
 /**
- * Locked AI (signed-out visitor): the AI pill stays visible, and picking
- * it lands here instead of in AI mode. The guide is the host's own setup
- * path — sign in, add a provider key on the server, come back.
+ * Locked AI: the AI pill stays visible, and picking it lands here instead
+ * of in AI mode. Two variants follow the host's guide shape: signed-out
+ * visitors get the sign-in path (sign in → add a provider → come back);
+ * signed-in users without a usable provider get the shorter
+ * add-a-provider path (Settings → AI → come back).
  */
 function AiGuideDialog() {
   const b = useB()
   const close = () => b.setDialog(null)
   const guide = hostAi().guide
+  const providersUrl = guide?.providersUrl
   const loginUrl = guide?.loginUrl ?? '/login'
-  const steps: [string, string][] = [
-    [
-      t('Sign in or create an account'),
-      t('Provider keys are stored per account on the server, so the AI Assistant needs a signed-in session. Your draft on this page stays in this browser.'),
-    ],
-    [
-      t('Add a provider in Settings → AI'),
-      t('Paste an OpenAI-compatible base URL and your API key, pick the models you want, and set a default. The key lives on the server — never in the page.'),
-    ],
-    [
-      t('Come back and pick AI'),
-      t('Open this builder again, switch to AI, and describe the change — the assistant edits the page live, and every change can be undone.'),
-    ],
+  const backStep: [string, string] = [
+    t('Come back and pick AI'),
+    t('Open this builder again, switch to AI, and describe the change — the assistant edits the page live, and every change can be undone.'),
   ]
+  const steps: [string, string][] = providersUrl
+    ? [
+        [
+          t('Add a provider in Settings → AI'),
+          t('OpenRouter is recommended — a free account key works with its built-in free models. Any OpenAI-compatible provider works too.'),
+        ],
+        [
+          t('Paste your key and save'),
+          t('The key lives on the server — never in the page. Keep “Set as default provider” on.'),
+        ],
+        backStep,
+      ]
+    : [
+        [
+          t('Sign in or create an account'),
+          t('Provider keys are stored per account on the server, so the AI Assistant needs a signed-in session. Your draft on this page stays in this browser.'),
+        ],
+        [
+          t('Add a provider in Settings → AI'),
+          t('Paste an OpenAI-compatible base URL and your API key, pick the models you want, and set a default. The key lives on the server — never in the page.'),
+        ],
+        backStep,
+      ]
   return (
     <>
-      <Head icon={Sparkles} title={t('Turn on the AI Assistant')} sub={t('Edit the page by chatting — after a one-time setup.')} onClose={close} />
+      <Head
+        icon={Sparkles}
+        title={t('Turn on the AI Assistant')}
+        sub={providersUrl ? t('Add a provider first — it takes a minute.') : t('Edit the page by chatting — after a one-time setup.')}
+        onClose={close}
+      />
       <div className="scroll-thin max-h-[60vh] space-y-3 overflow-y-auto px-5 py-5">
         {steps.map(([title, desc], i) => (
           <div key={title} className="flex gap-3 rounded-xl bg-white/[0.03] px-3.5 py-3 ring-1 ring-white/[0.06]">
@@ -387,8 +408,8 @@ function AiGuideDialog() {
         <button type="button" onClick={close} className="h-9 rounded-lg px-4 text-[13px] font-medium text-ink-300 hover:bg-white/[0.06]">
           {t('Cancel')}
         </button>
-        <a href={loginUrl} autoFocus className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff]">
-          {t('Sign in to continue')}
+        <a href={providersUrl ?? loginUrl} autoFocus className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff]">
+          {providersUrl ? t('Open AI settings') : t('Sign in to continue')}
         </a>
       </div>
     </>

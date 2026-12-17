@@ -992,6 +992,24 @@ struct BuilderShell<'a> {
     publish_url: &'a str,
     exit_url: &'a str,
     status: &'a str,
+    has_provider: bool,
+}
+
+/// Whether the signed-in user already has an AI provider the builder can
+/// actually call (OpenAI-driver with models; an OpenRouter row qualifies
+/// even with an empty stored list because the server splices in the live
+/// free catalog). Drives the builder's locked-AI guide: being logged in
+/// alone must not masquerade as "Connected" with no model behind it.
+async fn user_has_usable_ai_provider(pool: &db::Pool, user_id: i64) -> bool {
+    let pool = pool.clone();
+    let rows = db::blocking(&pool, move |c| db::ai::list_by_user(c, user_id))
+        .await
+        .unwrap_or_default();
+    rows.iter().any(|r| {
+        r.driver == "openai"
+            && (serde_json::from_str::<Vec<String>>(&r.models_json).map(|v| !v.is_empty()).unwrap_or(false)
+                || r.base_url.contains("openrouter.ai"))
+    })
 }
 
 fn builder_shell(b: BuilderShell) -> axum::response::Response {
@@ -1006,6 +1024,7 @@ fn builder_shell(b: BuilderShell) -> axum::response::Response {
         exit_url: b.exit_url.to_string(),
         status: b.status.to_string(),
         has_user: if b.ctx.user.is_some() { "1".to_string() } else { String::new() },
+        has_provider: if b.has_provider { "1".to_string() } else { String::new() },
         csrf: b.ctx.csrf.clone(),
         builder_js: crate::assets::path("builder.js"),
         builder_css: crate::assets::path("builder.css"),
@@ -1028,6 +1047,10 @@ async fn builder_editor(State(s): State<AppState>, ctx: Ctx, Path((slug, token))
     }
     let page = serde_json::json!({"title": p.title, "slug": p.slug, "description": p.description, "indexable": p.visibility == "public"});
     let exit = if ctx.user.is_some() { "/my-posts".to_string() } else { "/".to_string() };
+    let has_provider = match ctx.user.as_ref() {
+        Some(u) => user_has_usable_ai_provider(&s.pool, u.id).await,
+        None => false,
+    };
     builder_shell(BuilderShell {
         ctx: &ctx,
         s: &s,
@@ -1039,6 +1062,7 @@ async fn builder_editor(State(s): State<AppState>, ctx: Ctx, Path((slug, token))
         publish_url: &format!("/{slug}/builder/{token}/publish"),
         exit_url: &exit,
         status: &p.status,
+        has_provider,
     })
 }
 
@@ -1243,6 +1267,10 @@ async fn elementor(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         "slug": "",
         "description": "Instant publishing: Markdown, HTML, and a visual builder. No account needed.",
     });
+    let has_provider = match ctx.user.as_ref() {
+        Some(u) => user_has_usable_ai_provider(&s.pool, u.id).await,
+        None => false,
+    };
     builder_shell(BuilderShell {
         ctx: &ctx,
         s: &s,
@@ -1254,6 +1282,7 @@ async fn elementor(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         publish_url: "/api/elementor/publish",
         exit_url: "/my-posts",
         status: "draft",
+        has_provider,
     })
 }
 
@@ -2532,6 +2561,37 @@ mod tests {
 
     fn builder_doc_only(sections_json: &str) -> String {
         format!("{{\"doc\":{sections_json}}}")
+    }
+
+    #[tokio::test]
+    async fn elementor_has_provider_flag() {
+        // Guest: no provider (locked AI shows the sign-in guide).
+        let mut t = testsupport::T::new(true);
+        let (s, b) = t.get("/elementor").await;
+        assert!(s == StatusCode::OK && b.contains("data-has-provider=\"\""), "{b}");
+        // Logged in but no provider yet: still locked (add-provider guide),
+        // never a bare "No model / Connected" state.
+        let mut t = testsupport::T::login("hasprov@t.id").await;
+        let (s, b) = t.get("/elementor").await;
+        assert!(s == StatusCode::OK && b.contains("data-has-provider=\"\""), "{b}");
+        // Anthropic-driver providers don't count (builder proxy is
+        // OpenAI-driver only); an OpenAI-driver provider unlocks AI.
+        let (s, _, _) = t.post_json(
+            "/api/ai/providers",
+            "{\"name\":\"A\",\"driver\":\"anthropic\",\"base_url\":\"https://api.anthropic.com/v1\",\"api_key\":\"sk-ant-test\",\"models\":[\"claude-sonnet-5\"],\"default_model\":\"claude-sonnet-5\",\"is_default\":true}",
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        let (s, b) = t.get("/elementor").await;
+        assert!(s == StatusCode::OK && b.contains("data-has-provider=\"\""), "{b}");
+        let (s, _, _) = t.post_json(
+            "/api/ai/providers",
+            "{\"name\":\"OR\",\"driver\":\"openai\",\"base_url\":\"https://openrouter.ai/api/v1\",\"api_key\":\"sk-or-test\",\"models\":[\"z-ai/glm-5.3:free\"],\"default_model\":\"z-ai/glm-5.3:free\",\"is_default\":true}",
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        let (s, b) = t.get("/elementor").await;
+        assert!(s == StatusCode::OK && b.contains("data-has-provider=\"1\""), "{b}");
     }
 
     #[tokio::test]

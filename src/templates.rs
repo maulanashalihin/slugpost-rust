@@ -483,6 +483,7 @@ pub struct BuilderT {
     pub exit_url: String,
     pub status: String,
     pub has_user: String,
+    pub has_provider: String,
     pub csrf: String,
     pub builder_js: String,
     pub builder_css: String,

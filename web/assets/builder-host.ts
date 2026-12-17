@@ -28,6 +28,7 @@ export interface StudioBootstrap {
   exitUrl: string
   status: string
   hasUser: boolean
+  hasProvider: boolean
 }
 
 function readBootstrap(): StudioBootstrap {
@@ -53,6 +54,7 @@ function readBootstrap(): StudioBootstrap {
     exitUrl: get('exit-url') || '/',
     status: get('status') || 'draft',
     hasUser: get('has-user') === '1',
+    hasProvider: get('has-provider') === '1',
   }
 }
 
@@ -177,21 +179,35 @@ export const slugpostHost: BuilderHost = {
   // Vendor AI agent (chat + tools that edit the doc live). Keys stay on
   // the server: the agent calls our OpenAI-compatible proxy at
   // /api/ai/llm, which resolves <provider>/<model> to the signed-in
-  // user's stored OpenAI-driver providers. Signed-out visitors still see
-  // the AI pill, but locked: picking it opens a guide (sign in, then add
-  // a provider under Settings → AI) and no AI request is made. The
-  // `next` lands returning users directly on the AI providers page.
-  ai: boot.hasUser
+  // user's stored OpenAI-driver providers. Three states:
+  // - signed in WITH a usable provider: AI fully on;
+  // - signed in WITHOUT one: pill visible but locked — picking it opens
+  //   the add-a-provider guide (login alone must not masquerade as
+  //   "Connected" over an empty model list);
+  // - signed out: pill visible but locked — sign-in guide whose `next`
+  //   lands returning users on the AI providers page.
+  // Locked states make no AI requests.
+  ai: boot.hasUser && boot.hasProvider
     ? { enabled: true, serverKeys: true, llmBase: '/api/ai/llm', allowCode: false, cloneEndpoint: null }
-    : {
-        enabled: true,
-        locked: true,
-        serverKeys: true,
-        llmBase: '/api/ai/llm',
-        allowCode: false,
-        cloneEndpoint: null,
-        guide: { loginUrl: '/login?next=/setting/ai', registerUrl: '/register?next=/setting/ai' },
-      },
+    : boot.hasUser
+      ? {
+          enabled: true,
+          locked: true,
+          serverKeys: true,
+          llmBase: '/api/ai/llm',
+          allowCode: false,
+          cloneEndpoint: null,
+          guide: { loginUrl: '/setting/ai', providersUrl: '/setting/ai' },
+        }
+      : {
+          enabled: true,
+          locked: true,
+          serverKeys: true,
+          llmBase: '/api/ai/llm',
+          allowCode: false,
+          cloneEndpoint: null,
+          guide: { loginUrl: '/login?next=/setting/ai', registerUrl: '/register?next=/setting/ai' },
+        },
 }
 
 window.__WEB_BUILDER_HOST__ = slugpostHost
