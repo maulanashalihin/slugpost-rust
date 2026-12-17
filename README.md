@@ -98,6 +98,12 @@ tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/cs
 tools/new          # app scaffolder (install time only)
 ```
 
+## credits
+
+SlugPost itself is GPL-2.0 (see [LICENSE](LICENSE)). Third-party components keep their own licenses:
+
+- **Visual Builder** — vendored from the Pursae Web Builder ([pursae/pursae](https://github.com/pursae/pursae), GPL-2.0-or-later; used here under GPL-2.0) with SlugPost adaptations. Provenance, license notes, and the modification patch: [`web/assets/vendor/builder/NOTICE`](web/assets/vendor/builder/NOTICE) and [`web/assets/vendor/builder-slugpost-copy.patch`](web/assets/vendor/builder-slugpost-copy.patch).
+
 ## deploy
 
 Systemd on a bare VPS (Docker secondary). Fill the placeholders in the

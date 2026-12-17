@@ -5,20 +5,31 @@ Canonical upstream: https://github.com/pursae/pursae (builder/ directory)
 Snapshot: vendor/builder-src from pursae-builder (all 25 Pursae patches
 applied, including the English-locale patch), copied 2026-12-04.
 
-License: GNU General Public License v2.0 (same as pursae/pursae).
-See the repo root LICENSE. This directory is GPL-2.0-only.
+License: GNU General Public License version 2 or later upstream
+(https://github.com/pursae/pursae; see its NOTICE section 5). This copy
+is used under GPL-2.0 terms as part of SlugPost, whose whole work is
+GPL-2.0 (repo root LICENSE). Upstream's builder/upstream submodule
+(pursae/Builder) carries no license file of its own; it is taken here
+as distributed by Pursae under GPL-2.0-or-later.
 
-Do NOT edit files in this directory by hand. To update:
+SlugPost modifications to this directory are recorded at the bottom of
+this file and captured in ../builder-slugpost-copy.patch. To update:
 1. Re-extract from pursae (patches in pursae's builder/patches/*.patch).
-2. Re-apply, re-copy here, rebuild via `just js`.
-3. Update the snapshot date above.
+2. Re-apply, re-copy here, re-apply ../builder-slugpost-copy.patch,
+   rebuild via `just js`.
+3. Update the snapshot date above and regenerate the patch:
+   git diff <snapshot-commit> HEAD -- web/assets/vendor/builder \
+     > web/assets/vendor/builder-slugpost-copy.patch
 
-Slugpost copy patch (repo-owned, committed alongside):
-- builder-slugpost-copy.patch rewrites the placeholder copy (kind
-  DEFAULTS in builder/data.ts, ExtraField defs + pools in
-  builder/variants/*) from Pursae/WordPress promo to Slugpost.
+Slugpost patch (repo-owned, committed alongside):
+- ../builder-slugpost-copy.patch captures every SlugPost modification
+  to this directory relative to the snapshot commit (5c8c10b): the
+  placeholder-copy reword (kind DEFAULTS in builder/data.ts,
+  ExtraField defs + pools in builder/variants/*) from Pursae/WordPress
+  promo to Slugpost, plus the direct adaptations listed below.
   Regenerate after any vendor refresh:
-    git diff -- web/assets/vendor/builder > web/assets/vendor/builder-slugpost-copy.patch
+    git diff <snapshot-commit> HEAD -- web/assets/vendor/builder \
+      > web/assets/vendor/builder-slugpost-copy.patch
   Apply on a fresh copy:
     patch -p1 < web/assets/vendor/builder-slugpost-copy.patch
   Variant renderers are copy-free (they reuse kind defaults), so the
@@ -29,3 +40,25 @@ Slugpost copy patch (repo-owned, committed alongside):
 Entry points (ours, outside this dir):
 - web/assets/builder.tsx — React mount + SlugpostHost wiring
 - web/assets/builder-host.ts — BuilderHost implementation
+
+Modifications by SlugPost (2026-12-17)
+-------------------------------------
+Direct adaptations on top of the 2026-12-04 snapshot, also captured in
+../builder-slugpost-copy.patch (regenerated 2026-12-17):
+- ai/llm.ts: streaming completions client (delta + per-index tool-call
+  accumulation, JSON fallback); output-token defaults raised to 65536
+  (OpenAI-compatible) / 64000 (Anthropic).
+- ai/images.ts: SLUGPOST_AI_IMAGES gate for the Rust /api/ai-images
+  endpoint (Openverse/Wikimedia), CSRF header on image requests.
+- ai/AiProvider.tsx: find_images excluded when image fetching is
+  unavailable, empty-completion notice, MAX_TURNS 10 -> 16.
+- ai/knowledge.ts: SlugPost new-site instruction (download photos,
+  then rewrite every section and review before finishing).
+- ai/tools.ts, ai/audit.ts, ai/clone.ts: step labels and audit
+  messages translated from Turkish to English.
+- ai/AiCursor.tsx: badge renamed "Pursae AI" -> "Slugpost AI";
+  Turkish suffix-rewrite of labels removed.
+- Brand/copy: default contact email hello@slugpost.com
+  (variants/nav|footer|form), Slugpost sample site
+  (dynamic/sample.ts), Slugpost Commerce/Multi Language strings
+  (dynamic/shop*.tsx, i18n/tr.ts keys), host.ts default siteUrl.
