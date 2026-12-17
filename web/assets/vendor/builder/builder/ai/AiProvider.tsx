@@ -6,6 +6,7 @@ import { isAction, plan, type Attachment, type Step, type Target } from './agent
 import { cloneRequest, fetchClone } from './clone'
 import { pageContext, systemPrompt } from './knowledge'
 import { complete, listModels, LlmError, type ChatMsg, type Part } from './llm'
+import { canFetchImages } from './images'
 import { PROVIDERS, keyStatus, modelOf, providerOf, type ModelDef } from './providers'
 import { TOOLS, describeCall, isReadOnly, planTool } from './tools'
 
@@ -384,11 +385,14 @@ export function AiProvider({ children }: { children: ReactNode }) {
           patch(replyId, (m) => ({ ...m, status: 'thinking' }))
           const api = bRef.current
           const system = `${systemPrompt(s.voice)}\n\n${pageContext({ doc: api.doc, selection: api.selection, device: api.device, mode: api.mode, page: api.page, canUndo: api.canUndo })}`
-          const res = await complete({ provider, model: model.id, key, system, messages: convo, tools: TOOLS, signal: ctrl.signal })
+          const res = await complete({ provider, model: model.id, key, system, messages: convo, tools: canFetchImages ? TOOLS : TOOLS.filter((t) => t.name !== 'find_images'), signal: ctrl.signal })
           patch(replyId, (m) => ({ ...m, status: 'running' }))
           if (run.stopped) break
           if (res.text.trim()) await typeOut(replyId, `${res.text.trim()}\n`, run)
-          if (!res.calls.length) break
+          if (!res.calls.length) {
+            if (!res.text.trim()) await typeOut(replyId, 'The model stopped without taking any action — its output budget may have been spent on reasoning. Please send your request again.\n', run)
+            break
+          }
           convo.push({ role: 'assistant', text: res.text, calls: res.calls })
 
           const visible = res.calls.filter((c) => !isReadOnly(c))

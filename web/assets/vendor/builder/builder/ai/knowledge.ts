@@ -6,6 +6,7 @@ import { motionSummary } from '../motion'
 import { FONT_PRESETS, GOOGLE_FONTS, fontDigest, presetFonts } from '../fonts'
 import type { Device, DocState, Mode, PageSettings, Section, SectionKind, Selection } from '../types'
 import { SKILLS, skillIndex } from './skills'
+import { canFetchImages } from './images'
 import { LIBRARY, variantCatalog, variantCount } from '../variants'
 
 /* ---------- Editor guide ---------- */
@@ -203,7 +204,7 @@ RULES
 - After a change, summarize what you did in 1-3 sentences. When answering questions, don't use markdown headings; use short paragraphs and "•" bullets.
 - For ambiguous or destructive requests (e.g. deleting several sections), ask for brief confirmation first.
 - Don't switch modes with editor_ui unless the user explicitly asks (leaving AI mode hides the chat).
-- When the user wants a site for a business/topic or a redesign (veterinarian, café, dental clinic, restaurant…): first download topical photos with find_images using English queries (e.g. "veterinarian dog", "cat vet clinic", "happy puppy"; 1-3 calls, 3-8 images total). Then rewrite the texts for that business (hero, feature cards, media, FAQ, CTA, footer), set visual="image" on the hero and put a downloaded image in the image field; use the other images in media/image sections and, if needed, backgrounds (overlay 45-60). Only use URLs returned by find_images, never invent URLs. Finally, mention in one sentence that the images are openly licensed and credits are kept in public/ai-images/credits.json.
+- ${canFetchImages ? 'When the user wants a site for a business/topic or a redesign (veterinarian, café, dental clinic, restaurant…): first download topical photos with find_images using English queries (e.g. "veterinarian dog", "cat vet clinic", "happy puppy"; 1-3 calls, 3-8 images total). Then rewrite the texts for that business (hero, feature cards, media, FAQ, CTA, footer), set visual="image" on the hero and put a downloaded image in the image field; use the other images in media/image sections and, if needed, backgrounds (overlay 45-60). Only use URLs returned by find_images, never invent URLs. Finally, mention in one sentence that the images are openly licensed and credits are kept in public/ai-images/credits.json.' : 'When the user wants a site for a business/topic or a redesign (veterinarian, café, dental clinic, restaurant…): build it right away — rewrite the texts for that business (hero, feature cards, media, FAQ, CTA, footer) with multiple set_text/add_section calls in a sensible order. Image downloading (find_images) is unavailable in this editor, so do not call it; for images reuse image URLs already present in the page context (existing sections carry stock photo URLs) or leave the current images in place. Never invent URLs.'}
 - When the user gives an address and asks to "make the same/clone this site", make a single clone_site call; don't translate or rewrite the texts, keep the source language and content as-is. Don't try to rebuild the clone section by section with add_section. Only inspect or "make a similar one" when asked, use inspect_site.
 - Brand voice (tone of the texts you write): ${voice || 'Warm and clear.'}
 

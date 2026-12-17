@@ -113,7 +113,7 @@ async function anthropic(a: CompleteArgs): Promise<Completion> {
     authHeaders(a.provider, a.key),
     {
       model: a.model,
-      max_tokens: a.maxTokens ?? 4096,
+      max_tokens: a.maxTokens ?? 64000,
       system: a.system,
       messages,
       ...(a.tools?.length ? { tools: a.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
@@ -156,6 +156,10 @@ async function openai(a: CompleteArgs): Promise<Completion> {
   // Streaming: server keepalives ride through as SSE comments during
   // long upstream reasoning, and text lands progressively instead of
   // one buffered res.text() at the end.
+  // Output budget: reasoning tokens count against the cap on reasoning
+  // models, so the default must be generous. 65536 matches current
+  // vendor defaults (GLM-5.x, DeepSeek thinking mode) and stays within
+  // every current-generation model's cap (GPT-5/Claude 128K, GLM 128K).
   const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content
   let res: Response
   try {
@@ -165,7 +169,7 @@ async function openai(a: CompleteArgs): Promise<Completion> {
       body: JSON.stringify({
         model: a.model,
         messages,
-        ...(p.id === 'openai' ? { max_completion_tokens: a.maxTokens ?? 4096 } : { max_tokens: a.maxTokens ?? 4096 }),
+        ...(p.id === 'openai' ? { max_completion_tokens: a.maxTokens ?? 65536 } : { max_tokens: a.maxTokens ?? 65536 }),
         ...(a.tools?.length ? { tools: a.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
         stream: true,
       }),
