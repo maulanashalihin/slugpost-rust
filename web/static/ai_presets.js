@@ -1,5 +1,45 @@
 window.AI_PRESETS = [
 	{
+		// Recommended starting point: OpenRouter's free (:free) models
+		// are actually callable via API (verified in the public catalog,
+		// Dec 2026 — unlike OpenCode Console free models, which 429).
+		// One free account key covers all of them, plus every paid model.
+		id: "openrouter",
+		label: "OpenRouter (recommended — free models)",
+		driver: "openai",
+		base_url: "https://openrouter.ai/api/v1",
+		models: [
+			"z-ai/glm-5.3:free",
+			"openrouter/free",
+			"nvidia/nemotron-3.5-super-vl:free",
+			"nvidia/nemotron-3.5-lightning:free",
+			"nvidia/nemotron-3-ultra-550b-a55b:free",
+			"recursive/flint-v1.1:free",
+			"google/gemma-4-31b-it:free",
+			"google/gemma-4-26b-a4b-it:free",
+			"liquid/lfm-3-1.7b:free",
+			"scaledown/toolcall:free",
+			"anthropic/claude-fable-5",
+			"anthropic/claude-sonnet-5",
+			"anthropic/claude-opus-4-8",
+			"openai/gpt-5.6-sol",
+			"openai/gpt-5.6-luna",
+			"openai/gpt-5.5",
+			"google/gemini-2.5-flash",
+			"google/gemini-2.5-pro",
+			"deepseek/deepseek-v4-pro",
+			"deepseek/deepseek-v4-flash",
+			"meta-llama/llama-4-maverick",
+			"meta-llama/llama-4-scout",
+			"minimaxai/minimax-m3",
+			"qwen/qwen3-235b-a22b",
+		],
+		default_model: "z-ai/glm-5.3:free",
+		key_url: "https://openrouter.ai/keys",
+		description: "Recommended to start: create a free key at openrouter.ai/keys (no card needed for the :free models), paste it here. Many $0 models included (glm-5.3:free is the default); the same key later unlocks paid Claude, GPT, Gemini and more. One key, every provider.",
+	},
+
+	{
 		id: "opencode-go-openai",
 		label: "OpenCode Go (OpenAI)",
 		driver: "openai",
@@ -31,7 +71,7 @@ window.AI_PRESETS = [
 		],
 		default_model: "glm-5.3",
 		key_url: "https://opencode.ai/console/go",
-		description: "$10/mo Go — GLM 5.3, Kimi K3, DeepSeek V4.1, MiMo V2.6, Grok 4.7 (OpenAI format)",
+		description: "Needs an OpenCode Go subscription on your workspace ($10/mo) — a free Console key is rejected here (403). GLM 5.3, Kimi K3, DeepSeek V4.1, MiMo V2.6, Grok 4.7 (OpenAI format)",
 	},
 	{
 		id: "opencode-go-anthropic",
@@ -52,6 +92,10 @@ window.AI_PRESETS = [
 		description: "$10/mo Go — Qwen3.8, MiniMax M3/M4, Haiku 5.5 (Anthropic format, same key)",
 	},
 	{
+		// The one Console OpenAI preset (formerly two near-identical ones
+		// differing only in this model list). Paid models bill from
+		// Console balance; the free ones below are listed for whenever
+		// quota allows — via API they currently 429 (verified Dec 2026).
 		id: "opencode-console-openai",
 		label: "OpenCode Console (OpenAI)",
 		driver: "openai",
@@ -71,10 +115,20 @@ window.AI_PRESETS = [
 			"grok-4.7",
 			"gpt-6.1-sol",
 			"gpt-5.6-luna",
+			"deepseek-v4.1-flash-free",
+			"mimo-v2.6-flash-free",
+			"muse-ember-1.1-free",
+			"flint-v1.1-free",
+			"hy4-flash-free",
+			"iceman-free",
+			"jev-1.13-free",
+			"nemotron-3.5-lightning-free",
+			"nemotron-3.5-super-vl-free",
+			"subq-savant-1.4-free",
 		],
-		default_model: "deepseek-v4.1-flash",
+		default_model: "glm-5.3",
 		key_url: "https://opencode.ai/console",
-		description: "Pay-as-you-go Console credit — GPT 6.1, GLM 5.3, Kimi K3, DeepSeek V4 (OpenAI format)",
+		description: "Create a key at opencode.ai/console (top menu → API tab → Create — free to create). Needs Console balance for the paid models (402 without) — GPT 6.1, GLM 5.3, Kimi K3, DeepSeek V4 (OpenAI format). Free models are listed below them but currently hit their API limit (429; they work in the OpenCode app). No Go subscription needed here.",
 	},
 	{
 		id: "opencode-console-anthropic",
@@ -141,32 +195,6 @@ window.AI_PRESETS = [
 		default_model: "gpt-5.6-luna",
 		key_url: "https://platform.openai.com/api-keys",
 		description: "GPT-5.6 Sol/Terra/Luna + GPT-5 + GPT-4.1",
-	},
-
-	{
-		id: "openrouter",
-		label: "OpenRouter",
-		driver: "openai",
-		base_url: "https://openrouter.ai/api/v1",
-		models: [
-			"anthropic/claude-fable-5",
-			"anthropic/claude-sonnet-5",
-			"anthropic/claude-opus-4-8",
-			"openai/gpt-5.6-sol",
-			"openai/gpt-5.6-luna",
-			"openai/gpt-5.5",
-			"google/gemini-2.5-flash",
-			"google/gemini-2.5-pro",
-			"deepseek/deepseek-v4-pro",
-			"deepseek/deepseek-v4-flash",
-			"meta-llama/llama-4-maverick",
-			"meta-llama/llama-4-scout",
-			"minimaxai/minimax-m3",
-			"qwen/qwen3-235b-a22b",
-		],
-		default_model: "anthropic/claude-sonnet-5",
-		key_url: "https://openrouter.ai/keys",
-		description: "Aggregator — Claude, GPT, Gemini, Llama, DeepSeek",
 	},
 
 	{

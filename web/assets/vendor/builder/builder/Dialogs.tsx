@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { BookmarkPlus, Globe, Keyboard, RotateCcw, X } from 'lucide-react'
+import { BookmarkPlus, Globe, Keyboard, RotateCcw, Sparkles, X } from 'lucide-react'
 import { defaultPageLayout, findSection } from './data'
-import { getHost, hostTemplate, hostThemeParts, siteLabel } from './host'
+import { getHost, hostAi, hostTemplate, hostThemeParts, siteLabel } from './host'
 import { useB } from './store'
 import type { PageLayout } from './types'
 import { Segmented, Toggle, cn, ease } from './ui'
@@ -340,6 +340,61 @@ function ResetDialog() {
   )
 }
 
+/**
+ * Locked AI (signed-out visitor): the AI pill stays visible, and picking
+ * it lands here instead of in AI mode. The guide is the host's own setup
+ * path — sign in, add a provider key on the server, come back.
+ */
+function AiGuideDialog() {
+  const b = useB()
+  const close = () => b.setDialog(null)
+  const guide = hostAi().guide
+  const loginUrl = guide?.loginUrl ?? '/login'
+  const steps: [string, string][] = [
+    [
+      t('Sign in or create an account'),
+      t('Provider keys are stored per account on the server, so the AI Assistant needs a signed-in session. Your draft on this page stays in this browser.'),
+    ],
+    [
+      t('Add a provider in Settings → AI'),
+      t('Paste an OpenAI-compatible base URL and your API key, pick the models you want, and set a default. The key lives on the server — never in the page.'),
+    ],
+    [
+      t('Come back and pick AI'),
+      t('Open this builder again, switch to AI, and describe the change — the assistant edits the page live, and every change can be undone.'),
+    ],
+  ]
+  return (
+    <>
+      <Head icon={Sparkles} title={t('Turn on the AI Assistant')} sub={t('Edit the page by chatting — after a one-time setup.')} onClose={close} />
+      <div className="scroll-thin max-h-[60vh] space-y-3 overflow-y-auto px-5 py-5">
+        {steps.map(([title, desc], i) => (
+          <div key={title} className="flex gap-3 rounded-xl bg-white/[0.03] px-3.5 py-3 ring-1 ring-white/[0.06]">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-[13px] font-semibold text-accent-soft">{i + 1}</span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium text-ink-100">{title}</div>
+              <p className="mt-0.5 text-[12px] leading-relaxed text-ink-500">{desc}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-end gap-2 border-t border-white/[0.07] px-5 py-3">
+        {guide?.registerUrl && (
+          <a href={guide.registerUrl} className="inline-flex h-9 items-center rounded-lg px-4 text-[13px] font-medium text-ink-300 hover:bg-white/[0.06]">
+            {t('Create account')}
+          </a>
+        )}
+        <button type="button" onClick={close} className="h-9 rounded-lg px-4 text-[13px] font-medium text-ink-300 hover:bg-white/[0.06]">
+          {t('Cancel')}
+        </button>
+        <a href={loginUrl} autoFocus className="inline-flex h-9 items-center rounded-lg bg-accent px-4 text-[13px] font-semibold text-white hover:bg-[#6b89ff]">
+          {t('Sign in to continue')}
+        </a>
+      </div>
+    </>
+  )
+}
+
 export function Dialogs() {
   const b = useB()
   const d = b.dialog
@@ -348,6 +403,7 @@ export function Dialogs() {
       {d === 'settings' && <PageSettingsDialog />}
       {d === 'shortcuts' && <ShortcutsDialog />}
       {d === 'reset' && <ResetDialog />}
+      {d === 'ai-guide' && <AiGuideDialog />}
       {d && typeof d === 'object' && <SaveDialog sectionId={d.save} />}
     </Modal>
   )

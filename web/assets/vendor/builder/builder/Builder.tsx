@@ -42,6 +42,7 @@ function freshDoc(): DocState {
 export default function Builder() {
   const host = useMemo(getHost, [])
   const aiOn = hostAi(host).enabled
+  const aiLocked = !!hostAi(host).locked
   const template = useMemo(() => hostTemplate(host), [host])
   const [loaded] = useState(() => normalizeDoc(host.loadDoc()))
   const [history, dispatch] = useReducer(historyReducer, loaded, (d) => initHistory(d ?? freshDoc()))
@@ -110,12 +111,18 @@ export default function Builder() {
   const setMode = useCallback(
     (m: Mode) => {
       if (m === mode || (m === 'ai' && !aiOn)) return
+      // Locked AI (signed-out host): the pill opens the setup guide instead
+      // of switching modes — the editor keeps working exactly as it was.
+      if (m === 'ai' && aiLocked) {
+        setDialog('ai-guide')
+        return
+      }
       setModeRaw(m)
       setInsertAt(null)
       setBasicView(selection ? 'editor' : 'list')
       notify(m === 'basic' ? t('Simple mode · only what you need') : m === 'studio' ? t('Studio · every tool available') : t('AI · edit by chatting'))
     },
-    [mode, selection, notify, aiOn],
+    [mode, selection, notify, aiOn, aiLocked],
   )
 
   const add = useCallback<BuilderApi['add']>(
@@ -453,7 +460,7 @@ export default function Builder() {
                     transition={{ duration: 0.36, ease }}
                     className="absolute inset-0"
                   >
-                    {mode === 'basic' ? <BasicPanel /> : mode === 'studio' || !aiOn ? <StudioPanel /> : <AiSidePanel />}
+                    {mode === 'basic' ? <BasicPanel /> : mode === 'studio' || !aiOn || aiLocked ? <StudioPanel /> : <AiSidePanel />}
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -472,7 +479,7 @@ export default function Builder() {
               )}
               <Canvas />
               <AnimatePresence>
-                {aiOn && mode === 'ai' && !preview && (
+                {aiOn && !aiLocked && mode === 'ai' && !preview && (
                   <motion.div key="ai-chat" className="pointer-events-none absolute inset-0 z-[55]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
                     <AiChat />
                   </motion.div>
@@ -500,7 +507,7 @@ export default function Builder() {
           <CommandPalette />
           <Dialogs />
           <LibraryHost />
-          {aiOn && <AiSettings />}
+          {aiOn && !aiLocked && <AiSettings />}
 
           {/* toasts */}
           <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2">

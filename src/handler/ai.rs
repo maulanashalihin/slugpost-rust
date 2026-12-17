@@ -1,6 +1,8 @@
 use std::{
     pin::Pin,
+    sync::{Mutex, OnceLock},
     task::{Context, Poll},
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -75,6 +77,19 @@ fn view_of(row: &db::ai::ProviderRow) -> serde_json::Value {
     })
 }
 
+/// Like view_of, but with the live OpenRouter free-model list merged in
+/// (see effective_models): editor dropdowns stay current as OpenRouter
+/// rotates its free catalog, with no manual re-saving of the provider.
+fn view_of_live(row: &db::ai::ProviderRow, live_free: &[String]) -> serde_json::Value {
+    let (models, default_model) = effective_models(row, live_free);
+    serde_json::json!({
+        "id": row.id, "name": row.name, "driver": row.driver,
+        "base_url": row.base_url, "api_key": masked(&row.api_key),
+        "models": models, "default_model": default_model,
+        "is_default": row.is_default, "max_tokens": row.max_tokens,
+    })
+}
+
 // --- provider CRUD (mirror v2 /api/ai/providers*) ---
 
 async fn list_providers(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
@@ -83,7 +98,8 @@ async fn list_providers(State(s): State<AppState>, ctx: Ctx) -> impl IntoRespons
     };
     let pool = s.pool.clone();
     let rows = db::blocking(&pool, move |c| db::ai::list_by_user(c, user_id)).await.unwrap_or_default();
-    let out: Vec<_> = rows.iter().map(view_of).collect();
+    let live = live_free_models(&rows).await;
+    let out: Vec<_> = rows.iter().map(|r| view_of_live(r, &live)).collect();
     json_ok(serde_json::json!({"providers": out})).into_response()
 }
 
@@ -393,6 +409,13 @@ fn llm_token_param(body: &mut serde_json::Value, upstream_model: &str) {
     }
 }
 
+/// Provider ids are ULIDs (26 chars, Crockford base32 — no I, L, O, U).
+fn is_ulid_like(s: &str) -> bool {
+    s.len() == 26
+        && s.bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'H' | b'J' | b'K' | b'M' | b'N' | b'P'..=b'T' | b'V'..=b'Z'))
+}
+
 /// `<provider_id>/<model>` → (row index, upstream model). Falls back to
 /// the user's default OpenAI-driver provider with the model unchanged.
 fn resolve_llm_model(rows: &[db::ai::ProviderRow], model_field: &str) -> Option<(usize, String)> {
@@ -405,19 +428,161 @@ fn resolve_llm_model(rows: &[db::ai::ProviderRow], model_field: &str) -> Option<
         .iter()
         .position(|r| r.driver == "openai" && r.is_default)
         .or_else(|| rows.iter().position(|r| r.driver == "openai"))?;
+    let models: Vec<String> = serde_json::from_str(&rows[i].models_json).unwrap_or_default();
+    // Empty selection (e.g. the builder sends before model discovery
+    // finished): the provider's default, else its first model. Forwarding
+    // "" upstream only earns a 400 "Model is unavailable".
+    if model_field.is_empty() {
+        if !rows[i].default_model.is_empty() {
+            return Some((i, rows[i].default_model.clone()));
+        }
+        if let Some(m) = models.into_iter().next() {
+            return Some((i, m));
+        }
+        return Some((i, String::new()));
+    }
+    // Stale "<oldProviderId>/<model>" selection: clients cache the
+    // prefixed id in localStorage, so deleting + re-adding a provider
+    // (new ULID) leaves a prefix no row matches. Strip it when the
+    // remainder is a model the fallback provider actually offers, or
+    // when the prefix itself is ULID-shaped (our provider ids are
+    // ULIDs; a bare slashy model id like OpenRouter "openai/gpt-…" is
+    // neither). Otherwise the prefixed name reaches the upstream
+    // verbatim and comes back 400 "Model is unavailable".
+    if let Some((pid, rest)) = model_field.split_once('/') {
+        if models.iter().any(|m| m == rest) || is_ulid_like(pid) {
+            return Some((i, rest.to_string()));
+        }
+    }
     Some((i, model_field.to_string()))
 }
 
-fn llm_models_value(rows: &[db::ai::ProviderRow]) -> serde_json::Value {
+/* ---------- OpenRouter free-model catalog (live, hourly-cached) ----------
+ * OpenRouter rotates its free (:free) models constantly; a provider's
+ * stored models_json snapshot goes stale within days and dead ids earn
+ * upstream 404/429s. The catalog endpoint is public (no key needed), so
+ * we fetch $0 chat models once an hour (process-wide) and splice them
+ * into OpenRouter providers at read time — stored paid models and
+ * manual picks are kept, stored :free entries are replaced wholesale.
+ * Fetch failure falls back to the stored list untouched. */
+
+const OR_CATALOG_URL: &str = "https://openrouter.ai/api/v1/models";
+const OR_CACHE_TTL: Duration = Duration::from_secs(3600);
+static OR_FREE_CACHE: OnceLock<Mutex<(Instant, Vec<String>)>> = OnceLock::new();
+
+fn is_openrouter_base(base: &str) -> bool {
+    base.contains("openrouter.ai")
+}
+
+fn is_free_entry(model: &str) -> bool {
+    model.ends_with(":free") || model == "openrouter/free"
+}
+
+/// Free chat models from a catalog payload, preferred ids first.
+fn parse_free_models(json: &serde_json::Value) -> Vec<String> {
+    let Some(data) = json.get("data").and_then(|d| d.as_array()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for m in data {
+        let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        if id.is_empty() || !is_free_entry(id) {
+            continue;
+        }
+        // Skip catalogs that cannot answer chat (music/image/embeddings)
+        // when the entry declares its output modalities.
+        if let Some(outs) = m
+            .get("architecture")
+            .and_then(|a| a.get("output_modalities"))
+            .and_then(|v| v.as_array())
+        {
+            if !outs.iter().any(|o| o.as_str() == Some("text")) {
+                continue;
+            }
+        }
+        out.push(id.to_string());
+    }
+    out.sort_by_key(|id| match id.as_str() {
+        "z-ai/glm-5.3:free" => 0,
+        "openrouter/free" => 1,
+        _ => 2,
+    });
+    out
+}
+
+async fn live_openrouter_free_models() -> Vec<String> {
+    let cell = OR_FREE_CACHE.get_or_init(|| Mutex::new((Instant::now() - OR_CACHE_TTL, Vec::new())));
+    if let Ok(guard) = cell.lock() {
+        if guard.0.elapsed() < OR_CACHE_TTL {
+            return guard.1.clone();
+        }
+    }
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build();
+    let mut fetched = None;
+    if let Ok(client) = client {
+        if let Ok(resp) = client.get(OR_CATALOG_URL).send().await {
+            if let Ok(j) = resp.json::<serde_json::Value>().await {
+                let models = parse_free_models(&j);
+                if !models.is_empty() {
+                    fetched = Some(models);
+                }
+            }
+        }
+    }
+    match fetched {
+        Some(models) => {
+            if let Ok(mut guard) = cell.lock() {
+                *guard = (Instant::now(), models.clone());
+            }
+            models
+        }
+        None => cell.lock().map(|g| g.1.clone()).unwrap_or_default(),
+    }
+}
+
+/// The live free list, but only when some row actually points at OpenRouter.
+async fn live_free_models(rows: &[db::ai::ProviderRow]) -> Vec<String> {
+    if rows.iter().any(|r| is_openrouter_base(&r.base_url)) {
+        live_openrouter_free_models().await
+    } else {
+        Vec::new()
+    }
+}
+
+/// Stored models with OpenRouter's live free list spliced in, plus the
+/// effective default (stored default if still offered; if it was a free
+/// model that rotated away, the preferred live free model).
+fn effective_models(row: &db::ai::ProviderRow, live_free: &[String]) -> (Vec<String>, String) {
+    let stored = models_of(row);
+    if !is_openrouter_base(&row.base_url) || live_free.is_empty() {
+        return (stored, row.default_model.clone());
+    }
+    let mut out: Vec<String> = stored.iter().filter(|m| !is_free_entry(m)).cloned().collect();
+    for f in live_free {
+        if !out.contains(f) {
+            out.push(f.clone());
+        }
+    }
+    let def = if out.iter().any(|m| m == &row.default_model) {
+        row.default_model.clone()
+    } else if is_free_entry(&row.default_model) {
+        live_free.first().cloned().unwrap_or_else(|| out.first().cloned().unwrap_or_default())
+    } else {
+        out.first().cloned().unwrap_or_default()
+    };
+    (out, def)
+}
+
+fn llm_models_value(rows: &[db::ai::ProviderRow], live_free: &[String]) -> serde_json::Value {
     let mut data: Vec<serde_json::Value> = Vec::new();
     let mut sorted: Vec<&db::ai::ProviderRow> = rows.iter().filter(|r| r.driver == "openai").collect();
     sorted.sort_by_key(|r| !r.is_default);
     for r in sorted {
-        let mut models: Vec<String> = serde_json::from_str(&r.models_json).unwrap_or_default();
-        // Provider's default model first: clients that have no explicit
+        let (mut models, def) = effective_models(r, live_free);
+        // Provider's effective default first: clients with no explicit
         // selection pick list[0], so it should be the provider default.
-        if !r.default_model.is_empty() {
-            models.sort_by_key(|a| a != &r.default_model);
+        if !def.is_empty() {
+            models.sort_by_key(|a| a != &def);
         }
         for m in models {
             data.push(serde_json::json!({
@@ -439,7 +604,8 @@ async fn llm_models(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
     };
     let pool = s.pool.clone();
     let rows = db::blocking(&pool, move |c| db::ai::list_by_user(c, user_id)).await.unwrap_or_default();
-    json_ok(llm_models_value(&rows)).into_response()
+    let live = live_free_models(&rows).await;
+    json_ok(llm_models_value(&rows, &live)).into_response()
 }
 
 async fn llm_chat_completions(
@@ -876,7 +1042,7 @@ mod tests {
         let mut b = row("anthropic", "https://api.anthropic.com/v1", 0);
         b.id = "p2".into();
         b.models_json = "[\"claude-sonnet-5\"]".into();
-        let v = super::llm_models_value(&[b, a]);
+        let v = super::llm_models_value(&[b, a], &[]);
         let data = v["data"].as_array().unwrap();
         assert_eq!(data.len(), 2, "anthropic-driver providers are excluded: {v}");
         assert_eq!(data[0]["id"], "p1/glm-5.3");
@@ -885,10 +1051,52 @@ mod tests {
     }
 
     #[test]
+    fn openrouter_live_free_parse_and_merge() {
+        // parse: only $0 chat entries survive; music/embeddings/paid drop
+        let j: serde_json::Value = serde_json::from_str(
+            r#"{"data":[
+                {"id":"z-ai/glm-5.3:free","architecture":{"output_modalities":["text"]}},
+                {"id":"google/lyria-4","architecture":{"output_modalities":["audio"]}},
+                {"id":"some/music:free","architecture":{"output_modalities":["audio"]}},
+                {"id":"openai/gpt-5.5","architecture":{"output_modalities":["text"]}},
+                {"id":"nvidia/nemotron-3.5-super-vl:free","architecture":{"output_modalities":["text"]}},
+                {"id":"openrouter/free","architecture":{"output_modalities":["text"]}}
+            ]}"#,
+        )
+        .unwrap();
+        let live = super::parse_free_models(&j);
+        assert_eq!(live, ["z-ai/glm-5.3:free", "openrouter/free", "nvidia/nemotron-3.5-super-vl:free"]);
+
+        // merge: stored :free entries (incl. rotated-away ones) are
+        // replaced by the live list; paid picks survive; a dead free
+        // default falls back to the preferred live free model
+        let mut r = row("openai", "https://openrouter.ai/api/v1", 0);
+        r.models_json = "[\"dead-model:free\",\"openai/gpt-5.5\",\"openrouter/free\"]".into();
+        r.default_model = "dead-model:free".into();
+        let (models, def) = super::effective_models(&r, &live);
+        assert_eq!(models, ["openai/gpt-5.5", "z-ai/glm-5.3:free", "openrouter/free", "nvidia/nemotron-3.5-super-vl:free"]);
+        assert_eq!(def, "z-ai/glm-5.3:free");
+
+        // still-live default wins; empty live list = stored untouched;
+        // non-OpenRouter bases never merge
+        r.default_model = "openai/gpt-5.5".into();
+        let (_, def) = super::effective_models(&r, &live);
+        assert_eq!(def, "openai/gpt-5.5");
+        let (models, def) = super::effective_models(&r, &[]);
+        assert_eq!(models, ["dead-model:free", "openai/gpt-5.5", "openrouter/free"]);
+        assert_eq!(def, "openai/gpt-5.5");
+        r.base_url = "https://api.openai.com/v1".into();
+        let (models, _) = super::effective_models(&r, &live);
+        assert_eq!(models, ["dead-model:free", "openai/gpt-5.5", "openrouter/free"]);
+    }
+
+    #[test]
     fn llm_resolve_and_token_param() {
         let mut a = row("openai", "https://x.test/v1", 0);
         a.id = "p1".into();
         a.is_default = true;
+        a.models_json = "[\"glm-5.3\",\"openai/gpt-5.5\"]".into();
+        a.default_model = "glm-5.3".into();
         let mut b = row("anthropic", "https://api.anthropic.com/v1", 0);
         b.id = "p2".into();
         let rows = vec![a, b];
@@ -898,6 +1106,22 @@ mod tests {
         // anthropic prefix never resolves → default openai fallback, model unchanged
         let (i, m) = super::resolve_llm_model(&rows, "p2/claude-sonnet-5").unwrap();
         assert_eq!((i, m.as_str()), (0, "p2/claude-sonnet-5"));
+        // stale "<oldProviderId>/<model>" (deleted provider, ULID prefix):
+        // stripped in the fallback, whether or not the model is still
+        // offered — forwarding the prefix verbatim earns upstream 400
+        // "Model is unavailable"
+        let (i, m) = super::resolve_llm_model(&rows, "01ARZ3NDEKTSV4RRFFQ69G5FAV/glm-5.3").unwrap();
+        assert_eq!((i, m.as_str()), (0, "glm-5.3"));
+        let (i, m) = super::resolve_llm_model(&rows, "01ARZ3NDEKTSV4RRFFQ69G5FAV/openai/gpt-5.5").unwrap();
+        assert_eq!((i, m.as_str()), (0, "openai/gpt-5.5"));
+        let (i, m) = super::resolve_llm_model(&rows, "01ARZ3NDEKTSV4RRFFQ69G5FAV/some-model").unwrap();
+        assert_eq!((i, m.as_str()), (0, "some-model"));
+        // bare slashy model id that is not offered stays untouched
+        let (i, m) = super::resolve_llm_model(&rows, "openai/gpt-9").unwrap();
+        assert_eq!((i, m.as_str()), (0, "openai/gpt-9"));
+        // empty selection → provider default
+        let (i, m) = super::resolve_llm_model(&rows, "").unwrap();
+        assert_eq!((i, m.as_str()), (0, "glm-5.3"));
         // no openai-driver provider at all → None
         let only_anthropic = vec![row("anthropic", "https://api.anthropic.com/v1", 0)];
         assert!(super::resolve_llm_model(&only_anthropic, "p2/claude-sonnet-5").is_none());

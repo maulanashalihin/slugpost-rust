@@ -28,8 +28,24 @@ Add provider</button>
 <div class="w-12 h-12 mx-auto mb-4 rounded-xl bg-slugpost-100 dark:bg-slugpost-500/15 text-slugpost-600 dark:text-slugpost-400 flex items-center justify-center">
 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>
 </div>
-<h2 class="text-base font-semibold text-neutral-900 dark:text-white mb-1.5">No AI providers yet</h2>
-<p class="text-sm text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto">Connect OpenAI, Anthropic, Groq, OpenRouter, or any OpenAI-compatible API to rewrite posts inline in the editor.</p>
+<h2 class="text-base font-semibold text-neutral-900 dark:text-white mb-1.5">Start free with OpenRouter</h2>
+<p class="text-sm text-neutral-500 dark:text-neutral-400 max-w-md mx-auto">No AI key yet? OpenRouter has free models you can actually use through an API — create a free account, copy your key, paste it here, and SlugPost calls it from the server for editor rewrite and the builder AI. The same key later unlocks paid models from many providers.</p>
+<ol class="mt-6 space-y-2.5 text-left max-w-md mx-auto">
+<li class="flex gap-2.5">
+<span class="grid size-6 shrink-0 place-items-center rounded-full bg-slugpost-100 dark:bg-slugpost-500/15 text-xs font-semibold text-slugpost-700 dark:text-slugpost-300">1</span>
+<span class="text-sm text-neutral-600 dark:text-neutral-300"><strong class="font-medium text-neutral-900 dark:text-white">Create your key.</strong> Open <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" class="text-slugpost-600 dark:text-slugpost-400 hover:underline font-medium">openrouter.ai/keys</a> (create a free account first if needed), then create a key — no card needed for the free models.</span>
+</li>
+<li class="flex gap-2.5">
+<span class="grid size-6 shrink-0 place-items-center rounded-full bg-slugpost-100 dark:bg-slugpost-500/15 text-xs font-semibold text-slugpost-700 dark:text-slugpost-300">2</span>
+<span class="text-sm text-neutral-600 dark:text-neutral-300"><strong class="font-medium text-neutral-900 dark:text-white">Add it here.</strong> The recommended OpenRouter preset is prefilled with the right base URL and free models — paste your key, keep &#8220;Set as default provider&#8221; on, and save. The default model, z-ai/glm-5.3:free, costs nothing to use.</span>
+</li>
+<li class="flex gap-2.5">
+<span class="grid size-6 shrink-0 place-items-center rounded-full bg-slugpost-100 dark:bg-slugpost-500/15 text-xs font-semibold text-slugpost-700 dark:text-slugpost-300">3</span>
+<span class="text-sm text-neutral-600 dark:text-neutral-300"><strong class="font-medium text-neutral-900 dark:text-white">Just use it.</strong> Open the editor AI rewrite or the visual builder&#8217;s AI mode and describe what you want.</span>
+</li>
+</ol>
+<button type="button" @click="openAdd()" class="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slugpost-600 hover:bg-slugpost-700 text-white text-sm font-semibold transition-colors shadow-sm shadow-slugpost-600/20 active:scale-[0.98]">Add OpenRouter provider</button>
+<p class="mt-4 text-xs text-neutral-400 dark:text-neutral-500">Free models are rate-limited and the list changes over time — if one stops answering, pick another :free model from the provider&#8217;s model list. Prefer OpenCode or a direct provider? Use &#8220;Add provider&#8221; (top right) and pick its preset instead.</p>
 </div>
 </section>
 </div>

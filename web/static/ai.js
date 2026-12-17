@@ -12,7 +12,7 @@ window.aiProviders = function () {
 		successTimer: null,
 		showForm: false,
 		editingId: null,
-		presetId: 'opencode-go-openai',
+		presetId: 'openrouter',
 		presetDesc: '',
 		keyUrl: '',
 		fname: '',
@@ -170,7 +170,7 @@ window.aiProviders = function () {
 				this.fisDefault = !!p.is_default;
 			} else {
 				this.editingId = null;
-				this.presetId = 'opencode-go-openai';
+				this.presetId = 'openrouter';
 				this.fname = '';
 				this.fdriver = 'openai';
 				this.fbase = '';

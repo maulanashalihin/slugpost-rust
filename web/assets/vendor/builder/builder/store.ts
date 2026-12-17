@@ -406,7 +406,7 @@ export interface BuilderExtras {
   setMenu: (m: MenuState | null) => void
   paletteOpen: boolean
   setPaletteOpen: (b: boolean) => void
-  dialog: 'settings' | 'shortcuts' | 'reset' | { save: string } | null
+  dialog: 'settings' | 'shortcuts' | 'reset' | 'ai-guide' | { save: string } | null
   setDialog: (d: BuilderExtras['dialog']) => void
   page: PageSettings
   setPage: (p: PageSettings) => void

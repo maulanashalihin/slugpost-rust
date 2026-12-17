@@ -177,11 +177,21 @@ export const slugpostHost: BuilderHost = {
   // Vendor AI agent (chat + tools that edit the doc live). Keys stay on
   // the server: the agent calls our OpenAI-compatible proxy at
   // /api/ai/llm, which resolves <provider>/<model> to the signed-in
-  // user's stored OpenAI-driver providers. Logged-out studio visitors
-  // get no AI mode at all (editors show a login gate instead).
+  // user's stored OpenAI-driver providers. Signed-out visitors still see
+  // the AI pill, but locked: picking it opens a guide (sign in, then add
+  // a provider under Settings → AI) and no AI request is made. The
+  // `next` lands returning users directly on the AI providers page.
   ai: boot.hasUser
     ? { enabled: true, serverKeys: true, llmBase: '/api/ai/llm', allowCode: false, cloneEndpoint: null }
-    : { enabled: false, serverKeys: true, llmBase: '/api/ai/llm', allowCode: false, cloneEndpoint: null },
+    : {
+        enabled: true,
+        locked: true,
+        serverKeys: true,
+        llmBase: '/api/ai/llm',
+        allowCode: false,
+        cloneEndpoint: null,
+        guide: { loginUrl: '/login?next=/setting/ai', registerUrl: '/register?next=/setting/ai' },
+      },
 }
 
 window.__WEB_BUILDER_HOST__ = slugpostHost

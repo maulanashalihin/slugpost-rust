@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, Check, ChevronDown, CloudCheck, Command, Sparkles, Contrast, Eye, EyeOff, Keyboard, Layers, LoaderCircle, Monitor, Plus, Redo2, Search, Smartphone, Tablet, Undo2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, CloudCheck, Command, Lock, Sparkles, Contrast, Eye, EyeOff, Keyboard, Layers, LoaderCircle, Monitor, Plus, Redo2, Search, Smartphone, Tablet, Undo2 } from 'lucide-react'
 import { HistoryButton } from './HistoryPanel'
 import { useB } from './store'
 import { useAi } from './ai/AiProvider'
@@ -19,10 +19,21 @@ const DEVICES: { d: Device; icon: typeof Monitor; label: string }[] = [
 
 function ModeSwitch() {
   const b = useB()
+  const aiLocked = !!hostAi().locked
   const opts: { m: Mode; label: string; tip: string }[] = [
     { m: 'basic', label: t('Simple'), tip: t('Only texts, photos and colors') },
     { m: 'studio', label: 'Studio', tip: t('Every tool and detailed style settings') },
-    ...(hostAi().enabled ? [{ m: 'ai' as const, label: 'AI', tip: t('Edit by chatting') }] : []),
+    ...(hostAi().enabled
+      ? [
+          {
+            m: 'ai' as const,
+            label: 'AI',
+            // Locked (signed-out): the pill stays visible as a signpost —
+            // picking it opens the setup guide (see Builder.setMode).
+            tip: aiLocked ? t('AI Assistant — sign in and add a provider to turn it on') : t('Edit by chatting'),
+          },
+        ]
+      : []),
   ]
   return (
     <div className="flex h-8 rounded-[9px] bg-black/40 p-[3px] ring-1 ring-white/[0.07]" role="radiogroup" aria-label={t('Editing mode')}>
@@ -49,6 +60,7 @@ function ModeSwitch() {
               )}
               {o.m === 'ai' && <Sparkles size={12} className={cn('relative', !on && 'text-[#a78bfa]')} />}
               <span className="relative">{o.label}</span>
+              {o.m === 'ai' && aiLocked && <Lock size={11} className="relative text-ink-400" aria-hidden />}
             </button>
           </Tip>
         )

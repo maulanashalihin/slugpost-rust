@@ -74,8 +74,10 @@ const MODELS_TTL = 24 * 60 * 60 * 1000
 
 /** SlugPost server keys: the 'server' sentinel in keys.slugpost only marks
  * the provider as configured — it is never sent (llm.ts sends no auth
- * header for the slugpost provider; the host proxy injects real keys). */
-export const SERVER_KEYS = hostAi().serverKeys && !!hostAi().llmBase
+ * header for the slugpost provider; the host proxy injects real keys).
+ * Locked hosts (signed-out) get no sentinel and no discovery calls: the
+ * AI pill only opens the setup guide there. */
+export const SERVER_KEYS = hostAi().serverKeys && !!hostAi().llmBase && !hostAi().locked
 
 const DEFAULT_SETTINGS: AiSettings = {
   active: SERVER_KEYS ? 'slugpost' : 'anthropic',
@@ -176,7 +178,19 @@ export function AiProvider({ children }: { children: ReactNode }) {
     const found = catalogRef.current[id]?.models
     return found?.length ? found : providerOf(id).models
   }, [])
-  const infoOf = useCallback((providerId: string, modelId?: string) => modelOf(providerOf(providerId), modelId, listFor(providerId)), [listFor])
+  const infoOf = useCallback(
+    (providerId: string, modelId?: string) => {
+      const list = listFor(providerId)
+      // SlugPost discovery is authoritative: a stored "<providerId>/<model>"
+      // selection whose provider was deleted + re-added (new ULID) matches
+      // nothing in the fresh list. Falling through to describeModel would
+      // send the stale prefixed id upstream (400 "Model is unavailable");
+      // the server orders the provider default first, so take list[0].
+      if (providerId === 'slugpost' && modelId && list.length && !list.some((m) => m.id === modelId)) return list[0]
+      return modelOf(providerOf(providerId), modelId, list)
+    },
+    [listFor],
+  )
 
   const refreshModels = useCallback(async (id: string) => {
     const p = providerOf(id)
@@ -202,15 +216,21 @@ export function AiProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Stale or missing caches refresh on load; typing a key refreshes after a short pause.
+  // The SlugPost list is exempt from the TTL: its ids embed the server's
+  // provider ULID, which changes when the provider is recreated — a
+  // cached list would keep sending the dead prefix for up to 24h.
   useEffect(() => {
+    if (hostAi().locked) return
     for (const p of PROVIDERS) {
       const key = settingsRef.current.keys[p.id]
-      if (keyStatus(p, key) !== 'empty' && Date.now() - (catalogRef.current[p.id]?.fetchedAt ?? 0) > MODELS_TTL) void refreshModels(p.id)
+      const stale = p.id === 'slugpost' || Date.now() - (catalogRef.current[p.id]?.fetchedAt ?? 0) > MODELS_TTL
+      if (keyStatus(p, key) !== 'empty' && stale) void refreshModels(p.id)
     }
   }, [refreshModels])
   const prevKeys = useRef(settings.keys)
   const keyTimers = useRef(new Map<string, number>())
   useEffect(() => {
+    if (hostAi().locked) return
     const prev = prevKeys.current
     prevKeys.current = settings.keys
     for (const p of PROVIDERS) {
@@ -441,7 +461,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
 
   const send = useCallback(
     async (text: string, attachments: Attachment[]) => {
-      if (running) return
+      if (running || hostAi().locked) return
       const api = bRef.current
       const sel = api.selection?.el ? api.selection : null
       const selSection = sel ? findSection(api.doc, sel.sectionId) : undefined

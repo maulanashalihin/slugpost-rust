@@ -91,6 +91,15 @@ export interface FormResult {
 export interface BuilderHostAi {
   /** false: no AI mode, no AI chip, no AI settings, no AI requests. */
   enabled: boolean
+  /**
+   * Visible but locked (e.g. a signed-out visitor on a host whose AI runs
+   * on the signed-in user's server keys): the AI pill still shows, but
+   * picking it opens the `guide` dialog instead of entering AI mode, and
+   * no AI request is ever made.
+   */
+  locked?: boolean
+  /** How to turn AI on while locked: where to sign in / create an account. */
+  guide?: { loginUrl: string; registerUrl?: string }
   /** Base URL the LLM client calls instead of the provider APIs; undefined = call providers directly. */
   llmBase?: string
   /** The host holds the provider keys: the browser never asks for or sends one. */
