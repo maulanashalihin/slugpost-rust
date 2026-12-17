@@ -257,6 +257,7 @@ function normalizeTs(s: string): string {
 							text: targetText,
 							instruction,
 							content_type: "html",
+							intent: "edit",
 						}),
 						signal: ctrl.signal,
 					});

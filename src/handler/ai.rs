@@ -287,6 +287,10 @@ struct RewriteBody {
     instruction: String,
     #[serde(default)]
     content_type: String,
+    /// "create" (/publish, from scratch) or "edit" (default; editors).
+    /// Only create earns the HTML craft block server-side.
+    #[serde(default)]
+    intent: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -854,16 +858,38 @@ impl Stream for RewriteStream {
 /// and not redistributed here).
 const HTML_CRAFT: &str = " Craft rules for a polished page: output one complete, self-contained HTML document (hand-written inline CSS in <style> preferred; pinned CDN libraries only for effects vanilla CSS/JS cannot do, e.g. three.js — avoid utility-class frameworks such as Tailwind Play CDN unless the brief truly needs them); set the page background on html,body in the first CSS rule to avoid a white flash; use semantic HTML with a real <title>, alt text and visible focus states; one accent colour and at most two font families; write sharp, specific copy — never lorem ipsum, placeholder boxes, invented prices, stats or discounts, or emoji as icons (inline SVG instead); keep motion to one restrained signature interaction and respect prefers-reduced-motion; no horizontal overflow at 360px; ensure readable contrast. Hero/layout safety: reserve at least 6rem of top padding under any fixed header; do not pin oversized hero content with min-height:100svh + flex-end — cap display headlines around 6.5rem so the hero still fits short viewports (embedded preview panes, landscape phones) without the first line hiding under the header; every content container keeps at least 1.25rem inline padding at all widths so text never touches the edges. If the content is fictional demo material, label it as demo in the page footer.";
 
-fn rewrite_instruction(instruction: &str, mode: &str, content_type: &str) -> Option<String> {
+/// Edit-intent counterpart to HTML_CRAFT: minimal-diff rules for the
+/// HTML editor, where the user is adjusting an existing page — not
+/// commissioning a new one. Kept short on purpose: the full craft
+/// block made small edits balloon into whole-page rewrites.
+const HTML_EDIT_CRAFT: &str = " Editing rules: change only what the instruction asks; preserve the existing structure, classes, IDs, inline styles, scripts and design tokens unless instructed otherwise; keep <head>, <title> and meta intact when editing body content; if the sent text is a fragment or section, return only that fragment edited — no added doctype/html/head; match existing formatting; never rename classes or remove attributes the page may depend on; when touching layout keep alt text, visible focus states, readable contrast and no horizontal overflow at 360px.";
+
+fn rewrite_instruction(instruction: &str, mode: &str, content_type: &str, intent: &str) -> Option<String> {
     if !instruction.trim().is_empty() {
+        // Intent splits creation (/publish: craft block + complete
+        // document) from editing (editors: minimal-diff rules).
+        // Anything but the explicit "create" is treated as edit.
+        let create = intent == "create";
         let guard = if content_type == "html" {
-            " Return only the edited HTML, no markdown code fences, no preamble or explanation."
+            if create {
+                " Return only the complete HTML document, no markdown code fences, no preamble or explanation."
+            } else {
+                " Return only the edited HTML, no markdown code fences, no preamble or explanation."
+            }
         } else if content_type == "markdown" {
-            " Return only the edited Markdown, no HTML tags (unless in the original), no code fences around the whole response, no preamble or explanation."
+            if create {
+                " Return only the Markdown post, no HTML tags (unless in the original), no code fences around the whole response, no preamble or explanation."
+            } else {
+                " Return only the edited Markdown, no HTML tags (unless in the original), no code fences around the whole response, no preamble or explanation."
+            }
         } else {
             " Return only the edited text, no preamble or explanation."
         };
-        let craft = if content_type == "html" { HTML_CRAFT } else { "" };
+        let craft = if content_type == "html" {
+            if create { HTML_CRAFT } else { HTML_EDIT_CRAFT }
+        } else {
+            ""
+        };
         Some(format!("{}{}{}", instruction.trim(), guard, craft))
     } else {
         mode_instruction(mode).map(|i| i.to_string())
@@ -879,7 +905,7 @@ async fn rewrite(
         // SSE errors must also be events (EventSource can't read status).
         return sse_err("authentication required").into_response();
     };
-    let instruction = match rewrite_instruction(&b.instruction, &b.mode, &b.content_type) {
+    let instruction = match rewrite_instruction(&b.instruction, &b.mode, &b.content_type, &b.intent) {
         Some(i) => i,
         None => return sse_err("Unknown rewrite mode.").into_response(),
     };
@@ -1170,22 +1196,37 @@ mod tests {
 
     #[test]
     fn rewrite_instruction_html_gets_craft_rules() {
-        let html = super::rewrite_instruction("make a hero", "improve", "html").unwrap();
+        // Create intent (/publish): full craft block + complete-document guard.
+        let html = super::rewrite_instruction("make a hero", "improve", "html", "create").unwrap();
         assert!(html.contains("make a hero"), "{html}");
-        assert!(html.contains("Return only the edited HTML"), "{html}");
+        assert!(html.contains("Return only the complete HTML document"), "{html}");
         assert!(html.contains("prefers-reduced-motion"), "{html}");
         assert!(html.contains("never lorem ipsum"), "{html}");
         assert!(html.contains("100svh"), "{html}");
         assert!(html.contains("1.25rem inline padding"), "{html}");
         assert!(html.contains("hand-written inline CSS"), "{html}");
-        let md = super::rewrite_instruction("make a hero", "improve", "markdown").unwrap();
+        assert!(!html.contains("Editing rules"), "{html}");
+        // Edit intent (editors, and the default when intent is absent):
+        // minimal-diff editing rules, NO creation craft block.
+        for intent in ["edit", ""] {
+            let edit = super::rewrite_instruction("make a hero", "improve", "html", intent).unwrap();
+            assert!(edit.contains("Return only the edited HTML"), "{edit}");
+            assert!(edit.contains("Editing rules"), "{edit}");
+            assert!(edit.contains("never rename classes"), "{edit}");
+            assert!(!edit.contains("prefers-reduced-motion"), "{edit}");
+            assert!(!edit.contains("100svh"), "{edit}");
+        }
+        // Markdown: create guard differs, never any craft block.
+        let md_create = super::rewrite_instruction("make a hero", "improve", "markdown", "create").unwrap();
+        assert!(md_create.contains("Return only the Markdown post"), "{md_create}");
+        let md = super::rewrite_instruction("make a hero", "improve", "markdown", "edit").unwrap();
         assert!(md.contains("Return only the edited Markdown"), "{md}");
         assert!(!md.contains("prefers-reduced-motion"), "{md}");
         // Mode-only path stays the plain mode text, no craft block.
-        let mode = super::rewrite_instruction("", "improve", "html").unwrap();
+        let mode = super::rewrite_instruction("", "improve", "html", "create").unwrap();
         assert!(mode.starts_with("Improve the following text"), "{mode}");
         assert!(!mode.contains("prefers-reduced-motion"), "{mode}");
-        assert!(super::rewrite_instruction("", "nope", "html").is_none());
+        assert!(super::rewrite_instruction("", "nope", "html", "edit").is_none());
     }
 
     #[test]

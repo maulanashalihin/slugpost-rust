@@ -324,6 +324,7 @@ function injectHljs() {
 							text: targetText,
 							instruction,
 							content_type: "markdown",
+							intent: "edit",
 						}),
 						signal: ctrl.signal,
 					});

@@ -263,6 +263,7 @@ window.publishForm = function () {
 						text: targetText,
 						instruction: instruction,
 						content_type: this.format,
+						intent: 'create',
 					}),
 					signal: ctrl.signal,
 				});
