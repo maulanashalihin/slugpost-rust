@@ -576,7 +576,11 @@ fn anon_cache(ctx: &Ctx, p: &db::posts::PostRow, resp: &mut axum::response::Resp
 /// all-format counting parity; pages without a `</body>` (fragments) are
 /// left untouched.
 fn inject_views(mut html: String, slug: &str) -> String {
-    let Some(i) = html.to_lowercase().rfind("</body") else { return html };
+    // ASCII-only folding: byte length and char boundaries are preserved,
+    // unlike to_lowercase() where e.g. 'İ' expands and the rfind index
+    // lands mid-character in the original (panic in prod on Turkish
+    // spam content).
+    let Some(i) = html.to_ascii_lowercase().rfind("</body") else { return html };
     html.insert_str(
         i,
         &format!(
@@ -1860,6 +1864,20 @@ mod tests {
 
     fn body(slug: &str, extra: &str) -> String {
         format!("{{\"content\":\"# Hi\\n\\nbody\",\"slug\":\"{slug}\",\"format\":\"markdown\"{extra}}}")
+    }
+
+    #[test]
+    fn inject_views_handles_expanding_lowercase() {
+        // 'İ' lowercases to two chars (byte-length change): an index taken
+        // from the lowercased copy lands mid-character in the original and
+        // used to panic (prod: Turkish spam posts -> HTTP 500).
+        let out = inject_views("<html><body>İyi günler</body></html>".to_string(), "iyi");
+        assert!(out.contains("data-slug=\"iyi\""), "{out}");
+        assert!(out.ends_with("</body></html>"), "{out}");
+        // No </body> -> untouched; uppercase </BODY> still found.
+        assert_eq!(inject_views("<p>x</p>".to_string(), "x"), "<p>x</p>");
+        let up = inject_views("<BODY>x</BODY>".to_string(), "x");
+        assert!(up.contains("data-slug=\"x\""), "{up}");
     }
 
     async fn publish_anon(t: &mut testsupport::T, slug: &str) -> (StatusCode, serde_json::Value) {
