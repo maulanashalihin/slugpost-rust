@@ -7,6 +7,11 @@ window.publishForm = function () {
 	var root = document.querySelector('[data-publish-form]');
 	var mainDomain = (root && root.dataset.mainDomain) || window.location.host;
 	var defaultDomain = (root && root.dataset.defaultDomain) || '';
+	var hasUser = !!root && root.dataset.hasUser === 'true';
+	var aiAbort = null;
+	var aiUndoTimer = null;
+	var aiUndoSnapshot = null;
+	var aiRange = null;
 	return {
 		mainDomain: mainDomain,
 		domain: defaultDomain,
@@ -26,6 +31,21 @@ window.publishForm = function () {
 		htmlPlaceholder:
 			'<h1>My Awesome Post</h1>\n\n<p>Write your HTML content here...</p>\n\n<ul>\n  <li>Support for <strong>bold</strong> and <em>italic</em></li>\n</ul>',
 		csrfToken: (document.querySelector('meta[name="csrf-token"]') || {}).content || '',
+		hasUser: hasUser,
+		aiProviders: [],
+		aiProviderId: '',
+		aiModel: '',
+		aiOpen: false,
+		aiGate: false,
+		aiInstruction: '',
+		aiScopeChars: 0,
+		aiLoading: false,
+		showAiUndo: false,
+		init: function () {
+			// Guests have no providers (the endpoint requires auth) —
+			// skip the fetch instead of eating a 401 in the console.
+			if (this.hasUser) this.loadAiProviders();
+		},
 		checkSlug: function () {
 			var self = this;
 			// Trimmed copy for the check only — never write it back while
@@ -90,6 +110,219 @@ window.publishForm = function () {
 		},
 		contentInput: function () {
 			if (!this.slug) this.autoSlug(this.content);
+		},
+		// --- AI edit (same /api/ai/rewrite contract as the code editors):
+		// buffered streaming, applied once over the captured range, with
+		// a snapshot guard so interim edits are never clobbered.
+		aiSelectedProvider: function () {
+			var list = this.aiProviders || [];
+			for (var i = 0; i < list.length; i++) {
+				if (list[i].id === this.aiProviderId) return list[i];
+			}
+			return list[0];
+		},
+		aiModels: function () {
+			var p = this.aiSelectedProvider();
+			return (p && p.models) || [];
+		},
+		aiProviderChanged: function () {
+			var p = this.aiSelectedProvider();
+			this.aiModel = (p && (p.default_model || (p.models && p.models[0]) || '')) || '';
+		},
+		loadAiProviders: function () {
+			var self = this;
+			// Returned so openAi can await a still-pending first load
+			// instead of gating on an empty list that simply has not
+			// arrived yet (the providers response merges live catalogs
+			// server-side and can take a moment on cold cache).
+			return fetch('/api/ai/providers')
+				.then(function (r) {
+					return r.ok ? r.json() : { providers: [] };
+				})
+				.then(function (data) {
+					self.aiProviders = (data && data.providers) || [];
+					if (self.aiProviders.length > 0 && !self.aiProviderId) {
+						var def = null;
+						for (var i = 0; i < self.aiProviders.length; i++) {
+							if (self.aiProviders[i].is_default) def = self.aiProviders[i];
+						}
+						def = def || self.aiProviders[0];
+						self.aiProviderId = def.id;
+						self.aiModel = def.default_model || (def.models && def.models[0]) || '';
+					}
+					return self.aiProviders;
+				})
+				.catch(function () {
+					return self.aiProviders;
+				});
+		},
+		focusContent: function (pos) {
+			var ta = document.getElementById('content');
+			if (!ta) return;
+			ta.focus();
+			if (typeof pos === 'number') {
+				try {
+					ta.setSelectionRange(pos, pos);
+				} catch (e) {}
+			}
+		},
+		openAi: async function () {
+			if (this.aiLoading) return;
+			// Guests can never have providers (endpoint requires auth) —
+			// gate immediately. Signed-in users get one awaited load so a
+			// slow first response doesn't masquerade as "no provider".
+			if (this.aiProviders.length === 0 && this.hasUser) {
+				await this.loadAiProviders();
+			}
+			if (this.aiProviders.length === 0) {
+				this.aiGate = true;
+				return;
+			}
+			if (!this.aiProviderId) this.aiProviderChanged();
+			this.aiInstruction = '';
+			var ta = document.getElementById('content');
+			var s = ta ? ta.selectionStart : 0;
+			var e = ta ? ta.selectionEnd : 0;
+			aiRange = s !== null && e !== null && e > s ? { from: s, to: e } : null;
+			this.aiScopeChars = aiRange ? aiRange.to - aiRange.from : 0;
+			this.aiOpen = true;
+			setTimeout(function () {
+				var el = document.getElementById('ai-instruction');
+				if (el) el.focus();
+			}, 50);
+		},
+		closeAi: function () {
+			if (aiAbort) {
+				aiAbort.abort();
+				aiAbort = null;
+			}
+			this.aiLoading = false;
+			this.aiOpen = false;
+		},
+		stopAi: function () {
+			if (aiAbort) {
+				aiAbort.abort();
+				aiAbort = null;
+			}
+			this.aiLoading = false;
+		},
+		submitAi: async function () {
+			var self = this;
+			var instruction = this.aiInstruction.trim();
+			if (!instruction || this.aiLoading) return;
+			var provider = this.aiSelectedProvider();
+			if (!provider) return;
+			var model = this.aiModel || '';
+			if (!model) {
+				this.error = 'No model selected. Pick a model for this provider first.';
+				return;
+			}
+			var snapshot = this.content;
+			var from = aiRange ? aiRange.from : 0;
+			var to = aiRange ? aiRange.to : snapshot.length;
+			if (from > snapshot.length) from = snapshot.length;
+			if (to > snapshot.length) to = snapshot.length;
+			var targetText = snapshot.slice(from, to);
+			this.error = '';
+			this.aiOpen = false;
+			this.aiLoading = true;
+			var ctrl = new AbortController();
+			aiAbort = ctrl;
+			var acc = '';
+			var failed = false;
+			var aborted = false;
+			try {
+				var res = await fetch('/api/ai/rewrite', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', 'x-csrf-token': this.csrfToken },
+					body: JSON.stringify({
+						provider_id: provider.id,
+						model: model,
+						mode: 'improve',
+						text: targetText,
+						instruction: instruction,
+						content_type: this.format,
+					}),
+					signal: ctrl.signal,
+				});
+				if (!res.ok || !res.body) throw new Error('request failed');
+				var reader = res.body.getReader();
+				var decoder = new TextDecoder();
+				var buf = '';
+				for (;;) {
+					var chunk = await reader.read();
+					if (chunk.done) break;
+					buf += decoder.decode(chunk.value, { stream: true });
+					var idx;
+					while ((idx = buf.indexOf('\n\n')) >= 0) {
+						var frame = buf.slice(0, idx);
+						buf = buf.slice(idx + 2);
+						var lines = frame.split('\n');
+						for (var i = 0; i < lines.length; i++) {
+							var line = lines[i].endsWith('\r') ? lines[i].slice(0, -1) : lines[i];
+							if (!line.startsWith('data: ')) continue;
+							var payload = line.slice(6);
+							if (payload === '[DONE]') continue;
+							try {
+								var ev = JSON.parse(payload);
+								if (ev.delta) acc += ev.delta;
+								else if (ev.error) {
+									self.error = String(ev.error);
+									failed = true;
+								}
+							} catch (e) {}
+						}
+					}
+				}
+				if (buf.trim().startsWith('data: ')) {
+					try {
+						var tail = JSON.parse(buf.trim().slice(6));
+						if (tail.delta) acc += tail.delta;
+						else if (tail.error) {
+							self.error = String(tail.error);
+							failed = true;
+						}
+					} catch (e) {}
+				}
+			} catch (e) {
+				if (e.name === 'AbortError') aborted = true;
+				else {
+					this.error = 'AI request failed. Please try again.';
+					failed = true;
+				}
+			}
+			if (aiAbort === ctrl) aiAbort = null;
+			this.aiLoading = false;
+			var applied = false;
+			if (!aborted && !failed) {
+				if (!acc) {
+					this.error = 'AI returned no text. Please try again.';
+				} else if (this.content !== snapshot) {
+					this.error = 'The content changed while AI was working, so the result was not applied. Submit again to apply it.';
+				} else {
+					aiUndoSnapshot = snapshot;
+					this.content = snapshot.slice(0, from) + acc + snapshot.slice(to);
+					applied = true;
+					this.focusContent(from + acc.length);
+				}
+			}
+			if (applied) {
+				this.showAiUndo = true;
+				if (aiUndoTimer) clearTimeout(aiUndoTimer);
+				aiUndoTimer = setTimeout(function () {
+					self.showAiUndo = false;
+				}, 6000);
+			}
+			if (!applied) this.focusContent();
+		},
+		undoAiEdit: function () {
+			if (aiUndoSnapshot !== null) {
+				this.content = aiUndoSnapshot;
+				aiUndoSnapshot = null;
+			}
+			this.showAiUndo = false;
+			if (aiUndoTimer) clearTimeout(aiUndoTimer);
+			this.focusContent();
 		},
 		// Whole-page file drop (hybrid UX): the visible dropzone stays the
 		// persistent affordance, but a file drag anywhere over the window

@@ -30,6 +30,32 @@ static FULL_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new(||
     ]
 });
 
+/// Editor-page CSP: the HTML/Markdown editors render a live preview of
+/// author-supplied HTML in a sandboxed srcdoc iframe, and a srcdoc
+/// document inherits its parent page's CSP. Author HTML commonly loads
+/// the Tailwind Play CDN plus inline config/handlers — the same content
+/// the public post view serves under `x-skip-csp` below — so the editor
+/// routes (`/{slug}/edit/{token}`) additionally allow that CDN and
+/// inline scripts. Scoped to those token-gated routes only; every other
+/// page keeps FULL_HEADERS. The preview iframe stays
+/// `sandbox="allow-scripts"` (opaque origin), so preview scripts still
+/// cannot reach the editor chrome or cookies.
+static EDITOR_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new(|| {
+    let mut headers = FULL_HEADERS.clone();
+    for (k, v) in headers.iter_mut() {
+        if *k == header::CONTENT_SECURITY_POLICY {
+            *v = HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com https://static.cloudflareinsights.com 'unsafe-eval' 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://cloudflareinsights.com; form-action 'self'");
+        }
+    }
+    headers
+});
+
+/// `/{slug}/edit/{token}` — the only routes that embed a user-HTML preview.
+fn is_editor_path(path: &str) -> bool {
+    let mut it = path.split('/').filter(|s| !s.is_empty());
+    matches!((it.next(), it.next(), it.next(), it.next()), (Some(_), Some("edit"), Some(_), None))
+}
+
 /// Machine endpoints (/healthz, /static, security.txt) never render HTML,
 /// so the document-oriented headers (CSP, referrer, permissions) have no
 /// consumer there. Keep only the transport-level ones.
@@ -61,6 +87,7 @@ pub async fn security(req: Request, next: Next) -> Response {
     // Only the freshly-minted one can exist (the middleware never echoes
     // a cookie the client already sent), so dropping it is safe.
     let cookieless = crate::cookies::get(req.headers(), crate::middleware::csrf::CSRF_COOKIE).is_none();
+    let editor_page = is_editor_path(req.uri().path());
     let mut resp = next.run(req).await;
     let h = resp.headers_mut();
     let shared = h
@@ -84,7 +111,8 @@ pub async fn security(req: Request, next: Next) -> Response {
         }
     }
     let raw = h.remove("x-skip-csp").is_some();
-    for (k, v) in FULL_HEADERS.iter() {
+    let headers = if editor_page { &EDITOR_HEADERS } else { &FULL_HEADERS };
+    for (k, v) in headers.iter() {
         if raw && *k == header::CONTENT_SECURITY_POLICY {
             continue;
         }
@@ -155,6 +183,39 @@ mod tests {
         assert_eq!(r.headers()["cache-control"], "public, max-age=31536000, immutable");
         let r = app.oneshot(Request::builder().uri("/s/app.css").body(axum::body::Body::empty()).unwrap()).await.unwrap();
         assert_eq!(r.headers()["cache-control"], "no-store");
+    }
+
+    #[tokio::test]
+    async fn editor_routes_get_preview_csp() {
+        async fn ok() -> &'static str {
+            "x"
+        }
+        let app = Router::new()
+            .route("/bakso3/edit/tok123", get(ok))
+            .route("/login", get(ok))
+            .layer(axum::middleware::from_fn(security));
+        // Editor preview (srcdoc iframe) inherits this policy: author
+        // HTML needs the Tailwind CDN + inline scripts to look like the
+        // public page.
+        let r = app
+            .clone()
+            .oneshot(Request::builder().uri("/bakso3/edit/tok123").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let csp = r.headers()["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("https://cdn.tailwindcss.com"), "{csp}");
+        assert!(csp.contains("'unsafe-inline'"), "{csp}");
+        // Everywhere else the tighter policy stands.
+        let r = app
+            .oneshot(Request::builder().uri("/login").body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let csp = r.headers()["content-security-policy"].to_str().unwrap();
+        assert!(!csp.contains("cdn.tailwindcss.com"), "{csp}");
+        assert!(super::is_editor_path("/bakso3/edit/tok123"));
+        assert!(!super::is_editor_path("/bakso3"));
+        assert!(!super::is_editor_path("/bakso3/edit"));
+        assert!(!super::is_editor_path("/elementor"));
     }
 
     #[tokio::test]

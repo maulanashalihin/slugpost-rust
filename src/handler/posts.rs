@@ -136,6 +136,7 @@ async fn create(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
         domains,
         default_domain,
         show_domains: show,
+        has_user: ctx.user.is_some(),
     });
     Html(templates::slug_page(&ctx.csrf, slug_user(&ctx), "new", body))
 }
@@ -1872,10 +1873,14 @@ mod tests {
         let (s, b) = t.get("/publish").await;
         assert!(s == StatusCode::OK && b.contains("New Post") && b.contains("id=\"content\""), "{b}");
         assert!(b.contains("csrf-token") && b.contains("/static/publish.js"), "{b}");
+        // AI entry point renders for everyone; the gate inside decides
+        // between login / add-provider / the edit modal by has_user.
+        assert!(b.contains("data-has-user=\"false\"") && b.contains("aria-label=\"AI edit\""), "{b}");
         // No domains for a fresh user: no dropdown.
         let mut t = testsupport::T::login("pub@t.id").await;
         let (s, b) = t.get("/publish").await;
         assert!(s == StatusCode::OK && !b.contains("Publish to"), "{b}");
+        assert!(b.contains("data-has-user=\"true\""), "{b}");
         // With a verified domain the dropdown appears.
         let pool = t.state.pool.clone();
         db::write(&pool, |c| db::domains::create(c, "blog.example.com", 1)).await.unwrap();

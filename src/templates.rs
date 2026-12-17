@@ -211,6 +211,7 @@ pub struct PublishT {
     pub domains: Vec<String>,
     pub default_domain: String,
     pub show_domains: bool,
+    pub has_user: bool,
 }
 
 #[derive(TemplateSimple)]

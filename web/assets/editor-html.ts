@@ -159,6 +159,9 @@ function normalizeTs(s: string): string {
 			this.aiModel = (p && (p.default_model || (p.models && p.models[0]) || "")) || "";
 		},
 		loadAiProviders() {
+			// Guests have no providers (the endpoint requires auth) —
+			// skip the fetch instead of eating a 401 in the console.
+			if (!this.hasUser) return;
 			fetch("/api/ai/providers")
 				.then((r) => (r.ok ? r.json() : { providers: [] }))
 				.then((data) => {
