@@ -609,7 +609,7 @@ export const NAV: KindVariants = {
     { key: 'search', label: t('Search box text'), el: 'text', def: 'Search the docs and plugins…', hint: t('Placeholder text shown in the search box') },
     { key: 'login', label: t('Sign-in link'), el: 'link', def: 'Sign in' },
     { key: 'phone', label: t('Phone'), el: 'link', def: '+90 212 555 01 01', group: 'Contact' },
-    { key: 'email', label: 'Email', el: 'link', def: 'hello@pursae.dev', group: 'Contact' },
+    { key: 'email', label: 'Email', el: 'link', def: 'hello@slugpost.com', group: 'Contact' },
     { key: 'social', label: t('Social networks'), el: 'text', def: 'instagram, x, linkedin, youtube', group: 'Contact', hint: t('Separate with commas; to add a URL write name|https://…') },
     { key: 'cart', label: t('Cart count'), el: 'badge', def: '2' },
     { key: 'tagline', label: t('Short tagline'), el: 'text', def: 'Publish on the web in seconds' },

@@ -6,12 +6,12 @@
 import { IMAGES } from '../data'
 import type { DynContext, DynImage, DynMenuItem, DynPost, DynProduct, DynShop } from './types'
 
-const HOME = 'https://pursae.dev'
+const HOME = 'https://slugpost.com'
 
 const image = (n: number): DynImage => ({ url: IMAGES[n].url, width: 1400, height: 933, alt: IMAGES[n].alt })
 
 const BODY = [
-  '<p>Pursae keeps the parts of WordPress people rely on and rewrites the rest in Go: one binary, one PostgreSQL database and plugins that run in a WebAssembly sandbox.</p>',
+  '<p>Slugpost keeps publishing simple: Markdown, HTML and a visual builder in one Rust binary with one SQLite database — publish anonymously or with an account, on slugpost.com or your own domain.</p>',
   '<h2>Why a rewrite?</h2>',
   '<p>Most sites spend their time waiting on PHP workers and on the database. A compiled server with a connection pool answers the same pages with a fraction of the memory.</p>',
   '<ul><li>The dashboard and the block editor work as before.</li><li>Themes and menus keep their familiar shape.</li><li>Caching is built in.</li></ul>',
@@ -108,7 +108,7 @@ export const SAMPLE_SHOP: DynShop = {
 /** The standalone default: a blog with a few posts, two menus and no custom logo. */
 export const SAMPLE_DYNAMIC: DynContext = {
   object: 'front',
-  site: { title: 'Pursae', tagline: 'WordPress, at the speed of Go', home: HOME, logo: null, year: '2026' },
+  site: { title: 'Slugpost', tagline: 'Publish instantly, own your words', home: HOME, logo: null, year: '2026' },
   locations: [
     { slug: 'primary', name: 'Primary Menu' },
     { slug: 'footer', name: 'Footer Menu' },
@@ -127,7 +127,7 @@ export const SAMPLE_DYNAMIC: DynContext = {
       ['Contact', '/contact/'],
     ]),
   },
-  view: { kind: 'single', archiveTitle: 'Category: Engineering', archiveDesc: 'How Pursae works under the hood.', search: 'cache', total: POSTS.length },
+  view: { kind: 'single', archiveTitle: 'Category: Engineering', archiveDesc: 'How Slugpost works under the hood.', search: 'cache', total: POSTS.length },
   post: POSTS[0],
   posts: POSTS,
   pagination: { current: 1, total: 3 },

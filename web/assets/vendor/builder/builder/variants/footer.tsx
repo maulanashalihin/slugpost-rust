@@ -45,7 +45,7 @@ export const FOOTER: KindVariants = {
     { key: 'playStore', label: t('Google Play badge'), el: 'button', multiline: true, def: 'Get it now\nGoogle Play', group: t('App'), hint: t('The first line is small.') },
     { key: 'address', label: t('Address'), el: 'text', multiline: true, def: '255 Market Street, Suite 4\nSan Francisco, CA 94105', group: 'Contact' },
     { key: 'phone', label: t('Phone'), el: 'link', def: '+90 212 555 01 42', group: 'Contact' },
-    { key: 'email', label: 'Email', el: 'link', def: 'hello@pursae.dev', group: 'Contact' },
+    { key: 'email', label: 'Email', el: 'link', def: 'hello@slugpost.com', group: 'Contact' },
     { key: 'hours', label: t('Opening hours'), el: 'text', def: 'Weekdays 09:00 – 18:00', group: 'Contact' },
     { key: 'topLink', label: t('Back-to-top link'), el: 'link', def: 'Back to top ↑' },
     { key: 'locale', label: t('Language and currency'), el: 'text', def: 'English · USD' },

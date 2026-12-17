@@ -163,7 +163,7 @@ export function ShopWidget({ w, d, m, editing, itemId }: { w: DynWidget; d: DynS
   if (!m.ph && !shop) {
     return editing ? (
       <p className="px-3 py-2 text-[13px]" style={{ ...MUTED, ...DASHED }}>
-        {t('Turn on Pursae Commerce to use the shop widgets.')}
+        {t('Turn on Slugpost Commerce to use the shop widgets.')}
       </p>
     ) : null
   }
@@ -400,7 +400,7 @@ export function LanguageSwitcher({ d, m, editing, itemId }: { d: DynSettings; m:
   if (!langs.length)
     return editing ? (
       <p className="px-3 py-2 text-[13px]" style={{ ...MUTED, ...DASHED }}>
-        {t('Turn on Pursae Multi Language and add languages to show the switcher.')}
+        {t('Turn on Slugpost Multi Language and add languages to show the switcher.')}
       </p>
     ) : null
   const label = (l: DynLanguage) => [d.flags && l.flag ? l.flag : '', d.names !== false || !d.flags || !l.flag ? l.name : ''].filter(Boolean).join(' ')

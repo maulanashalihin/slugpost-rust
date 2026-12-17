@@ -359,7 +359,7 @@ export function cloneSteps(r: CloneResult, doc: DocState, opts: { replace: boole
         api.dispatch({ type: 'insert', section: s, index })
       },
     })
-    if (typed && typed.s === s) steps.push({ kind: 'type', target: { sectionId: s.id, el: typed.el }, text: typed.text, label: 'Ana başlık yazıldı' })
+    if (typed && typed.s === s) steps.push({ kind: 'type', target: { sectionId: s.id, el: typed.el }, text: typed.text, label: 'Main title written' })
   })
   steps.push({ kind: 'do', label: 'Sayfa başlığı ve açıklaması aktarıldı', target: firstId ? { sectionId: firstId } : undefined, run: (api) => api.setPage({ ...api.page, ...page, slug: api.page.slug === 'anasayfa' || !api.page.slug ? page.slug ?? api.page.slug : api.page.slug }) })
   if (opts.say)

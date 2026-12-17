@@ -239,7 +239,7 @@ export const standaloneHost: BuilderHost = {
     readSvg: (file) => file.text(),
   },
   fontsCss: 'https://fonts.googleapis.com/css2',
-  siteUrl: 'https://pursae.dev',
+  siteUrl: 'https://slugpost.com',
   submitForm: async () => ({ ok: true, message: '' }),
   ai: { enabled: true, serverKeys: false, allowCode: true },
   locale: 'tr',

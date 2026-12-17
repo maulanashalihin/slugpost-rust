@@ -472,7 +472,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if ('error' in chk) return chk
       // Formatted text is sanitized and set in one go (typing it would flash half-open tags).
       const rich = richKind(fieldKind(s, field)) && isRich(value)
-      return { steps: textSteps(s, field, rich ? sanitizeRich(value) : value, rich ? 'set' : chk.mode, `${s.name} › ${chk.label} yazıldı`), result: { ok: true }, target: { sectionId: s.id, el: field } }
+      return { steps: textSteps(s, field, rich ? sanitizeRich(value) : value, rich ? 'set' : chk.mode, `${s.name} › ${chk.label} written`), result: { ok: true }, target: { sectionId: s.id, el: field } }
     }
 
     case 'add_section': {
@@ -516,8 +516,8 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const afterIdx = after ? doc.sections.findIndex((s) => s.id === after) : -1
       const idx = n_(a.index)
       const index = afterIdx >= 0 ? afterIdx + 1 : idx !== undefined ? Math.max(min, Math.min(max, Math.round(idx))) : max
-      const steps: Step[] = [{ kind: 'do', label: `${section.name} bölümü eklendi`, target: { sectionId: section.id }, run: (api) => api.dispatch({ type: 'insert', section, index }) }]
-      for (const [k, v, label] of typed) steps.push({ kind: 'type', target: { sectionId: section.id, el: k }, text: v, label: `${section.name} › ${label} yazıldı` })
+      const steps: Step[] = [{ kind: 'do', label: `${section.name} section added`, target: { sectionId: section.id }, run: (api) => api.dispatch({ type: 'insert', section, index }) }]
+      for (const [k, v, label] of typed) steps.push({ kind: 'type', target: { sectionId: section.id, el: k }, text: v, label: `${section.name} › ${label} written` })
       return { steps, result: { ok: true, section_id: section.id, index, items: section.items.map((i) => ({ id: i.id, title: i.title })) }, target: { sectionId: section.id } }
     }
 
@@ -552,18 +552,18 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
         case 'remove':
           return { steps: [{ kind: 'do', label: `${s.name} silindi`, target: t, run: (api) => api.dispatch({ type: 'remove', id: s.id }) }], result: { ok: true } }
         case 'duplicate':
-          return { steps: [{ kind: 'do', label: `${s.name} çoğaltıldı`, target: t, run: (api) => api.dispatch({ type: 'duplicate', id: s.id }) }], result: { ok: true, note: 'Kopya hemen altına eklendi; yeni id için sonraki turdaki sayfa bağlamına bak.' }, target: t }
+          return { steps: [{ kind: 'do', label: `${s.name} duplicated`, target: t, run: (api) => api.dispatch({ type: 'duplicate', id: s.id }) }], result: { ok: true, note: 'Copy added right below; see the page context in the next turn for the new id.' }, target: t }
         case 'move_up':
         case 'move_down': {
           const dir = action === 'move_up' ? -1 : 1
           const times = Math.max(1, Math.min(20, Math.round(n_(a.times) ?? 1)))
-          const steps: Step[] = Array.from({ length: times }, () => ({ kind: 'do' as const, label: `${s.name} taşındı`, target: t, run: (api) => api.dispatch({ type: 'move', id: s.id, dir }) }))
+          const steps: Step[] = Array.from({ length: times }, () => ({ kind: 'do' as const, label: `${s.name} moved`, target: t, run: (api) => api.dispatch({ type: 'move', id: s.id, dir }) }))
           return { steps, result: { ok: true }, target: t }
         }
         case 'hide':
         case 'show':
           if (s.hidden === (action === 'hide')) return { steps: [], result: { ok: true, note: 'Zaten bu durumda.' } }
-          return { steps: [{ kind: 'do', label: `${s.name} ${action === 'hide' ? 'gizlendi' : 'gösterildi'}`, target: t, run: (api) => api.dispatch({ type: 'toggleHidden', id: s.id }) }], result: { ok: true }, target: t }
+          return { steps: [{ kind: 'do', label: `${s.name} ${action === 'hide' ? 'hidden' : 'shown'}`, target: t, run: (api) => api.dispatch({ type: 'toggleHidden', id: s.id }) }], result: { ok: true }, target: t }
         default:
           return { error: 'Geçersiz action.' }
       }
@@ -579,9 +579,9 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if (patch.anim) Object.assign(patch, motionPatch(s, { entrance: legacyEntrance(patch.anim) ?? 'none' }))
       const name = s_(a.name)
       const steps: Step[] = []
-      if (name) steps.push({ kind: 'do', label: `Bölüm adı “${name}” yapıldı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'rename', id: s.id, name }) })
+      if (name) steps.push({ kind: 'do', label: `Section renamed to “${name}”`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'rename', id: s.id, name }) })
       if (Object.keys(patch).length || 'bg' in a || 'titleColor' in a)
-        steps.push({ kind: 'do', label: `${s.name} görünümü değiştirildi`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'style', id: s.id, patch, label: 'AI stil değişikliği' }) })
+        steps.push({ kind: 'do', label: `${s.name} appearance changed`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'style', id: s.id, patch, label: 'AI style change' }) })
       if (!steps.length) return { error: 'Değiştirilecek alan verilmedi.' }
       return { steps, result: { ok: true }, target: { sectionId: s.id } }
     }
@@ -597,9 +597,9 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const item = { id: uid('i'), title: '', text: '', icon: icon ?? (s.kind === 'features' ? 'zap' : undefined), href: s_(a.href) }
       const title = s_(a.title) ?? ''
       const text = s_(a.text) ?? ''
-      const steps: Step[] = [{ kind: 'do', label: `${s.name} › ${def.titleLabel} eklendi`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'addItem', id: s.id, item }) }]
-      if (title) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.title` }, text: title, label: `${def.titleLabel} yazıldı` })
-      if (text && def.textLabel) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.text` }, text, label: `${def.textLabel} yazıldı` })
+      const steps: Step[] = [{ kind: 'do', label: `${s.name} › ${def.titleLabel} added`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'addItem', id: s.id, item }) }]
+      if (title) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.title` }, text: title, label: `${def.titleLabel} written` })
+      if (text && def.textLabel) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.text` }, text, label: `${def.textLabel} written` })
       return { steps, result: { ok: true, item_id: item.id }, target: { sectionId: s.id } }
     }
 
@@ -611,12 +611,12 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const steps: Step[] = []
       const title = s_(a.title)
       const text = s_(a.text)
-      if (title !== undefined) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.title` }, text: title, label: `${fieldLabel(s, `items.${item.id}.title`)} yazıldı` })
-      if (text !== undefined) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.text` }, text, label: `${fieldLabel(s, `items.${item.id}.text`)} yazıldı` })
+      if (title !== undefined) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.title` }, text: title, label: `${fieldLabel(s, `items.${item.id}.title`)} written` })
+      if (text !== undefined) steps.push({ kind: 'type', target: { sectionId: s.id, el: `items.${item.id}.text` }, text, label: `${fieldLabel(s, `items.${item.id}.text`)} written` })
       const patch = pick<{ icon: string; href: string }>(a, { icon: 's', href: 's' })
       if (patch.icon) patch.icon = iconArg(patch.icon)
       if (patch.icon && !okIcon(patch.icon)) return iconError(patch.icon)
-      if (Object.keys(patch).length) steps.push({ kind: 'do', label: 'Öğe ayarı değiştirildi', target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'itemPatch', id: s.id, itemId: item.id, patch }) })
+      if (Object.keys(patch).length) steps.push({ kind: 'do', label: 'Item settings changed', target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'itemPatch', id: s.id, itemId: item.id, patch }) })
       if (!steps.length) return { error: 'Değiştirilecek alan verilmedi.' }
       return { steps, result: { ok: true }, target: { sectionId: s.id, el: `items.${item.id}.title` } }
     }
@@ -626,7 +626,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if ('error' in s) return s
       if (!s.items.some((i) => i.id === a.item_id)) return { error: 'Öğe yok.' }
       const itemId = String(a.item_id)
-      return { steps: [{ kind: 'do', label: `${s.name} › öğe silindi`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'removeItem', id: s.id, itemId }) }], result: { ok: true } }
+      return { steps: [{ kind: 'do', label: `${s.name} › item deleted`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'removeItem', id: s.id, itemId }) }], result: { ok: true } }
     }
 
     case 'set_site': {
@@ -638,7 +638,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
       const hero = doc.sections.find((s) => s.kind === 'hero')
       const parts = [patch.brand && `ana renk ${patch.brand}`, 'fontPair' in a && patch.fontPair && `yazı stili ${FONT_PAIRS[patch.fontPair].name}`, ...fonts.parts, patch.corners && `köşeler ${CORNERS[patch.corners].name}`].filter(Boolean)
-      return { steps: [{ kind: 'do', label: `Site: ${parts.join(', ')} yapıldı`, target: hero ? { sectionId: hero.id } : undefined, run: (api) => api.dispatch({ type: 'site', patch }) }], result: { ok: true } }
+      return { steps: [{ kind: 'do', label: `Site: ${parts.join(', ')} updated`, target: hero ? { sectionId: hero.id } : undefined, run: (api) => api.dispatch({ type: 'site', patch }) }], result: { ok: true } }
     }
 
     case 'set_background': {
@@ -647,7 +647,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const patch = pick<BgSettings>(a, { type: 's', gradFrom: 's', gradTo: 's', gradAngle: 'n', image: 's', overlay: 'n', decor: 's', decorSvg: 's', decorColor: 's', decorOpacity: 'n', decorScale: 'n', decorX: 'n', decorY: 'n', decorRotate: 'n', decorAnim: 's' })
       if (patch.image) patch.image = resolveAsset(patch.image, ctx)
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
-      return { steps: [{ kind: 'do', label: `${s.name} arka planı ayarlandı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'bg', id: s.id, patch, label: 'AI arka plan değişikliği' }) }], result: { ok: true }, target: { sectionId: s.id } }
+      return { steps: [{ kind: 'do', label: `${s.name} background updated`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'bg', id: s.id, patch, label: 'AI background change' }) }], result: { ok: true }, target: { sectionId: s.id } }
     }
 
     case 'style_element': {
@@ -656,7 +656,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const el = s_(a.el) ?? ''
       if (!el) return { error: 'el gerekli.' }
       const t = { sectionId: s.id, el }
-      if (b_(a.reset)) return { steps: [{ kind: 'do', label: `${fieldLabel(s, el)} stili sıfırlandı`, target: t, run: (api) => api.dispatch({ type: 'elStyle', id: s.id, el, patch: null }) }], result: { ok: true } }
+      if (b_(a.reset)) return { steps: [{ kind: 'do', label: `${fieldLabel(s, el)} style reset`, target: t, run: (api) => api.dispatch({ type: 'elStyle', id: s.id, el, patch: null }) }], result: { ok: true } }
       const patch = pick<ElStyle>(a, { fontSize: 'n', fontWeight: 'n', lineHeight: 'n', letterSpacing: 'n', color: 's', bg: 's', radius: 'n', align: 's', width: 'n', widthUnit: 's', maxWidth: 'n', maxWidthUnit: 's', height: 'n', heightUnit: 's', fit: 's', mt: 'n', mb: 'n', margin: 'raw', padding: 'raw', iconSize: 'n', tile: 'b', tileSize: 'n', tileOpacity: 'n', hide: 'b', transform: 's', italic: 'b' })
       if (patch.transform && !['none', 'uppercase', 'lowercase', 'capitalize'].includes(patch.transform)) return { error: 'transform: none, uppercase, lowercase, capitalize' }
       if ('font' in a && a.font !== null) {
@@ -670,7 +670,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
         patch.fontWeight = fitWeight(ownFont === '@heading' ? sf.heading : ownFont === '@body' ? sf.body : ownFont, patch.fontWeight)
       }
       if ('iconColor' in a || 'iconColors' in a) {
-        if (fieldKind(s, el) !== 'icon' && !isSvgSrc(getValue(s, el))) return { error: `${fieldLabel(s, el)} bir SVG ikon/görsel değil; iconColor yalnızca SVG kaynaklarda çalışır.` }
+        if (fieldKind(s, el) !== 'icon' && !isSvgSrc(getValue(s, el))) return { error: `${fieldLabel(s, el)} is not an SVG icon/image; iconColor only works on SVG sources.` }
         if (typeof a.iconColor === 'string' && a.iconColor && !normColor(a.iconColor)) return { error: `Geçersiz renk: ${a.iconColor}` }
         if (typeof a.iconColor === 'string') patch.iconColor = normColor(a.iconColor)?.hex
         if (a.iconColor === '') patch.iconColors = undefined
@@ -686,7 +686,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
         }
       }
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
-      return { steps: [{ kind: 'do', label: `${s.name} › ${fieldLabel(s, el)} stili değiştirildi`, target: t, run: (api) => api.dispatch({ type: 'elStyle', id: s.id, el, patch }) }], result: { ok: true }, target: t }
+      return { steps: [{ kind: 'do', label: `${s.name} › ${fieldLabel(s, el)} style changed`, target: t, run: (api) => api.dispatch({ type: 'elStyle', id: s.id, el, patch }) }], result: { ok: true }, target: t }
     }
 
     case 'set_grid': {
@@ -695,7 +695,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       const patch = pick<GridSettings>(a, { cols: 'n', colsT: 'n', colsM: 'n', gapX: 'n', gapY: 'n', pad: 'n', radius: 'n', bg: 's', border: 'b', borderW: 'n', borderColor: 's', shadow: 's', showIcon: 'b', iconSize: 'n' })
       if (typeof a.iconColor === 'string') patch.iconColor = normColor(a.iconColor)?.hex
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
-      return { steps: [{ kind: 'do', label: `${s.name} ızgarası ayarlandı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'grid', id: s.id, patch }) }], result: { ok: true }, target: { sectionId: s.id } }
+      return { steps: [{ kind: 'do', label: `${s.name} grid updated`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'grid', id: s.id, patch }) }], result: { ok: true }, target: { sectionId: s.id } }
     }
 
     case 'set_container': {
@@ -703,7 +703,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if ('error' in s) return s
       const patch = pick<ContainerBox>(a, { contentWidth: 's', width: 'n', widthUnit: 's', minHeight: 'n', minHeightUnit: 's', direction: 's', justify: 's', align: 's', wrap: 'b', stackMobile: 'b', gapX: 'n', gapY: 'n', margin: 'raw', padding: 'raw', borderStyle: 's', borderWidth: 'n', borderColor: 's', radius: 'n', shadow: 's', zIndex: 'n' })
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
-      return { steps: [{ kind: 'do', label: `${s.name} kapsayıcısı ayarlandı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'box', id: s.id, patch }) }], result: { ok: true }, target: { sectionId: s.id } }
+      return { steps: [{ kind: 'do', label: `${s.name} container updated`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'box', id: s.id, patch }) }], result: { ok: true }, target: { sectionId: s.id } }
     }
 
     case 'set_layout': {
@@ -712,11 +712,11 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
       if (s.kind !== 'layout') return { error: 'set_layout yalnızca Düzen (layout) bölümlerinde çalışır.' }
       const steps: Step[] = []
       const type = s_(a.type)
-      if (type === 'flex' || type === 'grid') steps.push({ kind: 'do', label: `Düzen türü ${type} yapıldı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'content', id: s.id, key: 'type', value: type, label: 'Düzen türü değişti' }) })
+      if (type === 'flex' || type === 'grid') steps.push({ kind: 'do', label: `Layout type set to ${type}`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'content', id: s.id, key: 'type', value: type, label: 'Layout type changed' }) })
       const structure = s_(a.structure)
       if (structure) {
         if (!STRUCTURES.includes(structure)) return { error: `structure: ${STRUCTURES.join(', ')}` }
-        steps.push({ kind: 'do', label: `Yapı ${structure} yapıldı`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'structure', id: s.id, structure }) })
+        steps.push({ kind: 'do', label: `Structure set to ${structure}`, target: { sectionId: s.id }, run: (api) => api.dispatch({ type: 'structure', id: s.id, structure }) })
       }
       const count = structure ? [...FLEX_STRUCTURES, ...GRID_STRUCTURES].find((x) => x.id === structure)!.cells.length : s.items.length
       const cells = Array.isArray(a.cells) ? (a.cells as In[]) : []
@@ -738,7 +738,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
           nested.push({ index: i, section_id: sub.id, type: lt, structure: ls })
           steps.push({
             kind: 'do',
-            label: `Hücre ${i + 1}: iç ${lt === 'grid' ? 'Grid' : 'Flexbox'} eklendi`,
+            label: `Cell ${i + 1}: inner ${lt === 'grid' ? 'Grid' : 'Flexbox'} added`,
             target: { sectionId: s.id },
             run: (api) => {
               const item = findSection(api.doc, s.id)?.items[i]
@@ -750,7 +750,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
         const value = c.value !== undefined ? resolveAsset(s_(c.value) ?? '', ctx) : CELL_DEFAULTS[cell]
         steps.push({
           kind: 'do',
-          label: `Hücre ${i + 1} ayarlandı`,
+          label: `Cell ${i + 1} updated`,
           target: { sectionId: s.id },
           run: (api) => {
             const cur = findSection(api.doc, s.id)
@@ -768,7 +768,7 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
     case 'page_settings': {
       const patch = pick<PageSettings>(a, { title: 's', slug: 's', description: 's', indexable: 'b' })
       if (!Object.keys(patch).length) return { error: 'Değiştirilecek alan verilmedi.' }
-      return { steps: [{ kind: 'do', label: 'Sayfa ayarları değiştirildi', run: (api) => api.setPage({ ...api.page, ...patch }) }], result: { ok: true } }
+      return { steps: [{ kind: 'do', label: 'Page settings changed', run: (api) => api.setPage({ ...api.page, ...patch }) }], result: { ok: true } }
     }
 
     case 'editor_ui': {
@@ -781,41 +781,41 @@ export function planTool(call: ToolCall, ctx: ToolCtx): ToolPlan {
           if ('error' in s) return s
           const el = s_(a.el)
           const t = el ? { sectionId: s.id, el } : { sectionId: s.id }
-          return ui(`${s.name}${el ? ` › ${fieldLabel(s, el)}` : ''} gösterildi`, (api) => api.select(t, { scroll: true }), t)
+          return ui(`${s.name}${el ? ` › ${fieldLabel(s, el)}` : ''} shown`, (api) => api.select(t, { scroll: true }), t)
         }
         case 'device':
           if (value !== 'desktop' && value !== 'tablet' && value !== 'mobile') return { error: 'value: desktop | tablet | mobile' }
-          return { steps: [{ kind: 'device', device: value, label: `${value === 'mobile' ? 'Mobil' : value === 'tablet' ? 'Tablet' : 'Masaüstü'} görünüme geçildi` }], result: { ok: true } }
+          return { steps: [{ kind: 'device', device: value, label: `${value === 'mobile' ? 'Mobile' : value === 'tablet' ? 'Tablet' : 'Desktop'} view` }], result: { ok: true } }
         case 'preview_on':
         case 'preview_off':
-          return ui(action === 'preview_on' ? 'Önizleme açıldı' : 'Önizleme kapatıldı', (api) => api.setPreview(action === 'preview_on'))
+          return ui(action === 'preview_on' ? 'Preview opened' : 'Preview closed', (api) => api.setPreview(action === 'preview_on'))
         case 'open_shortcuts':
-          return ui('Kısayollar açıldı', (api) => api.setDialog('shortcuts'))
+          return ui('Shortcuts opened', (api) => api.setDialog('shortcuts'))
         case 'open_page_settings':
-          return ui('Sayfa ayarları açıldı', (api) => api.setDialog('settings'))
+          return ui('Page settings opened', (api) => api.setDialog('settings'))
         case 'open_command_palette':
-          return ui('Komut paleti açıldı', (api) => api.setPaletteOpen(true))
+          return ui('Command palette opened', (api) => api.setPaletteOpen(true))
         case 'mode':
           if (value !== 'basic' && value !== 'studio' && value !== 'ai') return { error: 'value: basic | studio | ai' }
-          return ui(`${value === 'basic' ? 'Basit' : value === 'studio' ? 'Studio' : 'AI'} moda geçildi`, (api) => api.setMode(value))
+          return ui(`${value === 'basic' ? 'Simple' : value === 'studio' ? 'Studio' : 'AI'} mode`, (api) => api.setMode(value))
         case 'studio_tab':
           if (value !== 'widgets' && value !== 'components' && value !== 'globals') return { error: 'value: widgets | components | globals' }
-          return ui('Studio sekmesi değiştirildi', (api) => {
+          return ui('Studio tab changed', (api) => {
             api.select(null)
             api.setStudioTab(value)
           })
         case 'basic_view':
           if (value !== 'list' && value !== 'add' && value !== 'design') return { error: 'value: list | add | design' }
-          return ui('Basit mod ekranı değiştirildi', (api) => {
+          return ui('Simple mode view changed', (api) => {
             api.select(null)
             api.setBasicView(value)
           })
         case 'undo':
-          return ui('Son değişiklik geri alındı', (api) => api.dispatch({ type: 'undo' }))
+          return ui('Last change undone', (api) => api.dispatch({ type: 'undo' }))
         case 'redo':
-          return ui('Değişiklik yinelendi', (api) => api.dispatch({ type: 'redo' }))
+          return ui('Change redone', (api) => api.dispatch({ type: 'redo' }))
         case 'publish':
-          return ui('Sayfa yayınlandı', (api) => api.publish())
+          return ui('Page published', (api) => api.publish())
         default:
           return { error: 'Geçersiz action.' }
       }

@@ -650,7 +650,7 @@ export const FORM: KindVariants = {
     { key: 'timeLabel', label: t('Time label'), el: 'text', def: 'Available time', group: t('Form labels') },
     { key: 'address', label: t('Address'), el: 'text', def: '112 Ocean Avenue, Brooklyn, NY 11225', group: t('Contact details') },
     { key: 'phone', label: t('Phone'), el: 'text', def: '+90 216 555 01 23', group: t('Contact details') },
-    { key: 'email', label: 'Email', el: 'text', def: 'hello@pursae.dev', group: t('Contact details') },
+    { key: 'email', label: 'Email', el: 'text', def: 'hello@slugpost.com', group: t('Contact details') },
     { key: 'hours', label: t('Opening hours'), el: 'text', def: 'Weekdays 09:00 – 18:00', group: t('Contact details') },
     { key: 'note', label: t('Footnote'), el: 'text', def: 'We only use your details to get back to you.' },
     { key: 'image', label: t('Background photo'), el: 'image', def: IMAGES[5].url },

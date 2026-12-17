@@ -67,7 +67,7 @@ export function ShopCellPanel({ s, item }: { s: Section; item: Item }) {
           <Ctl label={t('Hide the current language')}>
             <Toggle on={!!d.hideCurrent} onChange={(v) => set({ hideCurrent: v })} />
           </Ctl>
-          <Hint>{t('Links to this page in each language of Pursae Multi Language.')}</Hint>
+          <Hint>{t('Links to this page in each language of Slugpost Multi Language.')}</Hint>
         </>
       )}
       {w === 'shop-products' && (
@@ -226,7 +226,7 @@ export function ShopCellPanel({ s, item }: { s: Section; item: Item }) {
       {(w === 'shop-archive-products' || w === 'shop-archive-title' || w === 'shop-archive-desc' || w === 'shop-breadcrumb') && (
         <Hint>{t('Shows the shop or product category being viewed (Product Archive templates).')}</Hint>
       )}
-      {!shop && w !== 'language-switcher' && <Hint>{t('Turn on Pursae Commerce to use the shop widgets.')}</Hint>}
+      {!shop && w !== 'language-switcher' && <Hint>{t('Turn on Slugpost Commerce to use the shop widgets.')}</Hint>}
     </Panel>
   )
 }

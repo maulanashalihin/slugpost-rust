@@ -73,7 +73,7 @@ export function AiCursor({ page }: { page: React.RefObject<HTMLDivElement | null
             style={{ boxShadow: '0 0 0 2px #a78bfa, 0 0 0 7px rgba(167,139,250,.18), 0 0 40px rgba(139,92,246,.35)' }}
           >
             <span className="absolute -top-7 left-0 flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-[#8b5cf6] to-[#4f6af7] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-lg">
-              <Sparkles size={11} /> {f.label.replace(/(edildi|yapıldı|yazıldı|eklendi|değiştirildi|ayarlandı)$/, (m) => ({ edildi: 'ediliyor', yapıldı: 'yapılıyor', yazıldı: 'yazılıyor', eklendi: 'ekleniyor', değiştirildi: 'değiştiriliyor', ayarlandı: 'ayarlanıyor' })[m] ?? m)}
+              <Sparkles size={11} /> {f.label}
             </span>
           </motion.div>
         )}
@@ -91,7 +91,7 @@ export function AiCursor({ page }: { page: React.RefObject<HTMLDivElement | null
             <svg width="22" height="22" viewBox="0 0 24 24" className="drop-shadow-[0_2px_6px_rgba(0,0,0,.4)]">
               <path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#8b5cf6" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
             </svg>
-            <span className="ml-4 mt-0.5 block w-fit whitespace-nowrap rounded-md bg-[#8b5cf6] px-1.5 py-0.5 text-[10.5px] font-semibold text-white shadow-md">Pursae AI</span>
+            <span className="ml-4 mt-0.5 block w-fit whitespace-nowrap rounded-md bg-[#8b5cf6] px-1.5 py-0.5 text-[10.5px] font-semibold text-white shadow-md">Slugpost AI</span>
           </motion.div>
         )}
       </AnimatePresence>
