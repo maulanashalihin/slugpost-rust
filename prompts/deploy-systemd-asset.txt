@@ -1,0 +1,113 @@
+# First deploy — asset-slugpost (Wasabi cache proxy) on systemd
+#
+# The asset service for slugpost-rust: a small read-only Go/Fiber proxy
+# in front of the Wasabi bucket (user uploads/avatars/thumbnails).
+# GET /health -> "OK"; every other route serves from a local filesystem
+# cache or fetches from Wasabi (path-style, signed) and caches it.
+# Renamed from `cdn-proxy` on 2026-12-17 — do not use the old name.
+#
+# Placeholders to replace:
+#   USER@SERVER_IP    → your SSH login (e.g. maulana@root.slugpost.com)
+#   SERVICE_USER      → user the service runs as (default: maulana; must
+#                       own the app dir below)
+#   SOURCE_LOCAL      → source checkout on your machine
+#                       (default: ~/Project/asset-slugpost)
+#   WASABI_*          → bucket credentials, written ONLY to the server
+#                       .env (never committed, never in chat logs)
+#
+# Build strategy: cross-compile LOCALLY (CGO_ENABLED=0 static Go binary),
+# then scp up. Never install a Go toolchain on the server for this.
+
+Deploy my asset-slugpost service on my VPS using systemd (no Docker):
+
+- SSH: ssh USER@SERVER_IP
+- Service user: SERVICE_USER (default maulana)
+- Source (local): SOURCE_LOCAL (default ~/Project/asset-slugpost)
+- App dir (server): /home/SERVICE_USER/projects/asset-slugpost
+- Cache dir (server): /var/cache/asset-slugpost
+- Port: 7999 (HARDCODED in main.go as `addr := ":7999"` — no PORT env.
+  To change it, edit main.go first, then deploy.)
+
+Steps:
+1. Local prerequisites (once per machine): Go ≥ 1.26 (`go version`).
+   Source checkout must exist at SOURCE_LOCAL. If the only copy is on
+   the server, pull it down first (this preserves the current server
+   state; go.mod module is already `asset-slugpost`):
+   ```
+   mkdir -p ~/Project/asset-slugpost
+   rsync -az --exclude asset-slugpost --exclude cache/ --exclude .env \
+     USER@SERVER_IP:/home/SERVICE_USER/projects/asset-slugpost/ \
+     ~/Project/asset-slugpost/
+   ```
+2. SSH into the server. Checks + prep:
+   - `ss -tlnp | grep 7999` — port must be free (or be the old
+     cdn-proxy; see update prompt for the rename procedure).
+   - `mkdir -p /home/SERVICE_USER/projects/asset-slugpost /var/cache/asset-slugpost`
+   - `chown -R SERVICE_USER:SERVICE_USER` both dirs; cache dir mode 755.
+   - No other server packages needed (static binary, no DB, no TLS —
+     TLS terminates at Cloudflare in front of https://cdn.slugpost.com).
+3. Write the server .env (mode 600, owned by SERVICE_USER) from the
+   source .env.example:
+   ```
+   WASABI_ACCESS_KEY=...
+   WASABI_SECRET_KEY=...
+   WASABI_BUCKET=...
+   WASABI_REGION=ap-southeast-1
+   WASABI_ENDPOINT=https://s3.ap-southeast-1.wasabisys.com
+   CACHE_DIR=/var/cache/asset-slugpost
+   CDN_URL=https://cdn.slugpost.com
+   ```
+   The binary log.Fatal-exits without WASABI_BUCKET. CDN_URL is kept
+   for reference/tooling — the binary does not read it.
+4. Cross-compile LOCALLY (never on the server):
+   ```
+   cd SOURCE_LOCAL
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o asset-slugpost .
+   file asset-slugpost   # ELF x86-64, statically linked
+   md5sum asset-slugpost
+   scp asset-slugpost USER@SERVER_IP:/home/SERVICE_USER/projects/asset-slugpost/asset-slugpost
+   ssh USER@SERVER_IP 'md5sum /home/SERVICE_USER/projects/asset-slugpost/asset-slugpost; chmod 755 /home/SERVICE_USER/projects/asset-slugpost/asset-slugpost'
+   ```
+   Sync the rest of the source (main.go, go.mod, go.sum, README,
+   .env.example, asset-slugpost.service) to the app dir so the server
+   checkout matches SOURCE_LOCAL — but NEVER overwrite the server .env
+   from step 3.
+5. Install the unit (verbatim; adjust the three paths if SERVICE_USER
+   or the app dir differ) as /etc/systemd/system/asset-slugpost.service:
+   ```
+   [Unit]
+   Description=SlugPost asset service — Wasabi cache via Go Fiber
+   After=network.target
+
+   [Service]
+   Type=simple
+   User=maulana
+   Group=maulana
+   WorkingDirectory=/home/maulana/projects/asset-slugpost
+   ExecStart=/home/maulana/projects/asset-slugpost/asset-slugpost
+   EnvironmentFile=/home/maulana/projects/asset-slugpost/.env
+   Restart=always
+   RestartSec=5
+   StandardOutput=journal
+   StandardError=journal
+   SyslogIdentifier=asset-slugpost
+   PrivateTmp=true
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   Then: `sudo systemctl daemon-reload && sudo systemctl enable --now asset-slugpost`
+6. Verify:
+   - `systemctl is-active asset-slugpost` → active
+   - `curl http://localhost:7999/health` → `OK`
+   - `curl -o /dev/null -w "%{http_code}" http://localhost:7999/<known-object>` → 200
+   - Same object via `https://cdn.slugpost.com/<known-object>` → 200
+     (point the CDN hostname at this origin first if not done yet)
+   - `journalctl -u asset-slugpost -n 10` clean, no fatal env errors
+7. Firewall: the service listens on 0.0.0.0:7999. The intended public
+   path is Cloudflare (cdn.slugpost.com). Restrict origin 7999 to
+   Cloudflare IP ranges with ufw, mirroring how slugpost-rust's 80/443
+   are locked down — never leave the origin port quietly world-open.
+8. Tell me the source commit, `go version`, binary md5 (local ==
+   server), and health-check results. Future updates use
+   prompts/update-systemd-asset.txt.

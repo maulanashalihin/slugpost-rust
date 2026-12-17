@@ -1,0 +1,101 @@
+# Routine update — asset-slugpost (Wasabi cache proxy) on systemd
+#
+# For the asset service renamed from `cdn-proxy` on 2026-12-17. It is the
+# read-only Go/Fiber proxy in front of the Wasabi bucket that slugpost-rust
+# uploads to: GET /health -> "OK", every other route is served from the
+# local cache dir or fetched from Wasabi (path-style, signed) and cached.
+# Public hostname: https://cdn.slugpost.com -> origin :7999.
+#
+# Paste this file to your AI agent after pushing source changes.
+# The agent reads connection details from ./deploy.env (gitignored);
+# defaults below match the current server (root.slugpost.com).
+
+Update my asset-slugpost service. Read ./deploy.env for SSH details.
+
+Key facts (learned the hard way — do not improvise around these):
+- The binary is cross-compiled LOCALLY with Go
+  (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`), never built on the server.
+  The server intentionally has NO Go toolchain.
+- A running binary cannot be overwritten ("Text file busy"): STOP the
+  service BEFORE `cp`, START after.
+- Listen addr is HARDCODED `:7999` in main.go (`addr := ":7999"`) — there
+  is no PORT env. Changing the port means editing source + rebuild.
+- Runtime layout (do not change casually):
+  - App dir:    /home/maulana/projects/asset-slugpost (source+binary+.env)
+  - Cache dir:  /var/cache/asset-slugpost (CACHE_DIR in .env; regenerable)
+  - Unit:       /etc/systemd/system/asset-slugpost.service
+                (User=maulana, SyslogIdentifier=asset-slugpost)
+  - Old name:   cdn-proxy (unit backup kept at
+                /etc/systemd/system/cdn-proxy.service.bak.pre-rename)
+- .env keys the binary actually reads: WASABI_BUCKET (log.Fatal if empty),
+  WASABI_ACCESS_KEY, WASABI_SECRET_KEY, WASABI_ENDPOINT, WASABI_REGION
+  (default ap-southeast-1), CACHE_DIR (default ./cache). CDN_URL is kept
+  in .env for reference only — the binary ignores it.
+- Source of truth is the git repo in ~/projects/asset-slugpost ON THE
+  SERVER. Builds happen from a local mirror at ~/Project/asset-slugpost.
+  If the mirror is missing or behind, sync it down first:
+  `rsync -az --exclude asset-slugpost --exclude cache/ --exclude .env
+  maulana@root.slugpost.com/projects/asset-slugpost/ ~/Project/asset-slugpost/`
+
+Steps:
+1. SSH into the server. Verify the service is currently active
+   (`systemctl is-active asset-slugpost`). Record the local source
+   commit (`git -C ~/Project/asset-slugpost rev-parse --short HEAD`)
+   and `go version` for the report.
+2. BACKUP CONFIG FIRST (the service is stateless; cache is regenerable,
+   but .env + unit are the only irreplaceable config):
+   ```
+   TS=$(date +%F-%H%M); D=/var/backups/asset-slugpost-pre-$TS
+   sudo mkdir -p $D
+   sudo cp /home/maulana/projects/asset-slugpost/.env $D/env
+   sudo cp /etc/systemd/system/asset-slugpost.service $D/
+   ls -la $D
+   ```
+   Keep the last 3 config backups; delete older `asset-slugpost-pre-*`.
+3. Cross-compile LOCALLY from the source mirror:
+   ```
+   cd ~/Project/asset-slugpost
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o asset-slugpost .
+   file asset-slugpost   # must say ELF x86-64, statically linked
+   md5sum asset-slugpost
+   ```
+   Record the md5. From here on: no rebuild until after the upload.
+4. Upload + install (server). ORDER MATTERS — stop first.
+   Upload the binary ALONE first and verify its hash server-side
+   immediately (a multi-file scp once silently skipped the binary
+   while reporting success):
+   ```
+   scp asset-slugpost <ssh>:/tmp/asset-slugpost-server
+   ssh <ssh> 'md5sum /tmp/asset-slugpost-server'   # must match step 3
+   ```
+   Then on the server (stop first, keep the running binary for instant
+   rollback BEFORE overwriting it):
+   ```
+   sudo systemctl stop asset-slugpost
+   sudo cp /home/maulana/projects/asset-slugpost/asset-slugpost /home/maulana/projects/asset-slugpost/asset-slugpost.prev
+   sudo cp /tmp/asset-slugpost-server /home/maulana/projects/asset-slugpost/asset-slugpost
+   sudo chmod 755 /home/maulana/projects/asset-slugpost/asset-slugpost
+   sudo systemctl start asset-slugpost
+   ```
+   Also rsync any source-only changes (main.go, go.mod, unit copy) to
+   ~/projects/asset-slugpost so the server checkout never drifts from
+   the mirror — but NEVER overwrite the server .env.
+5. Wait 3s, verify:
+   - `systemctl is-active asset-slugpost` → active
+   - `ss -tlnp | grep 7999` shows process named `asset-slugpost`
+   - `curl http://localhost:7999/health` → `OK` (HTTP 200)
+   - `journalctl -u asset-slugpost -n 10` shows a clean boot line
+     (`asset-slugpost starting on :7999 (bucket=..., cache=...)`),
+     no `WASABI_BUCKET not set` or panic
+   - Spot-check one real asset: `curl -o /dev/null -w "%{http_code}"
+     http://localhost:7999/<known-object-path>` → 200, and the same
+     object via `https://cdn.slugpost.com/<known-object-path>` → 200.
+     (Second request should be a cache HIT — fast, no re-fetch.)
+6. If anything fails: `sudo cp
+   /home/maulana/projects/asset-slugpost/asset-slugpost.prev
+   /home/maulana/projects/asset-slugpost/asset-slugpost && sudo
+   systemctl start asset-slugpost` revives the previous version in
+   seconds. If .env got damaged, restore it from the step-2 backup
+   (keep ownership maulana:maulana, mode 600) and restart.
+7. Tell me the source commit hash, the `go version` output, the
+   matching md5s, health-check results, and the config backup kept.
