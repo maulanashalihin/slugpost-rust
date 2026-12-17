@@ -94,6 +94,8 @@ async fn main() {
         public_dir: "./web/public".to_string(),
         blog_dir: "./blog".to_string(),
         publish_limit: middleware::publish_limit::PublishLimit::new(),
+        upload_limit: middleware::upload_limit::UploadLimit::new(),
+        decode_semaphore: Arc::new(tokio::sync::Semaphore::new(1)),
         started_at: std::time::Instant::now(),
     };
     // Async mail queue (drains jobs.mail in the background, adaptive poll).

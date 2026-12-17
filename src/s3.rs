@@ -1,12 +1,20 @@
 //! Minimal S3-compatible client (Wasabi) with hand-rolled SigV4.
-//! Covers exactly what v2's S3Service does: server-side PUT (public-read),
-//! GET (media proxy), DELETE, presigned PUT (1h), HeadBucket health.
+//! Covers exactly what the media handlers need: server-side PUT
+//! (public-read), GET (media proxy), DELETE. There is deliberately NO
+//! presigned-URL surface: a client-held PUT bypasses server-side
+//! re-encoding, dimension limits, and quota accounting entirely.
 //! No AWS SDK — two small crates (hmac, sha2, hex) instead.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
 use crate::config::Config;
+
+/// Hard ceiling for objects the /media proxy will load into memory.
+/// Everything legitimate is a ≤1200px re-encoded JPEG (far below this);
+/// anything bigger is by definition not one of ours (e.g. planted via
+/// the removed presigned-URL endpoint) and must never be buffered.
+pub const MAX_SERVE_BYTES: u64 = 5 * 1024 * 1024;
 
 pub struct S3 {
     access: String,
@@ -40,14 +48,6 @@ impl S3 {
             endpoint,
             host,
         })
-    }
-
-    pub fn bucket(&self) -> &str {
-        &self.bucket
-    }
-
-    pub fn endpoint(&self) -> &str {
-        &self.endpoint
     }
 
     /// Path-style object URL: {endpoint}/{bucket}/{key} (key encoded).
@@ -170,52 +170,6 @@ impl S3 {
         Ok(())
     }
 
-    /// Presigned PUT URL valid 1h (direct browser upload). Objects stay
-    /// private; canonical access is the /media/* proxy (deviation from v2
-    /// noted in handler/media.rs).
-    pub fn presign_put(&self, key: &str, expires_secs: u64) -> Result<(String, String), String> {
-        let key = key.trim_start_matches('/').to_string();
-        let dt = utc_now();
-        let scope = format!("{}/{}/s3/aws4_request", dt.0, self.region);
-        let credential = format!("{}/{}", self.access, scope);
-        let headers = vec![("host".to_string(), self.host.clone())];
-        let query = format!(
-            "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={}&X-Amz-Date={}&X-Amz-Expires={}&X-Amz-SignedHeaders=host",
-            encode(&credential),
-            dt.1,
-            expires_secs
-        );
-        let uri_path = format!("/{}/{}", self.bucket, encode_key(&key));
-        let sig = self.sign("PUT", &uri_path, &query, &headers, "UNSIGNED-PAYLOAD", &dt);
-        Ok((format!("{}?{}&X-Amz-Signature={sig}", self.object_url(&key), query), key))
-    }
-
-    /// HeadBucket health check.
-    pub async fn head_bucket(&self) -> Result<(), String> {
-        let payload_hash = hex::encode(Sha256::digest(b""));
-        let dt = utc_now();
-        let uri_path = format!("/{}", self.bucket);
-        let headers = vec![
-            ("host".to_string(), self.host.clone()),
-            ("x-amz-content-sha256".to_string(), payload_hash.clone()),
-            ("x-amz-date".to_string(), dt.1.clone()),
-        ];
-        let scope = format!("{}/{}/s3/aws4_request", dt.0, self.region);
-        let sig = self.sign("HEAD", &uri_path, "", &headers, &payload_hash, &dt);
-        let auth = self.auth_header(&sig, "host;x-amz-content-sha256;x-amz-date", &scope);
-        let resp = Self::client()
-            .head(format!("{}/{}", self.endpoint, self.bucket))
-            .header("Authorization", auth)
-            .header("x-amz-content-sha256", payload_hash)
-            .header("x-amz-date", dt.1)
-            .send()
-            .await
-            .map_err(|e| format!("head bucket: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(format!("head bucket: HTTP {}", resp.status().as_u16()));
-        }
-        Ok(())
-    }
 }
 
 async fn try_keys(s: &S3, key: &str, auth: &str, payload_hash: &str, amzdate: &str) -> Result<(Vec<u8>, String), String> {
@@ -235,6 +189,13 @@ async fn try_keys(s: &S3, key: &str, auth: &str, payload_hash: &str, amzdate: &s
         if !resp.status().is_success() {
             return Err(format!("get object: HTTP {}", resp.status().as_u16()));
         }
+        // Reject by declared length BEFORE buffering a single byte: the
+        // proxy loads the whole object into RAM, so an oversized object
+        // (planted before presigning was removed) must never reach the
+        // body read below.
+        if resp.content_length().is_some_and(|n| n > MAX_SERVE_BYTES) {
+            return Err("object too large".to_string());
+        }
         let ct = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -242,6 +203,10 @@ async fn try_keys(s: &S3, key: &str, auth: &str, payload_hash: &str, amzdate: &s
             .unwrap_or("application/octet-stream")
             .to_string();
         let bytes = resp.bytes().await.map_err(|e| format!("get object: {e}"))?.to_vec();
+        // Length-less (chunked) responses: same ceiling after the read.
+        if bytes.len() as u64 > MAX_SERVE_BYTES {
+            return Err("object too large".to_string());
+        }
         return Ok((bytes, ct));
     }
     Err("get object: HTTP 404".to_string())
@@ -362,16 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn utc_format_and_presign_shape() {
+    fn utc_format() {
         let (d, dt) = utc_now();
         assert_eq!(d.len(), 8);
         assert!(dt.ends_with('Z') && dt.len() == 16);
+        // Object keys with spaces must percent-encode in URLs.
         let s3 = test_s3();
-        let (url, key) = s3.presign_put("assets/photo 1.png", 3600).unwrap();
-        assert!(url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"), "{url}");
-        assert!(url.contains("X-Amz-Expires=3600"), "{url}");
-        assert!(url.contains("X-Amz-Signature="), "{url}");
-        assert!(url.contains("photo%201.png"), "{url}");
-        assert_eq!(key, "assets/photo 1.png");
+        assert!(s3.object_url("assets/photo 1.png").contains("photo%201.png"));
+        assert_eq!(MAX_SERVE_BYTES, 5 * 1024 * 1024);
     }
 }

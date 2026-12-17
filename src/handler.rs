@@ -40,6 +40,10 @@ pub struct AppState {
     pub blog_dir: String,
     /// Two-tier publish limiter (5/hr anon per IP, 50/hr auth per user).
     pub publish_limit: mw::publish_limit::PublishLimit,
+    /// Per-user media upload limiter (login-only writes; see media.rs).
+    pub upload_limit: mw::upload_limit::UploadLimit,
+    /// Single-flight gate for image decode/re-encode (CPU/memory bound).
+    pub decode_semaphore: Arc<tokio::sync::Semaphore>,
     /// Boot time for /healthz uptime. Zero-ish in tests (Instant::now at setup).
     pub started_at: std::time::Instant,
 }
@@ -82,6 +86,8 @@ impl AppState {
                 public_dir: tmp_public.to_str().unwrap().to_string(),
                 blog_dir: tmp_blog.to_str().unwrap().to_string(),
                 publish_limit: mw::publish_limit::PublishLimit::new(),
+                upload_limit: mw::upload_limit::UploadLimit::new(),
+                decode_semaphore: Arc::new(tokio::sync::Semaphore::new(1)),
                 started_at: std::time::Instant::now(),
             },
             dir,

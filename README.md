@@ -74,6 +74,8 @@ Same names as the Go app (`.env` files are interchangeable):
 | `CF_API_TOKEN` / `CF_ACCOUNT_ID` | — | Cloudflare Email Service |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Google OAuth (both or none; unset = button hidden) |
 | `WASABI_*` | — | media storage: `ACCESS_KEY`/`SECRET_KEY`/`BUCKET`/`REGION`/`ENDPOINT` (region defaults `ap-southeast-1`) |
+| `ASSET_MAX_COUNT_PER_USER` / `ASSET_MAX_BYTES_PER_USER` | `250` / `150 MiB` | per-user media quota incl. thumbnails (post-process sizes); `0` = unlimited |
+| `ASSET_UPLOAD_RATE_PER_MINUTE` | `10` | per-user upload starts/min; `0` = unlimited |
 | `SLOW_QUERY_MS` | `0` | log DB queries slower than this (ms); 0 = off |
 | `DB_POOL_SIZE` | `0` | SQLite read pool; 0 = auto (one connection per CPU) |
 | `ENABLE_JSON_API` | `false` | JSON on list pages when `Accept: application/json` |

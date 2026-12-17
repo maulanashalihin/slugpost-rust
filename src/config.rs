@@ -73,6 +73,12 @@ pub struct Config {
     pub wasabi_bucket: String,
     pub wasabi_region: String,
     pub wasabi_endpoint: String,
+    /// Per-user media quota (assets + thumbnails, post-process sizes).
+    /// 0 = unlimited for that dimension. Admins bypass both dimensions.
+    pub asset_max_count_per_user: i64,
+    pub asset_max_bytes_per_user: i64,
+    /// Per-user upload rate (starts per minute). 0 = unlimited.
+    pub asset_upload_rate_per_minute: u32,
     /// Service-to-service token for /api/v1/moderation/* (never user-based).
     /// Empty = moderation API disabled (503, mirrors v2).
     pub moderation_api_token: String,
@@ -183,6 +189,9 @@ impl Config {
             wasabi_bucket: get("WASABI_BUCKET", ""),
             wasabi_region: get("WASABI_REGION", "ap-southeast-1"),
             wasabi_endpoint: get("WASABI_ENDPOINT", ""),
+            asset_max_count_per_user: get_int("ASSET_MAX_COUNT_PER_USER", 250),
+            asset_max_bytes_per_user: get_int("ASSET_MAX_BYTES_PER_USER", 150 * 1024 * 1024),
+            asset_upload_rate_per_minute: get_int("ASSET_UPLOAD_RATE_PER_MINUTE", 10).max(0) as u32,
             moderation_api_token: get("MODERATION_API_TOKEN", ""),
             openrouter_api_key: env::var("OPENROUTER_API")
                 .ok()
@@ -401,6 +410,9 @@ mod tests {
             wasabi_bucket: "".into(),
             wasabi_region: "ap-southeast-1".into(),
             wasabi_endpoint: "".into(),
+            asset_max_count_per_user: 250,
+            asset_max_bytes_per_user: 150 * 1024 * 1024,
+            asset_upload_rate_per_minute: 10,
             moderation_api_token: "".into(),
             openrouter_api_key: "".into(),
             openrouter_model: "respan/span-02".into(),
