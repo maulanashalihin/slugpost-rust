@@ -31,6 +31,7 @@ migrations/        # rusqlite_migration: 00001_name.sql, one table per file, one
 web/assets/       # sources, edited: input.css + app.js (ESM ok, vendor via relative import) + theme.js (sync pre-paint, never bundled) + editor-*.ts (CodeMirror, bundled) + package.json (npm deps for bundling)
 web/static/       # build outputs, committed: app.css (via `just css`) + app.js + theme.js (via `just js`) + favicon.svg + hashed copies + manifest.json (release-only, gitignored)
 web/templates/    # *.stpl: layout + pages + _list partials (sailfish, compiled)
+blog/             # markdown posts served at /blog (one .md per post; front matter title/date/description; synced at deploy, stripped by scaffolder)
 tools/new          # `slugpost-new` app scaffolder (install time only)
 tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/css/js, pure Rust, cross-platform)
 tools/backup       # `just backup`: VACUUM INTO snapshot + gzip + prune + S3 hint (see litestream.example.yml)

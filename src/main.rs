@@ -92,6 +92,7 @@ async fn main() {
         mail: mail::new_sender(&cfg).into(),
         static_dir: "./web/static".to_string(),
         public_dir: "./web/public".to_string(),
+        blog_dir: "./blog".to_string(),
         publish_limit: middleware::publish_limit::PublishLimit::new(),
         started_at: std::time::Instant::now(),
     };

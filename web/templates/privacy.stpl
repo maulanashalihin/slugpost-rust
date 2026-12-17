@@ -222,6 +222,7 @@
 					</a>
 					<nav>
 						<a href="/about" class="nav-secondary">About</a>
+						<a href="/blog" class="nav-secondary">Blog</a>
 						<a href="/terms" class="nav-secondary">Terms</a>
 						<a href="/privacy" class="nav-secondary">Privacy</a>
 						<a href="/docs" class="nav-secondary">API Docs</a>
@@ -378,6 +379,7 @@
 				<div class="container">
 					<div class="links">
 						<a href="/about">About</a>
+						<a href="/blog">Blog</a>
 						<a href="/terms">Terms of Service</a>
 						<a href="/privacy">Privacy Policy</a>
 						<a href="/docs">API Docs</a>

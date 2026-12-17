@@ -75,10 +75,11 @@ Steps:
    scp target/x86_64-unknown-linux-gnu/release/slugpost-rust <ssh>:/tmp/slugpost-rust-server
    ssh <ssh> 'md5sum /tmp/slugpost-rust-server'   # must match step 3
    ```
-   Then sync the WHOLE static + public dirs (never single files):
+   Then sync the WHOLE static + public + blog dirs (never single files):
    ```
    rsync -az web/static/ <ssh>:/tmp/slugpost-web-static/
    rsync -az web/public/ <ssh>:/tmp/slugpost-web-public/
+   rsync -az blog/ <ssh>:/tmp/slugpost-blog/
    ```
    then on the server (stop first, and keep the running binary for
    instant rollback BEFORE overwriting it):
@@ -88,8 +89,9 @@ Steps:
    sudo cp /tmp/slugpost-rust-server /opt/slugpost-rust/server
    sudo cp -r /tmp/slugpost-web-static/. /opt/slugpost-rust/web/static/
    sudo cp -r /tmp/slugpost-web-public/. /opt/slugpost-rust/web/public/
+   sudo mkdir -p /opt/slugpost-rust/blog && sudo cp -r /tmp/slugpost-blog/. /opt/slugpost-rust/blog/
    sudo chown slugpost-rust:slugpost-rust /opt/slugpost-rust/server /opt/slugpost-rust/server.prev
-   sudo chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust/web/static /opt/slugpost-rust/web/public
+   sudo chown -R slugpost-rust:slugpost-rust /opt/slugpost-rust/web/static /opt/slugpost-rust/web/public /opt/slugpost-rust/blog
    sudo chmod 755 /opt/slugpost-rust/server
    sudo systemctl start slugpost-rust
    ```

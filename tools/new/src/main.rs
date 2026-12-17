@@ -161,6 +161,7 @@ fn strip_template_outputs(root: &Path) {
         ".slugpost",
         "data",
         "backups",
+        "blog", // this site's own posts, not template content
         "target",
         "tools/new", // the installer is one-time, not part of scaffolded apps
         ".tools",

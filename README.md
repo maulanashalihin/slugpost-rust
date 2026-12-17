@@ -102,6 +102,7 @@ src/handler/       # one file per domain: posts, domains, media, seo, api, ai, s
 src/middleware/    # flash, session, csrf, security, ratelimit, requestid, recover, domain gate
 src/auth|cookies|mail|validate|assets|templates|s3|jobs|audit|markdown|invariants
 migrations/        # 0000N_name.sql, one table per file, embedded in the binary
+blog/              # markdown posts served at /blog (one .md per post)
 web/assets/        # sources: input.css, app.js, theme.js, page scripts, editor-*.ts (bundled)
 web/static/        # build outputs (committed): app.css, app.js, theme.js, edit.js, html_editor.js, visual_builder.js
 web/public/        # hand-placed images served as-is via /public (og-image, thumbnails)

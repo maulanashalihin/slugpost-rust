@@ -2,6 +2,7 @@ pub mod admin;
 pub mod ai;
 pub mod api;
 pub mod auth;
+pub mod blog;
 pub mod domains;
 pub mod errors;
 pub mod media;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub static_dir: String,
     /// Hand-placed images served as-is via /public (og-image, thumbnails).
     pub public_dir: String,
+    /// Markdown blog posts (blog/*.md) rendered at /blog.
+    pub blog_dir: String,
     /// Two-tier publish limiter (5/hr anon per IP, 50/hr auth per user).
     pub publish_limit: mw::publish_limit::PublishLimit,
     /// Boot time for /healthz uptime. Zero-ish in tests (Instant::now at setup).
@@ -63,6 +66,13 @@ impl AppState {
         let tmp_public = dir.path().join("public");
         std::fs::create_dir_all(&tmp_public).unwrap();
         std::fs::write(tmp_public.join("slugpost-icon-new-48.png"), "x").unwrap();
+        let tmp_blog = dir.path().join("blog");
+        std::fs::create_dir_all(&tmp_blog).unwrap();
+        std::fs::write(
+            tmp_blog.join("sample-post.md"),
+            "---\ntitle: Sample Post\ndate: 2026-12-17\ndescription: A sample post.\n---\n# Hello Blog\n\nSample body.\n",
+        )
+        .unwrap();
         (
             Self {
                 pool,
@@ -70,6 +80,7 @@ impl AppState {
                 mail,
                 static_dir: tmp_static.to_str().unwrap().to_string(),
                 public_dir: tmp_public.to_str().unwrap().to_string(),
+                blog_dir: tmp_blog.to_str().unwrap().to_string(),
                 publish_limit: mw::publish_limit::PublishLimit::new(),
                 started_at: std::time::Instant::now(),
             },
@@ -174,6 +185,7 @@ pub fn router(state: AppState) -> Router {
         .merge(admin_router)
         .merge(errors::routes())
         .merge(pages::routes())
+        .merge(blog::routes())
         .merge(domains::routes())
         .merge(media::routes())
         .merge(seo::routes())
