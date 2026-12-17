@@ -35,6 +35,7 @@ blog/             # markdown posts served at /blog (one .md per post; front matt
 tools/new          # `slugpost-new` app scaffolder (install time only)
 tools/dev          # dev lifecycle manager (background/status/logs/stop/reset/css/js, pure Rust, cross-platform)
 tools/backup       # `just backup`: VACUUM INTO snapshot + gzip + prune + S3 hint (see litestream.example.yml)
+tools/blog-thumbs.py # deploy-time blog thumbnails: python3 + Pillow renders web/public/blog-thumbs/<slug>.jpg (1200x630) from blog/*.md front matter; step 3 of prompts/update-systemd.txt, outputs commit + sync with web/public
 justfile           # thin wrapper: just <cmd> -> cargo run -p slugpost-dev -- <cmd>
 ```
 

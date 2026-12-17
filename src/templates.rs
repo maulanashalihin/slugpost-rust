@@ -183,6 +183,11 @@ pub struct BlogCard {
     pub description: String,
     pub category: String,
     pub has_category: bool,
+    /// Build-time thumbnail (`/public/blog-thumbs/<slug>.jpg`, generated
+    /// by tools/blog-thumbs.py at deploy). Empty when not generated —
+    /// cards then render text-only, never a broken <img>.
+    pub thumb: String,
+    pub has_thumb: bool,
     pub reading_mins: usize,
 }
 
@@ -204,6 +209,9 @@ pub struct BlogPostT {
     pub description: String,
     pub category: String,
     pub has_category: bool,
+    /// Same build-time thumbnail as BlogCard (hero image when present).
+    pub thumb: String,
+    pub has_thumb: bool,
     pub reading_mins: usize,
     pub has_next: bool,
     pub next_slug: String,

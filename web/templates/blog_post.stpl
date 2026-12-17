@@ -1,3 +1,12 @@
+<% if has_thumb { %><meta property="og:image" content="<%= thumb %>"/>
+<meta property="og:image:type" content="image/jpeg"/>
+<% } else { %><meta property="og:image" content="/public/og-image.webp"/>
+<meta property="og:image:type" content="image/webp"/>
+<% } %><meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:title" content="<%= title %>"/>
+<meta property="og:description" content="<%= description %>"/>
+<meta property="og:type" content="article"/>
 <style>
 <%= code_css %>
 html.dark {

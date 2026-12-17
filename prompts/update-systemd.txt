@@ -28,6 +28,13 @@ Key facts (learned the hard way — do not improvise around these):
   cleans them). So the release build must be the LAST local build step
   before upload. If you run any test/clippy after it, rebuild release
   again — and re-verify the manifest exists before uploading.
+- Blog thumbnails are build artifacts, Astro-style: ONE
+  `web/public/blog-thumbs/<slug>.jpg` (1200x630) per `blog/*.md` post,
+  generated from front matter by `tools/blog-thumbs.py` (step 3, FIRST,
+  before the cross-compile). They are committed to git like the other
+  web/public images and travel inside the whole-dir `web/public/` sync —
+  no separate upload step. The handler checks file existence per
+  request: a missing thumb renders text-only cards (never a broken img).
 
 Steps:
 1. SSH into the server. Verify the service is currently active
@@ -43,7 +50,17 @@ Steps:
    ```
    Keep max 3 pre-update backups; delete the oldest in the same cycle:
    `ls -1t /var/backups/slugpost-rust-pre-* | tail -n +4 | xargs -r rm -f`.
-3. Cross-compile LOCALLY with huacnlee/cargo (repo root): `cargo -V` must
+3. Generate blog thumbnails FIRST (before the cross-compile):
+   ```
+   python3 tools/blog-thumbs.py
+   ```
+   Renders one 1200x630 JPEG per `blog/*.md` post into
+   `web/public/blog-thumbs/<slug>.jpg` from front matter, and prunes
+   thumbs of deleted posts. Requires Pillow — if the import fails, STOP
+   and run `python3 -m pip install pillow`, then re-run; never skip
+   silently. Verify counts match: `ls blog/*.md | wc -l` ==
+   `ls web/public/blog-thumbs/*.jpg | wc -l`.
+   Cross-compile LOCALLY with huacnlee/cargo (repo root): `cargo -V` must
    show `huacnlee/cargo` (one-time setup is in prompts/deploy-systemd.txt
    step 1). Generate the zig wrappers if missing
    (`sh tools/zigwrap/setup.sh` — they live in gitignored

@@ -1,3 +1,11 @@
+<% if has_featured && featured.has_thumb { %><meta property="og:image" content="<%= featured.thumb %>"/>
+<meta property="og:image:type" content="image/jpeg"/>
+<% } else { %><meta property="og:image" content="/public/og-image.webp"/>
+<meta property="og:image:type" content="image/webp"/>
+<% } %><meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:title" content="Blog — SlugPost"/>
+<meta property="og:type" content="website"/>
 <main>
 <section class="border-b border-neutral-200 dark:border-white/[0.06] bg-neutral-50 dark:bg-neutral-900/30">
 <div class="mx-auto max-w-3xl px-4 sm:px-6 pt-12 pb-10 sm:pt-16 sm:pb-14">

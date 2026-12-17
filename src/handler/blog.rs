@@ -13,6 +13,8 @@ use axum::{
     routing::get,
 };
 
+use std::path::Path as FsPath;
+
 use super::{AppState, Ctx};
 use crate::{markdown, templates};
 
@@ -66,7 +68,20 @@ fn format_date(date: &str) -> String {
     format!("{} {} {}", d.trim_start_matches('0'), MONTHS[m - 1], y)
 }
 
-fn to_card(p: &PostMeta) -> templates::BlogCard {
+/// Build-time thumbnail for a post, if the deploy generated one
+/// (`tools/blog-thumbs.py` → `web/public/blog-thumbs/<slug>.jpg`).
+/// Missing file = text-only card/article, never a broken image.
+fn thumb_for(public_dir: &str, slug: &str) -> (String, bool) {
+    let path = FsPath::new(public_dir).join("blog-thumbs").join(format!("{slug}.jpg"));
+    if path.is_file() {
+        (format!("/public/blog-thumbs/{slug}.jpg"), true)
+    } else {
+        (String::new(), false)
+    }
+}
+
+fn to_card(p: &PostMeta, public_dir: &str) -> templates::BlogCard {
+    let (thumb, has_thumb) = thumb_for(public_dir, &p.slug);
     templates::BlogCard {
         slug: p.slug.clone(),
         title: p.title.clone(),
@@ -75,6 +90,8 @@ fn to_card(p: &PostMeta) -> templates::BlogCard {
         description: p.description.clone(),
         category: p.category.clone(),
         has_category: !p.category.is_empty(),
+        thumb,
+        has_thumb,
         reading_mins: p.reading_mins,
     }
 }
@@ -186,14 +203,14 @@ async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
     // the accidental hero; the pin makes the choice editorial.
     let pick = all.iter().position(|p| p.featured).or(Some(0)).filter(|&i| i < all.len());
     let (featured, has_featured) = match pick {
-        Some(i) => (to_card(&all[i]), true),
+        Some(i) => (to_card(&all[i], &s.public_dir), true),
         None => (templates::BlogCard::default(), false),
     };
     let rest: Vec<templates::BlogCard> = all
         .iter()
         .enumerate()
         .filter(|(i, _)| Some(*i) != pick)
-        .map(|(_, p)| to_card(p))
+        .map(|(_, p)| to_card(p, &s.public_dir))
         .collect();
     let has_posts = !rest.is_empty();
     let body = templates::slug_page_with_title(
@@ -218,6 +235,7 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
     let m = meta_of(&slug, &meta, body);
     let listed = list_posts(&s.blog_dir);
     let next = listed.iter().position(|p| p.slug == slug).and_then(|i| listed.get(i + 1));
+    let (thumb, has_thumb) = thumb_for(&s.public_dir, &slug);
     let frag = templates::s(templates::BlogPostT {
         title: m.title.clone(),
         date: m.date.clone(),
@@ -225,6 +243,8 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         description: m.description.clone(),
         category: m.category.clone(),
         has_category: !m.category.is_empty(),
+        thumb,
+        has_thumb,
         reading_mins: m.reading_mins,
         has_next: next.is_some(),
         next_slug: next.map(|p| p.slug.clone()).unwrap_or_default(),
@@ -282,6 +302,30 @@ mod tests {
         // Both non-pinned posts still appear exactly once in the rest.
         assert_eq!(b.matches("Aardvark").count(), 1);
         assert_eq!(b.matches("Sample Post").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn thumbnail_is_og_image_only() {
+        let mut t = testsupport::T::new(true);
+        // Fresh public dir: no generated thumb -> generic og image.
+        let (s, b) = t.get("/blog/sample-post").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(!b.contains("blog-thumbs"), "no thumb expected before generation");
+        assert!(b.contains("content=\"/public/og-image.webp\""), "default og image expected");
+        // Simulate deploy-time generation (tools/blog-thumbs.py output).
+        // The thumb is share-only: og:image meta, never a visible <img>.
+        let dir = std::path::Path::new(&t.state.public_dir).join("blog-thumbs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("sample-post.jpg"), b"fake-jpeg").unwrap();
+        let (s, b) = t.get("/blog").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""), "index og:image thumb missing");
+        assert!(!b.contains("<img src=\"/public/blog-thumbs"), "thumb must not render visibly on index");
+        let (s, b) = t.get("/blog/sample-post").await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""), "article og:image thumb missing");
+        assert!(b.contains("content=\"image/jpeg\""), "og:image type must follow the thumb");
+        assert!(!b.contains("<img src=\"/public/blog-thumbs"), "thumb must not render as a visible hero");
     }
 
     #[tokio::test]
