@@ -676,7 +676,16 @@ async fn llm_chat_completions(
         .unwrap_or("application/json")
         .to_string();
     if want_stream {
-        let body = axum::body::Body::from_stream(resp.bytes_stream());
+        // Keepalive comments during upstream silence (long reasoning
+        // before the first token) so proxies/edge idle timeouts do
+        // not cut the stream. Only when the upstream actually speaks
+        // SSE: inserting comments into a JSON body would corrupt it.
+        let is_sse = ct.to_ascii_lowercase().contains("text/event-stream");
+        let body = if is_sse {
+            axum::body::Body::from_stream(PassthroughHeartbeat::new(resp.bytes_stream()))
+        } else {
+            axum::body::Body::from_stream(resp.bytes_stream())
+        };
         return (status, [(header::CONTENT_TYPE, ct)], body).into_response();
     }
     let text = resp.text().await.unwrap_or_default();
@@ -685,6 +694,61 @@ async fn llm_chat_completions(
 
 /// Emit an SSE comment frame after this much downstream silence.
 const REWRITE_HEARTBEAT: Duration = Duration::from_secs(15);
+
+/// Raw SSE passthrough with keepalive comments during upstream
+/// silence. Comments are only inserted at a line boundary (stream
+/// start or just after '\n') so a chunk that split a `data:` line
+/// is never corrupted.
+struct PassthroughHeartbeat {
+    inner: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>>,
+    idle: Pin<Box<tokio::time::Sleep>>,
+    at_line_start: bool,
+}
+
+impl PassthroughHeartbeat {
+    fn new<S>(inner: S) -> Self
+    where
+        S: Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send + 'static,
+    {
+        Self {
+            inner: Box::pin(inner),
+            idle: Box::pin(tokio::time::sleep(REWRITE_HEARTBEAT)),
+            at_line_start: true,
+        }
+    }
+
+    fn arm_idle(&mut self) {
+        self.idle.as_mut().reset(tokio::time::Instant::now() + REWRITE_HEARTBEAT);
+    }
+}
+
+impl Stream for PassthroughHeartbeat {
+    type Item = Result<bytes::Bytes, reqwest::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match self.inner.as_mut().poll_next(cx) {
+            Poll::Ready(Some(Ok(chunk))) => {
+                if !chunk.is_empty() {
+                    self.at_line_start = chunk.last() == Some(&b'\n');
+                }
+                self.arm_idle();
+                Poll::Ready(Some(Ok(chunk)))
+            }
+            other => {
+                if matches!(other, Poll::Pending) && self.idle.as_mut().poll(cx).is_ready() {
+                    self.arm_idle();
+                    if self.at_line_start {
+                        return Poll::Ready(Some(Ok(bytes::Bytes::from_static(b": keepalive\n\n"))));
+                    }
+                    // Mid-line: a comment here would corrupt the split
+                    // data line; wait for the next chunk boundary.
+                    return Poll::Pending;
+                }
+                other
+            }
+        }
+    }
+}
 
 /// Normalized SSE frames we emit: `{"delta":"…"}`, `{"error":"…"}`, `[DONE]`.
 struct RewriteStream {
@@ -1031,6 +1095,31 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Ready(Some(Ok(_)))));
         // Re-armed (15s): quiet again until the next interval.
+        assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
+    }
+
+    #[tokio::test]
+    async fn passthrough_heartbeat_when_idle() {
+        use std::pin::Pin;
+        use std::task::{Context, Poll};
+        use std::time::Duration;
+
+        use futures_core::Stream as _;
+
+        use super::PassthroughHeartbeat;
+
+        // Silent upstream at a line boundary: emit one keepalive
+        // comment, then stay quiet until the next interval.
+        let mut stream = PassthroughHeartbeat::new(NeverStream);
+        stream.idle.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(20));
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        match Pin::new(&mut stream).poll_next(&mut cx) {
+            Poll::Ready(Some(Ok(bytes))) => assert_eq!(&bytes[..], b": keepalive\n\n"),
+            other => panic!("expected keepalive comment, got {other:?}"),
+        }
         assert!(matches!(Pin::new(&mut stream).poll_next(&mut cx), Poll::Pending));
     }
 

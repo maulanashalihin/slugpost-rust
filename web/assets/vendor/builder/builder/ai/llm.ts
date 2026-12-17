@@ -153,25 +153,115 @@ async function openai(a: CompleteArgs): Promise<Completion> {
     }
   }
   const p = a.provider
-  const json = await post(
-    endpoint(p, a.key),
-    authHeaders(p, a.key),
-    {
-      model: a.model,
-      messages,
-      ...(p.id === 'openai' ? { max_completion_tokens: a.maxTokens ?? 4096 } : { max_tokens: a.maxTokens ?? 4096 }),
-      ...(a.tools?.length ? { tools: a.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
-    },
-    a.signal,
-  )
-  const choice = (json.choices as { message?: { content?: string | null; tool_calls?: { id?: string; function: { name: string; arguments: unknown } }[] } }[] | undefined)?.[0]
-  const msg = choice?.message
-  const usage = json.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined
-  return {
-    text: typeof msg?.content === 'string' ? msg.content : '',
-    calls: (msg?.tool_calls ?? []).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}${i}`, name: c.function.name, input: parseArgs(c.function.arguments) })),
-    usage: { input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0 },
+  // Streaming: server keepalives ride through as SSE comments during
+  // long upstream reasoning, and text lands progressively instead of
+  // one buffered res.text() at the end.
+  const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content
+  let res: Response
+  try {
+    res = await fetch(endpoint(p, a.key), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(csrf ? { 'x-csrf-token': csrf } : {}), ...authHeaders(p, a.key) },
+      body: JSON.stringify({
+        model: a.model,
+        messages,
+        ...(p.id === 'openai' ? { max_completion_tokens: a.maxTokens ?? 4096 } : { max_tokens: a.maxTokens ?? 4096 }),
+        ...(a.tools?.length ? { tools: a.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+        stream: true,
+      }),
+      signal: a.signal,
+    })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new LlmError(`Could not reach the provider (${(e as Error).message}). Check your connection, address, or CORS settings.`)
   }
+  if (!res.ok) {
+    const raw = await res.text().catch(() => '')
+    let json: Record<string, unknown> = {}
+    try {
+      json = raw ? JSON.parse(raw) : {}
+    } catch {
+      /* non-JSON error page */
+    }
+    const err = json.error as { message?: string } | string | undefined
+    const msg =
+      (typeof err === 'string' ? err : err?.message) ??
+      (typeof json.detail === 'string' ? json.detail : undefined) ??
+      (Array.isArray(json) ? (json[0] as { error?: { message?: string } })?.error?.message : undefined) ??
+      raw.slice(0, 300)
+    const hint = res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(msg)) ? ' Check your API key.' : res.status === 404 ? ' The model name or address may be wrong.' : res.status === 429 ? ' You hit a rate or quota limit.' : ''
+    throw new LlmError(`${res.status}: ${(msg || res.statusText).replace(/\.\s*$/, '')}.${hint}`, res.status)
+  }
+  const ct = res.headers.get('content-type') || ''
+  if (!res.body || !ct.includes('text/event-stream')) {
+    // Provider ignored stream:true and answered with one JSON body.
+    const raw = await res.text()
+    const json = raw ? JSON.parse(raw) : {}
+    const choice = (json.choices as { message?: { content?: string | null; tool_calls?: { id?: string; function: { name: string; arguments: unknown } }[] } }[] | undefined)?.[0]
+    const msg = choice?.message
+    const usage = json.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined
+    return {
+      text: typeof msg?.content === 'string' ? msg.content : '',
+      calls: (msg?.tool_calls ?? []).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}${i}`, name: c.function.name, input: parseArgs(c.function.arguments) })),
+      usage: { input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0 },
+    }
+  }
+  let text = ''
+  const toolAcc = new Map<number, { id: string; name: string; args: string }>()
+  let usage = { input: 0, output: 0 }
+  const handleLine = (line: string) => {
+    const t = line.trim()
+    if (!t.startsWith('data:')) return // keepalive comments and blank lines
+    const payload = t.slice(5).trim()
+    if (payload === '[DONE]') return
+    let ev: Record<string, any>
+    try {
+      ev = JSON.parse(payload)
+    } catch {
+      return
+    }
+    if (ev.error) {
+      const m = typeof ev.error === 'string' ? ev.error : ev.error?.message || 'provider stream error'
+      throw new LlmError(`${res.status}: ${m}`)
+    }
+    const delta = ev.choices?.[0]?.delta
+    if (delta) {
+      if (typeof delta.content === 'string') text += delta.content
+      if (Array.isArray(delta.tool_calls)) {
+        for (const tc of delta.tool_calls) {
+          const idx = typeof tc.index === 'number' ? tc.index : 0
+          const cur = toolAcc.get(idx) ?? { id: '', name: '', args: '' }
+          if (tc.id) cur.id = tc.id
+          if (tc.function?.name) cur.name += tc.function.name
+          if (tc.function?.arguments) cur.args += tc.function.arguments
+          toolAcc.set(idx, cur)
+        }
+      }
+    }
+    if (ev.usage) usage = { input: ev.usage.prompt_tokens ?? usage.input, output: ev.usage.completion_tokens ?? usage.output }
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      const lines = buf.split('\n')
+      buf = lines.pop() || ''
+      for (const line of lines) handleLine(line)
+    }
+    if (buf.trim()) handleLine(buf)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    if (e instanceof LlmError) throw e
+    throw new LlmError(`Stream interrupted (${(e as Error).message}).`)
+  }
+  const calls = [...toolAcc.entries()]
+    .sort((x, y) => x[0] - y[0])
+    .map(([, tc], i) => ({ id: tc.id || `call_${Date.now().toString(36)}_${i}`, name: tc.name, input: parseArgs(tc.args) }))
+  return { text, calls, usage }
 }
 
 export function complete(a: CompleteArgs): Promise<Completion> {
