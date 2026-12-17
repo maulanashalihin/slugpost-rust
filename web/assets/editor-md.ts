@@ -4,7 +4,7 @@
 // a single file, so CodeMirror resolves to ONE module instance.
 // Plain external file: no import map, no CSP hash dance.
 import { basicSetup } from "codemirror";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -91,6 +91,8 @@ function injectHljs() {
 	let previewAbort: AbortController | null = null;
 	let aiAbort: AbortController | null = null;
 	let aiUndoTimer: ReturnType<typeof setTimeout> | null = null;
+	let aiUndoSnapshot: string | null = null;
+	let aiUndoFrom = 0;
 	const wrapBox = new Compartment();
 	const themeBox = new Compartment();
 
@@ -295,9 +297,9 @@ function injectHljs() {
 			}
 			if (!view) return;
 			// Scope: an active selection edits just that range; otherwise
-			// the whole document. The snapshot guards the apply at the
-			// end: if the user typed while waiting, the result is
-			// discarded with a notice instead of clobbering their edits.
+			// the whole document. The stream is live-applied as it
+			// arrives (editor readonly meanwhile); the snapshot backs
+			// the undo toast.
 			const sel = view.state.selection.main;
 			const snapshot = view.state.doc.toString();
 			// Empty selection = whole document (range 0..length).
@@ -311,6 +313,37 @@ function injectHljs() {
 				const ctrl = new AbortController();
 				aiAbort = ctrl;
 				let acc = "";
+				let appliedLen = 0;
+				let started = false;
+				let curTo = to;
+				let diverged = false;
+				let rafPending = false;
+				aiUndoSnapshot = snapshot;
+				aiUndoFrom = from;
+				view.contentDOM.contentEditable = "false";
+				const renderLive = () => {
+					if (rafPending) return;
+					rafPending = true;
+					requestAnimationFrame(() => {
+						rafPending = false;
+						if (!view) return;
+						const appliedText = started ? acc.slice(0, appliedLen) : snapshot.slice(from, to);
+						const expected = snapshot.slice(0, from) + appliedText + snapshot.slice(to);
+						if (view.state.doc.toString() !== expected) {
+							diverged = true;
+							ctrl.abort();
+							return;
+						}
+						view.dispatch({
+							changes: { from, to: curTo, insert: acc },
+							selection: { anchor: from + acc.length },
+							annotations: Transaction.addToHistory.of(false),
+						});
+						appliedLen = acc.length;
+						curTo = from + acc.length;
+						started = true;
+					});
+				};
 				let failed = false;
 				let aborted = false;
 				try {
@@ -348,7 +381,7 @@ function injectHljs() {
 								try {
 									const ev = JSON.parse(payload);
 									if (ev.delta) {
-										acc += ev.delta as string;
+										acc += ev.delta as string; renderLive();
 									} else if (ev.error) {
 										this.error = String(ev.error);
 										failed = true;
@@ -364,7 +397,7 @@ function injectHljs() {
 						try {
 							const ev = JSON.parse(buf.trim().slice(6));
 							if (ev.delta) {
-								acc += ev.delta as string;
+								acc += ev.delta as string; renderLive();
 							} else if (ev.error) {
 								this.error = String(ev.error);
 								failed = true;
@@ -382,25 +415,31 @@ function injectHljs() {
 				}
 				if (aiAbort === ctrl) aiAbort = null;
 				this.aiLoading = false;
-				// Apply once, as a single transaction, only on a clean
-				// stream. Streaming straight into the document left
-				// partial text behind on Stop/error and flooded undo
-				// history with one step per chunk.
-				let applied = false;
-				if (!aborted && !failed) {
-					if (!acc) {
-						this.error = "AI returned no text. Please try again.";
-					} else if (!view) {
-						// Editor went away mid-request; drop the result.
-					} else if (view.state.doc.toString() !== snapshot) {
-						this.error = "The document changed while AI was working, so the result was not applied. Submit again to apply it.";
-					} else {
+				// Live-apply kept whatever streamed in (partial shown
+				// on Stop/error too); the undo toast restores the
+				// snapshot. Flush any tail the last frame missed.
+				if (view) view.contentDOM.contentEditable = "true";
+				if (!diverged && view && acc.length > appliedLen) {
+					const expectedFinal = started ? snapshot.slice(0, from) + acc.slice(0, appliedLen) + snapshot.slice(to) : snapshot;
+					if (view.state.doc.toString() === expectedFinal) {
 						view.dispatch({
-							changes: { from, to, insert: acc },
+							changes: { from, to: curTo, insert: acc },
 							selection: { anchor: from + acc.length },
+							annotations: Transaction.addToHistory.of(false),
 						});
-						applied = true;
+						appliedLen = acc.length;
+						curTo = from + acc.length;
+						started = true;
+					} else {
+						diverged = true;
 					}
+				}
+				if (diverged) {
+					this.error = "The document changed while AI was streaming, so live apply stopped. Your edits are kept.";
+				}
+				let applied = appliedLen > 0;
+				if (!applied && !acc && !aborted && !failed && !diverged) {
+					this.error = "AI returned no text. Please try again.";
 				}
 				if (applied) {
 					this.showAiUndo = true;
@@ -414,7 +453,14 @@ function injectHljs() {
 			}
 		},
 		undoAiEdit() {
-			if (view) {
+			if (view && aiUndoSnapshot !== null) {
+				view.dispatch({
+					changes: { from: 0, to: view.state.doc.length, insert: aiUndoSnapshot },
+					selection: { anchor: aiUndoFrom },
+				});
+				aiUndoSnapshot = null;
+				view.focus();
+			} else if (view) {
 				undo(view);
 				view.focus();
 			}

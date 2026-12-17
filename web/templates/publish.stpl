@@ -54,7 +54,7 @@ HTML</button>
 <span class="hidden sm:inline">AI</span>
 </button>
 </div>
-<textarea id="content" x-model="content" @input="contentInput" rows="14" :placeholder="format === 'markdown' ? mdPlaceholder : htmlPlaceholder" class="w-full px-4 py-3 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-sm text-neutral-900 dark:text-neutral-100 font-mono resize-y focus:outline-none focus:border-slugpost-500 focus:ring-2 focus:ring-slugpost-500/20 transition-all placeholder:text-neutral-400 dark:placeholder:text-neutral-600"></textarea>
+<textarea id="content" x-model="content" :readonly="aiLoading" @input="contentInput" rows="14" :placeholder="format === 'markdown' ? mdPlaceholder : htmlPlaceholder" class="w-full px-4 py-3 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-sm text-neutral-900 dark:text-neutral-100 font-mono resize-y focus:outline-none focus:border-slugpost-500 focus:ring-2 focus:ring-slugpost-500/20 transition-all placeholder:text-neutral-400 dark:placeholder:text-neutral-600"></textarea>
 <p class="text-xs text-neutral-500 dark:text-neutral-500 mt-2" x-text="format === 'markdown' ? 'Supports full markdown — code blocks, tables, images.' : 'Paste raw HTML. Need a landing page? Build it visually after publishing.'"></p>
 </div>
 <% if show_domains { %><div>
@@ -156,7 +156,7 @@ HTML</button>
 </div>
 <div x-show="aiLoading" x-cloak class="fixed top-4 right-4 z-[101] flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-lg">
 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin text-slugpost-600 dark:text-slugpost-400"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-<span class="text-xs font-medium text-neutral-700 dark:text-neutral-300">Editing…</span>
+<span class="text-xs font-medium text-neutral-700 dark:text-neutral-300">Writing… · <span x-text="aiChars"></span> chars</span>
 <button type="button" @click="stopAi()" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/25 text-[11px] font-medium transition-colors">Stop</button>
 </div>
 <div x-show="showAiUndo" x-cloak @click="undoAiEdit()" @keydown.enter="undoAiEdit()" role="button" tabindex="0" title="Undo the AI edit" class="fixed top-4 right-4 z-[101] flex items-center gap-2 px-3 py-2 rounded-xl bg-slugpost-600 text-white shadow-lg cursor-pointer hover:bg-slugpost-700 transition-colors">

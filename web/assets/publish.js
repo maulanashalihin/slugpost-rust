@@ -40,6 +40,7 @@ window.publishForm = function () {
 		aiInstruction: '',
 		aiScopeChars: 0,
 		aiLoading: false,
+		aiChars: 0,
 		showAiUndo: false,
 		aiStyleId: '',
 		// Style cards for HTML generation: compact, original summaries of
@@ -250,6 +251,39 @@ window.publishForm = function () {
 			var ctrl = new AbortController();
 			aiAbort = ctrl;
 			var acc = '';
+			var appliedLen = 0;
+			var started = false;
+			var diverged = false;
+			var rafPending = false;
+			this.aiChars = 0;
+			// Live-apply: streamed text lands in the textarea as it
+			// arrives (rAF-coalesced) instead of one buffered apply
+			// at the end. If the content diverges from what we last
+			// rendered (external edit), stop applying — textarea is
+			// readonly while loading, so this is just a safety net.
+			var renderLive = function () {
+				if (rafPending) return;
+				rafPending = true;
+				requestAnimationFrame(function () {
+					rafPending = false;
+					var expected = started ? snapshot.slice(0, from) + acc.slice(0, appliedLen) + snapshot.slice(to) : snapshot;
+					if (self.content !== expected) {
+						diverged = true;
+						ctrl.abort();
+						return;
+					}
+					self.content = snapshot.slice(0, from) + acc + snapshot.slice(to);
+					appliedLen = acc.length;
+					started = true;
+					self.aiChars = acc.length;
+					var ta = document.getElementById('content');
+					if (ta && document.activeElement === ta) {
+						var pos = from + acc.length;
+						ta.scrollTop = ta.scrollHeight;
+						try { ta.setSelectionRange(pos, pos); } catch (e) {}
+					}
+				});
+			};
 			var failed = false;
 			var aborted = false;
 			try {
@@ -287,7 +321,7 @@ window.publishForm = function () {
 							if (payload === '[DONE]') continue;
 							try {
 								var ev = JSON.parse(payload);
-								if (ev.delta) acc += ev.delta;
+								if (ev.delta) { acc += ev.delta; renderLive(); }
 								else if (ev.error) {
 									self.error = String(ev.error);
 									failed = true;
@@ -299,7 +333,7 @@ window.publishForm = function () {
 				if (buf.trim().startsWith('data: ')) {
 					try {
 						var tail = JSON.parse(buf.trim().slice(6));
-						if (tail.delta) acc += tail.delta;
+						if (tail.delta) { acc += tail.delta; renderLive(); }
 						else if (tail.error) {
 							self.error = String(tail.error);
 							failed = true;
@@ -315,19 +349,29 @@ window.publishForm = function () {
 			}
 			if (aiAbort === ctrl) aiAbort = null;
 			this.aiLoading = false;
-			var applied = false;
-			if (!aborted && !failed) {
-				if (!acc) {
-					this.error = 'AI returned no text. Please try again.';
-				} else if (this.content !== snapshot) {
-					this.error = 'The content changed while AI was working, so the result was not applied. Submit again to apply it.';
-				} else {
-					aiUndoSnapshot = snapshot;
+			// Flush any tail the last animation frame missed, then
+			// keep whatever was live-applied (partial included) with
+			// the undo toast as the safety net.
+			if (!diverged && acc.length > appliedLen) {
+				var expectedFinal = started ? snapshot.slice(0, from) + acc.slice(0, appliedLen) + snapshot.slice(to) : snapshot;
+				if (this.content === expectedFinal) {
 					this.content = snapshot.slice(0, from) + acc + snapshot.slice(to);
-					applied = true;
-					this.focusContent(from + acc.length);
+					appliedLen = acc.length;
+				} else {
+					diverged = true;
 				}
 			}
+			if (diverged) {
+				this.error = 'The content changed while AI was streaming, so live apply stopped. Your edits are kept.';
+			}
+			var applied = appliedLen > 0;
+			if (applied) {
+				aiUndoSnapshot = snapshot;
+				this.focusContent(from + appliedLen);
+			} else if (!failed && !aborted && !diverged) {
+				this.error = 'AI returned no text. Please try again.';
+			}
+			this.aiChars = acc.length;
 			if (applied) {
 				this.showAiUndo = true;
 				if (aiUndoTimer) clearTimeout(aiUndoTimer);
