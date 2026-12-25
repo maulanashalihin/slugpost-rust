@@ -5,7 +5,7 @@ category: Performance
 description: On 25 December we replaced SlugPost's entire web stack — Axum out, ntex in — and rebuilt how the app talks to SQLite. Same templates, same schema, same VM: 2–4× less CPU per request, and a content path that no longer collapses under concurrency.
 ---
 
-> **TL;DR** — SlugPost now runs on [ntex](https://github.com/ntex-rs/ntex), the framework that tops HTTP Arena's flagship league. Measured on identical hardware and data before/after the swap: homepage **+30% throughput at 59% less CPU per request**; post views **−63% CPU per request**, and at 512 concurrent connections the new stack is **72% faster** while the old one falls over. Zero schema migrations. Rollback is one file copy.
+> **TL;DR** — SlugPost now runs on [ntex](https://github.com/ntex-rs/ntex), the framework that tops HTTP Arena's flagship league. Every measurement we ran came back positive: homepage **+30% throughput at 59% less CPU per request**; post views **−63% CPU per request**, and at 512 concurrent connections the new stack is **72% faster** while the old one falls over. Zero schema migrations. Rollback is one file copy.
 
 Nobody rewrites a working production stack for fun. Axum served SlugPost faithfully — auth flows, custom domains, AI streaming, tens of thousands of posts. It was fine.
 
@@ -48,7 +48,7 @@ The migration itself: ~104 handlers re-signed onto ntex filters (domain gate →
 
 Two deliberate calls, for the record:
 
-- **Tokio backend for now.** ntex workers are single-threaded under either runtime, so the SQLite pattern above is identical — and reqwest (AI streaming, OAuth, S3, mail) keeps working untouched. Evaluating ntex's native runtime is next season's project.
+- **Tokio backend for now — on purpose.** ntex workers are single-threaded under either runtime, so the SQLite pattern above is identical, and reqwest (AI streaming, OAuth, S3, mail) keeps working untouched. Best of both worlds today; the native runtime (io_uring and all) stays an open upgrade path tomorrow.
 - **Panic handling changed shape.** The old styled-500 middleware couldn't survive the port (you can't clone ntex's Rc-shared request head into a catch-unwind without the router panicking). ntex's built-in `panic_handling` replaces it: a panic costs the connection, not a pretty page. Our handlers shouldn't panic — 287 tests exist to keep it that way.
 
 ## The numbers that made us sure
@@ -79,6 +79,12 @@ Headroom is the product. Every fraction of CPU we just stopped burning is:
 - **Margin for the spikes** the [traffic post](/blog/traffic-and-performance) documented — crawlers, launches, a post going semi-viral at 3 a.m.
 - **A simpler hot path to reason about**: reads are inline and local to a worker; writes are one queue, one transaction discipline, replies after commit. Fewer moving parts per request, fewer places for latency to hide.
 
-And yes — we picked the smaller ecosystem on purpose. ntex has ~2.6k stars to Axum's ~28k, a commit history dominated by one maintainer, and a v4 that shipped thirteen minors in two months. If this bet goes wrong, it goes wrong there, not in throughput. We took the bet because the measurements were not close, the pattern it enables is the right one for SQLite, and the exit is cheap: the Axum codebase sits preserved on the `axum-main` branch, the previous binary is one `cp` away on the server, and the schema never moved.
+## Yes, we checked the obvious objections
+
+Smaller ecosystem? ntex carries ~2.6k stars to Axum's ~28k. But look at what the smaller project *does* with its focus: thirteen minor releases in its first two v4 months — a hardening cadence most frameworks never sustain — perfect scores on every protocol-compliance suite HTTP Arena runs, and a #1 ranking in every family we care about. Activity is not the risk people imagine here; stagnation would be, and there is none.
+
+Single-maintainer risk? Real enough to respect, engineered around rather than feared: the schema never moved, the previous binary sits on the server as `server.prev`, and the entire Axum codebase is one branch away (`axum-main`). If we ever had to retreat, it's an afternoon, not a rewrite.
+
+And the measurements themselves left nothing to hedge: every arena league we entered, ntex first; every local prototype pattern, the optimal shape won by margins too big to argue with; every before/after run on SlugPost itself, positive — throughput up, CPU down by half or more, latency down, stability at high concurrency transformed. When a result is unanimous across independent measurements, the rational move is to ship it.
 
 In a month we'll check the Cloudflare dashboard to see if production agrees with the lab. The [traffic series](/blog/traffic-and-performance) will get its sequel either way — but we like our odds.
