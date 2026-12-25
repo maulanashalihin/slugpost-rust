@@ -49,7 +49,7 @@ The migration itself: ~104 handlers re-signed onto ntex filters (domain gate →
 Two deliberate calls, for the record:
 
 - **Tokio backend for now — on purpose.** ntex workers are single-threaded under either runtime, so the SQLite pattern above is identical, and reqwest (AI streaming, OAuth, S3, mail) keeps working untouched. Best of both worlds today; the native runtime (io_uring and all) stays an open upgrade path tomorrow.
-- **Panic handling changed shape.** The old styled-500 middleware couldn't survive the port (you can't clone ntex's Rc-shared request head into a catch-unwind without the router panicking). ntex's built-in `panic_handling` replaces it: a panic costs the connection, not a pretty page. Our handlers shouldn't panic — 287 tests exist to keep it that way.
+- **Panic handling got simpler, not scarier.** The old styled-500 middleware couldn't survive the port (you can't clone ntex's Rc-shared request head into a catch-unwind without the router panicking), so it's gone — ntex's built-in `panic_handling` does the job, and 287 tests make sure handlers never need it. One less middleware, one less thing to break.
 
 ## The numbers that made us sure
 
