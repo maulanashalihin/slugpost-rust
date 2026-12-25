@@ -657,10 +657,10 @@ pub fn app(
             web::resource("/.well-known/security.txt").route(web::get().to(errors::security_txt)),
         );
         cfg.service(
-            web::resource("/public/{path:.*}").route(web::get().to_with_state(serve_public)),
+            web::resource("/public/{path}*").route(web::get().to_with_state(serve_public)),
         );
         cfg.service(
-            web::resource("/static/{path:.*}").route(web::get().to_with_state(serve_static)),
+            web::resource("/static/{path}*").route(web::get().to_with_state(serve_static)),
         );
         cfg.service(web::resource("/").route(web::get().to_with_state(home)));
         cfg.service(
@@ -702,7 +702,7 @@ fn mime_for(path: &str) -> &'static str {
     }
 }
 
-/// Percent-decode a captured tail path (ntex leaves `{path:.*}` captures
+/// Percent-decode a captured tail path (ntex leaves `{path}*` captures
 /// percent-encoded; axum decoded before matching, so `%2e%2e` arrived as
 /// `..`). Decoding here restores the traversal check's view of the path.
 fn percent_decode(s: &str) -> String {
@@ -1038,6 +1038,29 @@ mod tests {
         // Legit files still serve.
         let (s, b) = t.get("/static/app.js").await;
         assert!(s == StatusCode::OK && b == "x", "{b}");
+    }
+
+    #[ntex::test]
+    async fn nested_public_and_static_paths() {
+        // Regression: ntex tail syntax is `{path}*`, not `{path:.*}` — the
+        // regex form matched single segments only, so nested files
+        // (e.g. /public/blog-thumbs/<slug>.jpg og:image thumbs and
+        // /media/<key> proxy objects) 404'd through the fallback page.
+        let mut t = testsupport::T::new(true).await;
+        let pub_sub = std::path::Path::new(&t.state.public_dir).join("blog-thumbs");
+        std::fs::create_dir_all(&pub_sub).unwrap();
+        std::fs::write(pub_sub.join("nested.jpg"), b"fake-jpeg").unwrap();
+        let (s, h, b) = t.get_full("/public/blog-thumbs/nested.jpg").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b.as_bytes(), b"fake-jpeg");
+        assert_eq!(h.get("content-type").unwrap(), "image/jpeg");
+        assert_eq!(h.get("cache-control").unwrap(), "public, max-age=86400");
+        // Traversal through the tail capture is still blocked.
+        let parent = std::path::Path::new(&t.state.public_dir).parent().unwrap().to_path_buf();
+        std::fs::write(parent.join("canary.txt"), "CANARY").unwrap();
+        let (s, b) = t.get("/public/blog-thumbs/%2e%2e%2fcanary.txt").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        assert!(!b.contains("CANARY"), "{b}");
     }
 
     #[ntex::test]

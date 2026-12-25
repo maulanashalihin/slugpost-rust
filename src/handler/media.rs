@@ -28,7 +28,7 @@ pub fn register(cfg: &mut web::ServiceConfig<WorkerState, ()>) {
         web::resource("/api/upload-thumbnail").route(web::post().to_with_state(upload_thumbnail)),
     );
     cfg.service(web::resource("/api/assets/{id}").route(web::delete().to_with_state(destroy)));
-    cfg.service(web::resource("/media/{key:.*}").route(web::get().to_with_state(proxy)));
+    cfg.service(web::resource("/media/{key}*").route(web::get().to_with_state(proxy)));
 }
 
 fn json_err(status: StatusCode, msg: &str) -> HttpResponse {
