@@ -2,7 +2,8 @@
 #
 # Paste this file to your AI agent after pushing new code to GitHub.
 # The agent reads connection details from ./deploy.env (gitignored).
-# It backs up the DB first, then cross-builds locally + restarts.
+# It backs up the DB only when migrations/ changed since the last deploy
+# or the update itself can lose data, then cross-builds locally + restarts.
 # Expect 1-3 minutes (local cross-compile ~1 min, upload + restart).
 
 Update my slugpost-rust app. Read ./deploy.env for SSH, path, service, port.
@@ -35,21 +36,52 @@ Key facts (learned the hard way — do not improvise around these):
   web/public images and travel inside the whole-dir `web/public/` sync —
   no separate upload step. The handler checks file existence per
   request: a missing thumb renders text-only cards (never a broken img).
+- DB backup is GATED (step 2): a deploy needs a DB snapshot only when
+  it can leave the DB needing a restore — schema changes (migrations
+  run one-way at boot) OR any change that can DELETE or OVERWRITE
+  existing data (purge/retention/cleanup logic, delete handlers, bulk
+  UPDATE/DELETE, backfill/data-fix jobs, storage-object deletion).
+  Plain code/UI/logic deploys roll back via the previous binary
+  (server.prev, step 4) — skipping the ~300MB snapshot churn there is
+  safe. The migrations half of the gate is mechanical: a filename+md5
+  manifest of migrations/*.sql compared against the one recorded on
+  the server by the last verified deploy (refreshed only after step 5
+  passes, so a failed deploy re-triggers a backup next time). The
+  data-loss half is judgment: review the change set being deployed
+  (commits since the last deploy plus uncommitted changes) for any such
+  path — if you cannot confidently say there is none, BACK UP.
 
 Steps:
 1. SSH into the server. Verify the service is currently active
    (`systemctl is-active slugpost-rust`). Rollback = the previous
    binary (step 4 keeps one), not git — record the local commit hash
    (`git rev-parse --short HEAD` on your machine) for the report.
-2. BACKUP FIRST:
-   the app sets a 5s busy timeout, so a live backup is safe.
+2. BACKUP — ONLY IF migrations/ CHANGED since the last verified deploy
+   OR this deploy's changes can lose data:
    ```
-   DB=$(grep DB_PATH /etc/slugpost-rust.env | cut -d= -f2)
-   mkdir -p /var/backups
-   sqlite3 "$DB" ".backup /var/backups/slugpost-rust-pre-$(date +%F-%H%M).db"
+   # local (repo root): one "filename md5" line per file, sorted
+   (cd migrations && for f in *.sql; do printf '%s %s\n' "$f" "$(md5 -q "$f")"; done) > /tmp/migrations-manifest.txt
+   # on Linux use: md5sum "$f" | cut -d' ' -f1
+   # server: manifest recorded at the end of the last successful deploy
+   ssh <ssh> 'cat /opt/slugpost-rust/.migrations.sha'
    ```
-   Keep max 3 pre-update backups; delete the oldest in the same cycle:
-   `ls -1t /var/backups/slugpost-rust-pre-* | tail -n +4 | xargs -r rm -f`.
+   - Manifests IDENTICAL → scan the change set being deployed (commits
+     since the last deploy + uncommitted changes) for data-loss paths:
+     DELETE/UPDATE/REPLACE/DROP bulk writes, purge/retention/cleanup
+     logic, delete handlers, backfill or data-fix jobs, storage-object
+     deletion. None found → skip the backup entirely (state the skip +
+     both results in the report; prune nothing). Any found — or any
+     doubt you cannot resolve by reading the diff → BACKUP FIRST below.
+   - DIFFERENT, or the server file is missing (first deploy under this
+     rule) → BACKUP FIRST:
+     ```
+     DB=$(grep DB_PATH /etc/slugpost-rust.env | cut -d= -f2)
+     mkdir -p /var/backups
+     sqlite3 "$DB" ".backup /var/backups/slugpost-rust-pre-$(date +%F-%H%M).db"
+     ```
+     (the app sets a 5s busy timeout, so a live backup is safe.)
+     Keep max 3 pre-update backups; delete the oldest in the same cycle:
+     `ls -1t /var/backups/slugpost-rust-pre-* | tail -n +4 | xargs -r rm -f`.
 3. Generate blog thumbnails FIRST (before the cross-compile):
    ```
    python3 tools/blog-thumbs.py
@@ -127,6 +159,14 @@ Steps:
      `curl http://127.0.0.1/<url>` → 200 but public still 404 =
      stale edge entry → purge those URLs in Cloudflare dashboard →
      Caching → Purge Cache → Custom Purge).
+   - RECORD MIGRATIONS (only after every check above passes — this is
+     what lets the NEXT deploy skip its backup):
+     ```
+     scp /tmp/migrations-manifest.txt <ssh>:/tmp/migrations.sha
+     ssh <ssh> 'sudo cp /tmp/migrations.sha /opt/slugpost-rust/.migrations.sha && sudo chown slugpost-rust:slugpost-rust /opt/slugpost-rust/.migrations.sha'
+     ```
+     If the deploy failed before this point, the old record stays and
+     the backup simply happens again next cycle (safe, just noisy).
    A `Permission denied` bind on a low port means the unit lost its
    `AmbientCapabilities=CAP_NET_BIND_SERVICE` lines — restore them
    (see deploy prompt step 8), daemon-reload, start again.
@@ -134,7 +174,10 @@ Steps:
    /opt/slugpost-rust/server && sudo systemctl start slugpost-rust`
    revives the previous version in seconds. If the DB is suspect,
    stop, restore the newest pre-update backup over the DB path,
-   start, and report what broke (paste the journal).
+   start, and report what broke (paste the journal). (A DB restore is
+   only possible when step 2 took a backup this cycle — i.e. migrations
+   changed or data-loss paths were present; if it was skipped, binary
+   rollback is the only option and the report must say so.)
    DB-RESTORE + LITESTREAM (do not skip): litestream's LTX position is
    now AHEAD of the file you just put back, so replication will stall
    unless reset:
@@ -151,4 +194,7 @@ Steps:
    if the site is idle).
 7. Tell me the local commit hash, the `cargo -V` output
    (must show `huacnlee/cargo`), the matching md5s, health
-   check results, hashed-asset check results, and backup kept.
+   check results, hashed-asset check results, and backup kept — or,
+   if step 2 skipped it, the manifest comparison AND the data-loss
+   scan that justified skipping ("no migration changes, no data-loss
+   paths").

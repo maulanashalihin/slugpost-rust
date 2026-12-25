@@ -161,7 +161,11 @@ fn questions() -> serde_json::Value {
 /// Fail-closed: missing/unknown shapes return None (post stays pending).
 fn get_choice(v: &serde_json::Value) -> Option<(String, f64)> {
     let choice = v.get("choice")?.as_str()?.trim().to_lowercase();
-    let confidence = v.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
+    let confidence = v
+        .get("confidence")
+        .and_then(|c| c.as_f64())
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
     if choice.is_empty() {
         return None;
     }
@@ -193,7 +197,11 @@ fn parse_second_verdict(text: &str) -> Option<SecondVerdict> {
     if !["approve", "delete", "hold"].contains(&verdict.as_str()) {
         return None;
     }
-    let confidence = v.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
+    let confidence = v
+        .get("confidence")
+        .and_then(|c| c.as_f64())
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
     let category: String = v
         .get("category")
         .and_then(|c| c.as_str())
@@ -201,9 +209,19 @@ fn parse_second_verdict(text: &str) -> Option<SecondVerdict> {
         .chars()
         .take(64)
         .collect();
-    let reason: String =
-        v.get("reason").and_then(|r| r.as_str()).unwrap_or("").chars().take(500).collect();
-    Some(SecondVerdict { verdict, category, confidence, reason })
+    let reason: String = v
+        .get("reason")
+        .and_then(|r| r.as_str())
+        .unwrap_or("")
+        .chars()
+        .take(500)
+        .collect();
+    Some(SecondVerdict {
+        verdict,
+        category,
+        confidence,
+        reason,
+    })
 }
 
 fn second_prompt(p: &db::posts::PostRow) -> String {
@@ -212,8 +230,16 @@ fn second_prompt(p: &db::posts::PostRow) -> String {
         "Title: {}\nFormat: {}\nAuthor: {}\nDomain: {}\nContent:\n{}",
         p.title,
         p.format,
-        if p.author_id.is_some() { "registered user" } else { "anonymous" },
-        if p.domain.is_empty() { "main site" } else { &p.domain },
+        if p.author_id.is_some() {
+            "registered user"
+        } else {
+            "anonymous"
+        },
+        if p.domain.is_empty() {
+            "main site"
+        } else {
+            &p.domain
+        },
         body
     )
 }
@@ -282,7 +308,9 @@ async fn call_decisions(
         return Err(format!("reviewer HTTP {}", resp.status().as_u16()));
     }
     let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    let answers = v.get("answers").ok_or_else(|| "reviewer returned no answers".to_string())?;
+    let answers = v
+        .get("answers")
+        .ok_or_else(|| "reviewer returned no answers".to_string())?;
     let (action, action_confidence) = answers
         .get("action")
         .and_then(get_choice)
@@ -295,7 +323,12 @@ async fn call_decisions(
         .and_then(get_choice)
         .map(|(c, p)| (c.chars().take(64).collect::<String>(), p))
         .unwrap_or(("other".to_string(), 0.0));
-    Ok(Decision { action, action_confidence, category, category_confidence })
+    Ok(Decision {
+        action,
+        action_confidence,
+        category,
+        category_confidence,
+    })
 }
 
 /// Outcome of one post's review (aggregated per tick for the log line).
@@ -325,35 +358,70 @@ async fn review_post(
         Ok(d) => d,
         Err(e) => {
             tracing::warn!("moderation: model call failed: {e}");
-            return PostOutcome { stop: true, ..Default::default() };
+            return PostOutcome {
+                stop: true,
+                ..Default::default()
+            };
         }
     };
     if !["approve", "delete", "hold"].contains(&d.action.as_str()) {
-        tracing::warn!(id = post.id.as_str(), "moderation: unknown action, left pending");
-        return PostOutcome { stop: true, ..Default::default() };
+        tracing::warn!(
+            id = post.id.as_str(),
+            "moderation: unknown action, left pending"
+        );
+        return PostOutcome {
+            stop: true,
+            ..Default::default()
+        };
     }
     if d.action == "delete" && d.action_confidence >= QUARANTINE_CONFIDENCE {
         let (pid, cat, reason) = (post.id.clone(), d.category.clone(), d.reason());
         let pool3 = pool.clone();
-        let ok =
-            db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason))
-                .await
-                .unwrap_or(false);
+        let ok = db::write(&pool3, move |c| {
+            db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason)
+        })
+        .await
+        .unwrap_or(false);
         if ok {
-            audit::log(&rc.db_path, "moderate_quarantine", &post.id, &d.category, "", &d.reason());
-            return PostOutcome { reviewed: true, quarantined: true, delete: 1, ..Default::default() };
+            audit::log(
+                &rc.db_path,
+                "moderate_quarantine",
+                &post.id,
+                &d.category,
+                "",
+                &d.reason(),
+            );
+            return PostOutcome {
+                reviewed: true,
+                quarantined: true,
+                delete: 1,
+                ..Default::default()
+            };
         }
         return PostOutcome::default();
     }
     if d.action == "approve" {
         let pool3 = pool.clone();
         let pid = post.id.clone();
-        let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
-            .await
-            .unwrap_or(false);
+        let ok = db::write(&pool3, move |c| {
+            db::posts::set_verdict(c, &pid, "verified", "", "")
+        })
+        .await
+        .unwrap_or(false);
         if ok {
-            audit::log(&rc.db_path, "moderate_approve", &post.id, &d.category, "", &d.reason());
-            return PostOutcome { reviewed: true, approve: 1, ..Default::default() };
+            audit::log(
+                &rc.db_path,
+                "moderate_approve",
+                &post.id,
+                &d.category,
+                "",
+                &d.reason(),
+            );
+            return PostOutcome {
+                reviewed: true,
+                approve: 1,
+                ..Default::default()
+            };
         }
         return PostOutcome::default();
     }
@@ -374,7 +442,14 @@ async fn review_post(
             .await
             .unwrap_or(false);
             if ok {
-                audit::log(&rc.db_path, "moderate_quarantine", &post.id, &v.category, "2nd", &v.reason);
+                audit::log(
+                    &rc.db_path,
+                    "moderate_quarantine",
+                    &post.id,
+                    &v.category,
+                    "2nd",
+                    &v.reason,
+                );
                 return PostOutcome {
                     reviewed: true,
                     quarantined: true,
@@ -388,12 +463,26 @@ async fn review_post(
         Ok(v) if v.verdict == "approve" => {
             let pool3 = pool.clone();
             let pid = post.id.clone();
-            let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
-                .await
-                .unwrap_or(false);
+            let ok = db::write(&pool3, move |c| {
+                db::posts::set_verdict(c, &pid, "verified", "", "")
+            })
+            .await
+            .unwrap_or(false);
             if ok {
-                audit::log(&rc.db_path, "moderate_approve", &post.id, &v.category, "2nd", &v.reason);
-                return PostOutcome { reviewed: true, approve: 1, second_calls: 1, ..Default::default() };
+                audit::log(
+                    &rc.db_path,
+                    "moderate_approve",
+                    &post.id,
+                    &v.category,
+                    "2nd",
+                    &v.reason,
+                );
+                return PostOutcome {
+                    reviewed: true,
+                    approve: 1,
+                    second_calls: 1,
+                    ..Default::default()
+                };
             }
             PostOutcome::default()
         }
@@ -402,7 +491,8 @@ async fn review_post(
             // then the final policy decides on the latest label.
             match call_chat_brain(client, rc, &rc.oc_third_model.clone(), &prompt).await {
                 Ok(t) if t.verdict == "delete" && t.confidence >= QUARANTINE_CONFIDENCE => {
-                    let (pid, cat, reason) = (post.id.clone(), t.category.clone(), t.reason.clone());
+                    let (pid, cat, reason) =
+                        (post.id.clone(), t.category.clone(), t.reason.clone());
                     let pool3 = pool.clone();
                     let ok = db::write(&pool3, move |c| {
                         db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason)
@@ -410,7 +500,14 @@ async fn review_post(
                     .await
                     .unwrap_or(false);
                     if ok {
-                        audit::log(&rc.db_path, "moderate_quarantine", &post.id, &t.category, "3rd", &t.reason);
+                        audit::log(
+                            &rc.db_path,
+                            "moderate_quarantine",
+                            &post.id,
+                            &t.category,
+                            "3rd",
+                            &t.reason,
+                        );
                         return PostOutcome {
                             reviewed: true,
                             quarantined: true,
@@ -424,12 +521,26 @@ async fn review_post(
                 Ok(t) if t.verdict == "approve" => {
                     let pool3 = pool.clone();
                     let pid = post.id.clone();
-                    let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
-                        .await
-                        .unwrap_or(false);
+                    let ok = db::write(&pool3, move |c| {
+                        db::posts::set_verdict(c, &pid, "verified", "", "")
+                    })
+                    .await
+                    .unwrap_or(false);
                     if ok {
-                        audit::log(&rc.db_path, "moderate_approve", &post.id, &t.category, "3rd", &t.reason);
-                        return PostOutcome { reviewed: true, approve: 1, second_calls: 2, ..Default::default() };
+                        audit::log(
+                            &rc.db_path,
+                            "moderate_approve",
+                            &post.id,
+                            &t.category,
+                            "3rd",
+                            &t.reason,
+                        );
+                        return PostOutcome {
+                            reviewed: true,
+                            approve: 1,
+                            second_calls: 2,
+                            ..Default::default()
+                        };
                     }
                     PostOutcome::default()
                 }
@@ -458,7 +569,8 @@ async fn review_post(
             tracing::warn!("moderation: second brain failed: {e}");
             match call_chat_brain(client, rc, &rc.oc_third_model.clone(), &prompt).await {
                 Ok(t) if t.verdict == "delete" && t.confidence >= QUARANTINE_CONFIDENCE => {
-                    let (pid, cat, reason) = (post.id.clone(), t.category.clone(), t.reason.clone());
+                    let (pid, cat, reason) =
+                        (post.id.clone(), t.category.clone(), t.reason.clone());
                     let pool3 = pool.clone();
                     let ok = db::write(&pool3, move |c| {
                         db::posts::set_verdict(c, &pid, "quarantined", &cat, &reason)
@@ -466,7 +578,14 @@ async fn review_post(
                     .await
                     .unwrap_or(false);
                     if ok {
-                        audit::log(&rc.db_path, "moderate_quarantine", &post.id, &t.category, "3rd", &t.reason);
+                        audit::log(
+                            &rc.db_path,
+                            "moderate_quarantine",
+                            &post.id,
+                            &t.category,
+                            "3rd",
+                            &t.reason,
+                        );
                         return PostOutcome {
                             reviewed: true,
                             quarantined: true,
@@ -480,12 +599,26 @@ async fn review_post(
                 Ok(t) if t.verdict == "approve" => {
                     let pool3 = pool.clone();
                     let pid = post.id.clone();
-                    let ok = db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", ""))
-                        .await
-                        .unwrap_or(false);
+                    let ok = db::write(&pool3, move |c| {
+                        db::posts::set_verdict(c, &pid, "verified", "", "")
+                    })
+                    .await
+                    .unwrap_or(false);
                     if ok {
-                        audit::log(&rc.db_path, "moderate_approve", &post.id, &t.category, "3rd", &t.reason);
-                        return PostOutcome { reviewed: true, approve: 1, second_calls: 2, ..Default::default() };
+                        audit::log(
+                            &rc.db_path,
+                            "moderate_approve",
+                            &post.id,
+                            &t.category,
+                            "3rd",
+                            &t.reason,
+                        );
+                        return PostOutcome {
+                            reviewed: true,
+                            approve: 1,
+                            second_calls: 2,
+                            ..Default::default()
+                        };
                     }
                     PostOutcome::default()
                 }
@@ -550,21 +683,45 @@ async fn auto_resolve(
         .await
         .unwrap_or(false);
         if ok {
-            audit::log(&rc.db_path, "moderate_quarantine", &post.id, category, "auto", &reason);
-            return PostOutcome { reviewed: true, quarantined: true, delete: 1, ..Default::default() };
+            audit::log(
+                &rc.db_path,
+                "moderate_quarantine",
+                &post.id,
+                category,
+                "auto",
+                &reason,
+            );
+            return PostOutcome {
+                reviewed: true,
+                quarantined: true,
+                delete: 1,
+                ..Default::default()
+            };
         }
         return PostOutcome::default();
     }
     let pool3 = pool.clone();
     let pid = post.id.clone();
     let rsn = reason.clone();
-    let ok =
-        db::write(&pool3, move |c| db::posts::set_verdict(c, &pid, "verified", "", &rsn))
-            .await
-            .unwrap_or(false);
+    let ok = db::write(&pool3, move |c| {
+        db::posts::set_verdict(c, &pid, "verified", "", &rsn)
+    })
+    .await
+    .unwrap_or(false);
     if ok {
-        audit::log(&rc.db_path, "moderate_approve", &post.id, category, "auto", &reason);
-        return PostOutcome { reviewed: true, approve: 1, ..Default::default() };
+        audit::log(
+            &rc.db_path,
+            "moderate_approve",
+            &post.id,
+            category,
+            "auto",
+            &reason,
+        );
+        return PostOutcome {
+            reviewed: true,
+            approve: 1,
+            ..Default::default()
+        };
     }
     PostOutcome::default()
 }
@@ -576,9 +733,10 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
         return (0, 0);
     }
     let pool2 = pool.clone();
-    let rows = db::blocking(&pool2, move |c| db::posts::list_pending_moderation(c, limit))
-        .await
-        .unwrap_or_default();
+    let rows = db::query(&pool2.read_conn().unwrap(), move |c| {
+        db::posts::list_pending_moderation(c, limit)
+    })
+    .unwrap_or_default();
     if rows.is_empty() {
         return (0, 0);
     }
@@ -637,7 +795,14 @@ pub async fn review_once(pool: &db::Pool, rc: &ReviewCfg, limit: i64) -> (usize,
         }
     }
     if reviewed > 0 {
-        tracing::info!(reviewed, quarantined, approve = n_approve, delete = n_delete, second = n_second, "moderation tick detail");
+        tracing::info!(
+            reviewed,
+            quarantined,
+            approve = n_approve,
+            delete = n_delete,
+            second = n_second,
+            "moderation tick detail"
+        );
     }
     (reviewed, quarantined)
 }
@@ -650,7 +815,11 @@ pub async fn start(pool: db::Pool, cfg: Arc<Config>) {
         tracing::info!("moderation worker disabled (MODERATE_ENABLE=0 or OPENROUTER_API empty)");
         return;
     }
-    tracing::info!(model = rc.model.as_str(), second = rc.second_enabled(), "moderation worker started");
+    tracing::info!(
+        model = rc.model.as_str(),
+        second = rc.second_enabled(),
+        "moderation worker started"
+    );
     let mut t = tokio::time::interval(Duration::from_secs(TICK_SECS));
     loop {
         t.tick().await;
@@ -778,15 +947,30 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "triple", "")).await.unwrap().unwrap();
-        assert_eq!(got.moderation_status, "verified", "third brain breaks the tie");
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "triple", "")
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            got.moderation_status, "verified",
+            "third brain breaks the tie"
+        );
     }
 
     #[test]
     fn second_verdict_parsing_matrix() {
-        let v = parse_second_verdict(r#"{"verdict":"delete","category":"gambling","confidence":0.99,"reason":"Lottery."}"#).unwrap();
-        assert_eq!((v.verdict.as_str(), v.category.as_str()), ("delete", "gambling"));
-        let v = parse_second_verdict("```json\n{\"verdict\":\" Approve \",\"confidence\":2.0}\n```").unwrap();
+        let v = parse_second_verdict(
+            r#"{"verdict":"delete","category":"gambling","confidence":0.99,"reason":"Lottery."}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (v.verdict.as_str(), v.category.as_str()),
+            ("delete", "gambling")
+        );
+        let v =
+            parse_second_verdict("```json\n{\"verdict\":\" Approve \",\"confidence\":2.0}\n```")
+                .unwrap();
         assert_eq!(v.verdict, "approve");
         assert_eq!(v.confidence, 1.0, "clamped");
         assert!(parse_second_verdict(r#"{"verdict":"nuke"}"#).is_none());
@@ -803,8 +987,15 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "held-post", "")).await.unwrap().unwrap();
-        assert_eq!(got.moderation_status, "verified", "second brain breaks the tie");
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "held-post", "")
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            got.moderation_status, "verified",
+            "second brain breaks the tie"
+        );
     }
 
     #[tokio::test]
@@ -817,9 +1008,16 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
         assert_eq!((n, q), (1, 1));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "held-spam", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "held-spam", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "quarantined");
-        assert_eq!(got.moderation_reason, "Lottery links.", "second brain writes the real sentence");
+        assert_eq!(
+            got.moderation_reason, "Lottery links.",
+            "second brain writes the real sentence"
+        );
     }
 
     #[tokio::test]
@@ -830,9 +1028,17 @@ mod tests {
         let chat = serde_json::json!({"choices": [{"message": {"content": "{\"verdict\":\"hold\",\"category\":\"gambling\",\"confidence\":0.5,\"reason\":\"Needs human.\"}"}}]}).to_string();
         let url = fake_pair(&decisions_body("hold", 0.7, "gambling", 0.6), &chat);
         let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
-        assert_eq!((n, q), (1, 1), "violation label → quarantine, no human needed");
+        assert_eq!(
+            (n, q),
+            (1, 1),
+            "violation label → quarantine, no human needed"
+        );
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "unsure", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "unsure", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "quarantined");
     }
 
@@ -847,17 +1053,28 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_second(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "retry-me", "")).await.unwrap().unwrap();
-        assert_eq!(got.moderation_status, "verified", "no violation signal → approve");
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "retry-me", "")
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            got.moderation_status, "verified",
+            "no violation signal → approve"
+        );
     }
 
     #[test]
     fn choice_parsing_matrix() {
-        let (c, p) = get_choice(&serde_json::json!({"type": "choice", "choice": " Delete ", "confidence": 0.99})).unwrap();
+        let (c, p) = get_choice(
+            &serde_json::json!({"type": "choice", "choice": " Delete ", "confidence": 0.99}),
+        )
+        .unwrap();
         assert_eq!(c, "delete");
         assert!((p - 0.99).abs() < 1e-9);
         // Confidence clamps; empty choice fails closed.
-        let (_, p) = get_choice(&serde_json::json!({"choice": "approve", "confidence": 2.0})).unwrap();
+        let (_, p) =
+            get_choice(&serde_json::json!({"choice": "approve", "confidence": 2.0})).unwrap();
         assert_eq!(p, 1.0, "clamped");
         assert!(get_choice(&serde_json::json!({"choice": "", "confidence": 1.0})).is_none());
         assert!(get_choice(&serde_json::json!({"nope": 1})).is_none());
@@ -870,7 +1087,19 @@ mod tests {
             assert!(q.get(key).is_some(), "questions must have {key}");
         }
         let text = q.to_string();
-        for key in ["approve", "delete", "hold", "gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "casino", "SEO"] {
+        for key in [
+            "approve",
+            "delete",
+            "hold",
+            "gambling",
+            "spam",
+            "fraud",
+            "csam",
+            "drugs_weapons",
+            "malware",
+            "casino",
+            "SEO",
+        ] {
             assert!(text.contains(key), "questions must name {key}");
         }
     }
@@ -909,7 +1138,11 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 1));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "togel-gacor", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "togel-gacor", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "quarantined");
         assert!(!got.is_visible(9999999999));
     }
@@ -923,14 +1156,28 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "clean-post", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "clean-post", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "verified");
         assert!(got.is_visible(9999999999));
     }
 
     #[test]
     fn auto_policy_mapping() {
-        for cat in ["gambling", "spam", "fraud", "csam", "drugs_weapons", "malware", "adult_or_abuse", "template SEO floods", "mass copyright reuploads"] {
+        for cat in [
+            "gambling",
+            "spam",
+            "fraud",
+            "csam",
+            "drugs_weapons",
+            "malware",
+            "adult_or_abuse",
+            "template SEO floods",
+            "mass copyright reuploads",
+        ] {
             assert!(auto_quarantine(cat), "{cat} must quarantine");
         }
         for cat in ["other", "", "unknown"] {
@@ -948,9 +1195,17 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 1));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "maybe-spam", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "maybe-spam", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "quarantined");
-        assert!(got.moderation_reason.starts_with("auto: "), "policy reason: {}", got.moderation_reason);
+        assert!(
+            got.moderation_reason.starts_with("auto: "),
+            "policy reason: {}",
+            got.moderation_reason
+        );
     }
 
     #[tokio::test]
@@ -962,8 +1217,15 @@ mod tests {
         let (n, q) = review_once(&pool, &cfg_for(&url), 10).await;
         assert_eq!((n, q), (1, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "borderline", "")).await.unwrap().unwrap();
-        assert_eq!(got.moderation_status, "verified", "no violation signal → approve, zero manual review");
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "borderline", "")
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            got.moderation_status, "verified",
+            "no violation signal → approve, zero manual review"
+        );
     }
     #[tokio::test]
     async fn held_posts_are_not_rereviewed() {
@@ -976,7 +1238,11 @@ mod tests {
         rc.enabled = true;
         assert_eq!(review_once(&pool, &rc, 10).await, (0, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "old-held", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "old-held", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "held");
     }
 
@@ -989,7 +1255,11 @@ mod tests {
         rc.enabled = false;
         assert_eq!(review_once(&pool, &rc, 10).await, (0, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "untouched", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "untouched", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "pending");
     }
 
@@ -998,10 +1268,15 @@ mod tests {
         let (pool, conn) = db::testutil::test_pool();
         pending_post(&conn, "garbage", "hello");
         drop(conn);
-        let url = fake_gateway_raw(r#"{"answers":{},"usage":{"input_tokens":1,"output_tokens":0}}"#);
+        let url =
+            fake_gateway_raw(r#"{"answers":{},"usage":{"input_tokens":1,"output_tokens":0}}"#);
         assert_eq!(review_once(&pool, &cfg_for(&url), 10).await, (0, 0));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "garbage", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "garbage", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_status, "pending", "fail-closed for a human");
     }
 
@@ -1013,8 +1288,16 @@ mod tests {
         let url = fake_gateway("delete", 0.99, "gambling", 0.91);
         assert_eq!(review_once(&pool, &cfg_for(&url), 10).await, (1, 1));
         let p2 = pool.clone();
-        let got = db::blocking(&p2, |c| db::posts::by_slug(c, "togel-2", "")).await.unwrap().unwrap();
+        let got = db::query(&p2.read_conn().unwrap(), |c| {
+            db::posts::by_slug(c, "togel-2", "")
+        })
+        .unwrap()
+        .unwrap();
         assert_eq!(got.moderation_label, "gambling");
-        assert!(got.moderation_reason.contains("action=delete"), "reason derived: {}", got.moderation_reason);
+        assert!(
+            got.moderation_reason.contains("action=delete"),
+            "reason derived: {}",
+            got.moderation_reason
+        );
     }
 }

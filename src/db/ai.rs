@@ -2,7 +2,7 @@
 //! api_key_enc holds the raw key (v2 parity: never serialized to clients,
 //! surfaced via masked DTOs only). IDs are TEXT ULIDs.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 
 pub struct ProviderRow {
     pub id: String,
@@ -64,9 +64,12 @@ pub fn create(
     is_default: bool,
     max_tokens: i64,
 ) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
+    let tx = conn.savepoint()?;
     if is_default {
-        tx.execute("UPDATE ai_providers SET is_default=0 WHERE user_id=?", params![user_id])?;
+        tx.execute(
+            "UPDATE ai_providers SET is_default=0 WHERE user_id=?",
+            params![user_id],
+        )?;
     }
     tx.execute(
         "INSERT INTO ai_providers(id, user_id, name, driver, base_url, api_key_enc, models_json, default_model, is_default, max_tokens) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -89,9 +92,12 @@ pub fn update(
     is_default: bool,
     max_tokens: i64,
 ) -> rusqlite::Result<bool> {
-    let tx = conn.transaction()?;
+    let tx = conn.savepoint()?;
     if is_default {
-        tx.execute("UPDATE ai_providers SET is_default=0 WHERE user_id=?", params![user_id])?;
+        tx.execute(
+            "UPDATE ai_providers SET is_default=0 WHERE user_id=?",
+            params![user_id],
+        )?;
     }
     let n = if let Some(key) = api_key {
         tx.execute(
@@ -111,24 +117,42 @@ pub fn update(
 /// Owner-only delete. Returns (deleted, was_default).
 pub fn delete_owned(conn: &Connection, id: &str, user_id: i64) -> rusqlite::Result<(bool, bool)> {
     let was_default: Option<i64> = conn
-        .query_row("SELECT is_default FROM ai_providers WHERE id=? AND user_id=?", params![id, user_id], |r| r.get(0))
+        .query_row(
+            "SELECT is_default FROM ai_providers WHERE id=? AND user_id=?",
+            params![id, user_id],
+            |r| r.get(0),
+        )
         .optional()?;
     let Some(d) = was_default else {
         return Ok((false, false));
     };
-    super::exec_cached(conn, "DELETE FROM ai_providers WHERE id=? AND user_id=?", params![id, user_id])?;
+    super::exec_cached(
+        conn,
+        "DELETE FROM ai_providers WHERE id=? AND user_id=?",
+        params![id, user_id],
+    )?;
     Ok((true, d != 0))
 }
 
 /// Mark one provider default (owner-checked). Returns false if missing.
 pub fn set_default(conn: &mut Connection, id: &str, user_id: i64) -> rusqlite::Result<bool> {
-    let tx = conn.transaction()?;
-    let n: i64 = tx.query_row("SELECT COUNT(*) FROM ai_providers WHERE id=? AND user_id=?", params![id, user_id], |r| r.get(0))?;
+    let tx = conn.savepoint()?;
+    let n: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM ai_providers WHERE id=? AND user_id=?",
+        params![id, user_id],
+        |r| r.get(0),
+    )?;
     if n == 0 {
         return Ok(false);
     }
-    tx.execute("UPDATE ai_providers SET is_default=0 WHERE user_id=?", params![user_id])?;
-    tx.execute("UPDATE ai_providers SET is_default=1 WHERE id=? AND user_id=?", params![id, user_id])?;
+    tx.execute(
+        "UPDATE ai_providers SET is_default=0 WHERE user_id=?",
+        params![user_id],
+    )?;
+    tx.execute(
+        "UPDATE ai_providers SET is_default=1 WHERE id=? AND user_id=?",
+        params![id, user_id],
+    )?;
     tx.commit()?;
     Ok(true)
 }
@@ -181,7 +205,7 @@ pub fn record_image_sources(
     query: &str,
     images: &[NewImageSource],
 ) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
+    let tx = conn.savepoint()?;
     for im in images {
         tx.execute(
             "INSERT OR IGNORE INTO ai_image_sources(url, source_url, creator, license_name, license_url, source, width, height, query, user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -192,7 +216,10 @@ pub fn record_image_sources(
 }
 
 /// Provenance rows for the given URLs (any subset may be missing).
-pub fn image_sources_by_urls(conn: &Connection, urls: &[String]) -> rusqlite::Result<Vec<ImageSourceRow>> {
+pub fn image_sources_by_urls(
+    conn: &Connection,
+    urls: &[String],
+) -> rusqlite::Result<Vec<ImageSourceRow>> {
     if urls.is_empty() {
         return Ok(Vec::new());
     }
@@ -216,7 +243,20 @@ mod tests {
     use crate::db::testutil::test_pool;
 
     fn mk(c: &mut Connection, uid: i64, name: &str, def: bool) {
-        create(c, &format!("id-{name}"), uid, name, "openai", "https://x.test/v1", "k", "[\"m\"]", "m", def, 0).unwrap();
+        create(
+            c,
+            &format!("id-{name}"),
+            uid,
+            name,
+            "openai",
+            "https://x.test/v1",
+            "k",
+            "[\"m\"]",
+            "m",
+            def,
+            0,
+        )
+        .unwrap();
     }
 
     #[test]
@@ -228,11 +268,28 @@ mod tests {
         assert_eq!(list_by_user(&c, uid).unwrap().len(), 2);
         // new default clears the old one
         mk(&mut c, uid, "c", true);
-        let defs: Vec<_> = list_by_user(&c, uid).unwrap().into_iter().filter(|p| p.is_default).collect();
+        let defs: Vec<_> = list_by_user(&c, uid)
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.is_default)
+            .collect();
         assert_eq!(defs.len(), 1);
         assert_eq!(defs[0].name, "c");
         // update without key keeps it
-        assert!(update(&mut c, "id-b", uid, "b2", "openai", "https://x.test/v1", None, "[\"m\"]", "m", false, 100).unwrap());
+        assert!(update(
+            &mut c,
+            "id-b",
+            uid,
+            "b2",
+            "openai",
+            "https://x.test/v1",
+            None,
+            "[\"m\"]",
+            "m",
+            false,
+            100
+        )
+        .unwrap());
         assert_eq!(get(&c, "id-b", uid).unwrap().unwrap().api_key, "k");
         // delete the default → caller promotes first remaining
         let (gone, was_def) = delete_owned(&c, "id-c", uid).unwrap();
@@ -256,17 +313,37 @@ mod tests {
             width: 800,
             height: 600,
         };
-        record_image_sources(&mut c, uid, "cats", &[mk("https://img.test/a.jpg"), mk("https://img.test/b.jpg")]).unwrap();
+        record_image_sources(
+            &mut c,
+            uid,
+            "cats",
+            &[mk("https://img.test/a.jpg"), mk("https://img.test/b.jpg")],
+        )
+        .unwrap();
         // Re-recording is idempotent (INSERT OR IGNORE on url).
         record_image_sources(&mut c, uid, "cats", &[mk("https://img.test/a.jpg")]).unwrap();
-        let rows = image_sources_by_urls(&c, &["https://img.test/a.jpg".into(), "https://img.test/missing.jpg".into()]).unwrap();
+        let rows = image_sources_by_urls(
+            &c,
+            &[
+                "https://img.test/a.jpg".into(),
+                "https://img.test/missing.jpg".into(),
+            ],
+        )
+        .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].creator, "Jane Doe");
         assert!(!rows[0].blocked);
         assert!(blocked_image_urls(&c).unwrap().is_empty());
         // Takedown: flip blocked directly (admin action).
-        c.execute("UPDATE ai_image_sources SET blocked=1 WHERE url='https://img.test/a.jpg'", []).unwrap();
-        assert_eq!(blocked_image_urls(&c).unwrap(), vec!["https://img.test/a.jpg".to_string()]);
+        c.execute(
+            "UPDATE ai_image_sources SET blocked=1 WHERE url='https://img.test/a.jpg'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            blocked_image_urls(&c).unwrap(),
+            vec!["https://img.test/a.jpg".to_string()]
+        );
         let rows = image_sources_by_urls(&c, &["https://img.test/a.jpg".into()]).unwrap();
         assert!(rows[0].blocked);
     }

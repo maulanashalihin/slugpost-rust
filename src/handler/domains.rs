@@ -1,46 +1,51 @@
-use axum::{
-    Router,
-    extract::{Path, Request, State},
-    http::{HeaderMap, StatusCode, header},
-    response::{Html, IntoResponse},
-    routing::{get, post},
-};
+use ntex::http::StatusCode;
+use ntex::web::{self, HttpRequest, HttpResponse};
 use serde::{Deserialize, Serialize};
 
-use super::{AppState, Ctx};
+use super::{html, text_status, Ctx, WorkerState};
 use crate::{auth, db, templates};
 
 /// Custom domains (port of v2 handlers/domain.go + services/domain.go).
 /// Pages are server-rendered in the slug shell; mutations are JSON APIs
 /// called with the CSRF header (same contract as the settings page).
-pub fn routes() -> Router<AppState> {
-    let authed = Router::new()
-        .route("/domains", get(list_page))
-        .route("/domains/{host}", get(posts_page))
-        .route("/setting/domains", get(settings_page))
-        .route_layer(axum::middleware::from_fn(super::require_auth));
-    Router::new()
-        .route("/api/domains", get(list_json).post(add))
-        .route("/api/domains/verify", post(verify))
-        .route("/api/domains/cancel", post(cancel))
-        .route("/api/domains/remove", post(remove))
-        .route("/api/domains/default", post(set_default))
-        .route("/api/domains/homepage", post(set_homepage))
-        .route("/.well-known/slugpost-verify/{token}", get(verify_well_known))
-        .merge(authed)
+pub fn register(cfg: &mut web::ServiceConfig<WorkerState, ()>) {
+    cfg.service(web::resource("/domains").route(web::get().to_with_state(list_page)));
+    cfg.service(web::resource("/domains/{host}").route(web::get().to_with_state(posts_page)));
+    cfg.service(web::resource("/setting/domains").route(web::get().to_with_state(settings_page)));
+    cfg.service(
+        web::resource("/api/domains")
+            .route(web::get().to_with_state(list_json))
+            .route(web::post().to_with_state(add)),
+    );
+    cfg.service(web::resource("/api/domains/verify").route(web::post().to_with_state(verify)));
+    cfg.service(web::resource("/api/domains/cancel").route(web::post().to_with_state(cancel)));
+    cfg.service(web::resource("/api/domains/remove").route(web::post().to_with_state(remove)));
+    cfg.service(
+        web::resource("/api/domains/default").route(web::post().to_with_state(set_default)),
+    );
+    cfg.service(
+        web::resource("/api/domains/homepage").route(web::post().to_with_state(set_homepage)),
+    );
+    cfg.service(
+        web::resource("/.well-known/slugpost-verify/{token}")
+            .route(web::get().to_with_state(verify_well_known)),
+    );
 }
 
-fn json_err(status: StatusCode, msg: &str) -> (StatusCode, HeaderMap, String) {
-    let mut h = HeaderMap::new();
-    h.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
-    (status, h, format!("{{\"success\":false,\"error\":\"{msg}\"}}"))
+fn json_err(status: StatusCode, msg: &str) -> HttpResponse {
+    HttpResponse::Ok()
+        .status(status)
+        .content_type("application/json")
+        .body(format!("{{\"success\":false,\"error\":\"{msg}\"}}"))
 }
 
-fn json_ok(v: serde_json::Value) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/json")], v.to_string())
+fn json_ok(v: serde_json::Value) -> HttpResponse {
+    HttpResponse::Ok()
+        .content_type("application/json")
+        .body(v.to_string())
 }
 
-fn uid(ctx: &Ctx) -> Result<i64, (StatusCode, HeaderMap, String)> {
+fn uid(ctx: &Ctx) -> Result<i64, HttpResponse> {
     ctx.user
         .as_ref()
         .map(|u| u.id)
@@ -49,7 +54,7 @@ fn uid(ctx: &Ctx) -> Result<i64, (StatusCode, HeaderMap, String)> {
 
 /// Non-empty normalized host or 400. Mirrors v2 (host in body, not path,
 /// so :port survives URL-encoding).
-fn need_host(raw: &str) -> Result<String, (StatusCode, HeaderMap, String)> {
+fn need_host(raw: &str) -> Result<String, HttpResponse> {
     let h = db::domains::normalize_host(raw);
     if h.is_empty() {
         return Err(json_err(StatusCode::BAD_REQUEST, "domain is required"));
@@ -63,7 +68,11 @@ fn need_host(raw: &str) -> Result<String, (StatusCode, HeaderMap, String)> {
 /// Verify-URL pieces: http + dev port in dev (no local TLS), https in prod.
 /// Hosts that already carry a :port are used as-is (port is identity).
 fn verify_scheme(cfg: &crate::config::Config) -> &'static str {
-    if cfg.is_dev() { "http" } else { "https" }
+    if cfg.is_dev() {
+        "http"
+    } else {
+        "https"
+    }
 }
 
 fn verify_host(cfg: &crate::config::Config, host: &str) -> String {
@@ -71,7 +80,13 @@ fn verify_host(cfg: &crate::config::Config, host: &str) -> String {
         return host.to_string();
     }
     if cfg.is_dev() {
-        if let Some(port) = cfg.base_url.split("://").nth(1).and_then(|r| r.split('/').next()).and_then(|h| h.split(':').nth(1)) {
+        if let Some(port) = cfg
+            .base_url
+            .split("://")
+            .nth(1)
+            .and_then(|r| r.split('/').next())
+            .and_then(|h| h.split(':').nth(1))
+        {
             if !port.is_empty() {
                 return format!("{host}:{port}");
             }
@@ -81,11 +96,19 @@ fn verify_host(cfg: &crate::config::Config, host: &str) -> String {
 }
 
 fn verify_url(cfg: &crate::config::Config, host: &str, token: &str) -> String {
-    format!("{}://{}/.well-known/slugpost-verify/{}", verify_scheme(cfg), verify_host(cfg, host), token)
+    format!(
+        "{}://{}/.well-known/slugpost-verify/{}",
+        verify_scheme(cfg),
+        verify_host(cfg, host),
+        token
+    )
 }
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 
 const VERIFY_TTL_SECS: i64 = 24 * 3600;
@@ -119,7 +142,11 @@ fn chrono_fmt(secs: i64) -> String {
     // Epoch → RFC3339 UTC without pulling in chrono (std-only).
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
-    let (h, m, s) = ((rem / 3600) as u32, ((rem % 3600) / 60) as u32, (rem % 60) as u32);
+    let (h, m, s) = (
+        (rem / 3600) as u32,
+        ((rem % 3600) / 60) as u32,
+        (rem % 60) as u32,
+    );
     let (y, mo, d) = civil_from_days(days);
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
@@ -147,15 +174,13 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-async fn list_result(s: &AppState, user_id: i64) -> Result<ListResult, String> {
-    let pool = s.pool.clone();
-    let rows = db::blocking(&pool, move |c| {
+fn list_result(s: &WorkerState, user_id: i64) -> Result<ListResult, String> {
+    let rows = s.read(move |c| {
         let def = db::users::default_domain(c, user_id).unwrap_or_default();
         let verified = db::domains::list_verified_by_user(c, user_id)?;
         let pending = db::domains::pending_by_user(c, user_id)?;
         Ok::<_, rusqlite::Error>((def, verified, pending))
-    })
-    .await?;
+    })?;
     let (mut def, verified, pending) = rows;
     def = db::domains::normalize(&def);
     let domains = verified
@@ -176,20 +201,25 @@ async fn list_result(s: &AppState, user_id: i64) -> Result<ListResult, String> {
             expires_at: chrono_fmt(p.expires_at),
         })
         .collect();
-    Ok(ListResult { default_domain: def, domains, pending })
+    Ok(ListResult {
+        default_domain: def,
+        domains,
+        pending,
+    })
 }
 
 // --- JSON APIs ---
 
-async fn list_json(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+async fn list_json(s: &WorkerState, _: (), req: HttpRequest) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
-    match list_result(&s, user_id).await {
-        Ok(r) => json_ok(serde_json::to_value(r).unwrap()).into_response(),
+    match list_result(s, user_id) {
+        Ok(r) => json_ok(serde_json::to_value(r).unwrap()),
         Err(e) => {
             tracing::warn!(error = %e, "domain list failed");
-            json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to load domains").into_response()
+            json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to load domains")
         }
     }
 }
@@ -200,39 +230,54 @@ struct DomainBody {
     domain: String,
 }
 
-async fn add(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<DomainBody>) -> impl IntoResponse {
+async fn add(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<DomainBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let host = match need_host(&b.domain) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(e) => return e,
     };
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let taken = db::blocking(&pool, move |c| {
-        Ok::<_, rusqlite::Error>((
-            db::domains::by_host(c, &h)?.is_some(),
-            db::domains::pending_by_host(c, &h)?.is_some(),
-        ))
-    })
-    .await
-    .unwrap_or((false, false));
+    let taken = s
+        .read(move |c| {
+            Ok::<_, rusqlite::Error>((
+                db::domains::by_host(c, &h)?.is_some(),
+                db::domains::pending_by_host(c, &h)?.is_some(),
+            ))
+        })
+        .unwrap_or((false, false));
     if taken.0 {
-        return json_err(StatusCode::CONFLICT, "this domain is already registered by another user").into_response();
+        return json_err(
+            StatusCode::CONFLICT,
+            "this domain is already registered by another user",
+        );
     }
     if taken.1 {
-        return json_err(StatusCode::CONFLICT, "this domain is already pending verification").into_response();
+        return json_err(
+            StatusCode::CONFLICT,
+            "this domain is already pending verification",
+        );
     }
     let (raw, hash) = auth::token::new_token();
     let exp = now_secs() + VERIFY_TTL_SECS;
     let pool = s.pool.clone();
     let (h2, raw2) = (host.clone(), raw.clone());
-    if db::write(&pool, move |c| db::domains::create_pending(c, &h2, user_id, &hash, &raw2, exp))
-        .await
-        .is_err()
+    if db::write(&pool, move |c| {
+        db::domains::create_pending(c, &h2, user_id, &hash, &raw2, exp)
+    })
+    .await
+    .is_err()
     {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed").into_response();
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed");
     }
     json_ok(serde_json::json!({
         "success": true,
@@ -240,52 +285,73 @@ async fn add(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<Doma
         "verify_url": verify_url(&s.cfg, &host, &raw),
         "host": host,
     }))
-    .into_response()
 }
 
-async fn verify(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<DomainBody>) -> impl IntoResponse {
+async fn verify(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<DomainBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let host = match need_host(&b.domain) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(e) => return e,
     };
     // Ownership: the pending record must belong to this user.
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let pend = db::blocking(&pool, move |c| db::domains::pending_by_host(c, &h)).await.unwrap_or(None);
+    let pend = s
+        .read(move |c| db::domains::pending_by_host(c, &h))
+        .unwrap_or(None);
     let Some(p) = pend else {
-        return json_err(StatusCode::NOT_FOUND, "no pending verification for this domain").into_response();
+        return json_err(
+            StatusCode::NOT_FOUND,
+            "no pending verification for this domain",
+        );
     };
     if p.user_id != user_id {
-        return json_err(StatusCode::FORBIDDEN, "you do not own this pending domain").into_response();
+        return json_err(StatusCode::FORBIDDEN, "you do not own this pending domain");
     }
     if p.expires_at < now_secs() {
         let pool = s.pool.clone();
         let h = host.clone();
         let _ = db::write(&pool, move |c| db::domains::cancel_pending(c, &h, user_id)).await;
-        return json_err(StatusCode::NOT_FOUND, "no pending verification for this domain").into_response();
+        return json_err(
+            StatusCode::NOT_FOUND,
+            "no pending verification for this domain",
+        );
     }
-    match probe_and_promote(&s, &host, &p.token).await {
-        Ok(verified_at) => json_ok(serde_json::json!({"success": true, "host": host, "verified_at": verified_at})).into_response(),
-        Err((msg, status)) => json_err(status, &msg).into_response(),
+    match probe_and_promote(s, &host, &p.token).await {
+        Ok(verified_at) => {
+            json_ok(serde_json::json!({"success": true, "host": host, "verified_at": verified_at}))
+        }
+        Err((msg, status)) => json_err(status, &msg),
     }
 }
 
 /// HTTP probe to the user's domain; on 200 promote the pending record.
 /// Mirrors v2 VerifyDomain (client errors surface as actionable messages).
-async fn probe_and_promote(s: &AppState, host: &str, token: &str) -> Result<String, (String, StatusCode)> {
+async fn probe_and_promote(
+    s: &WorkerState,
+    host: &str,
+    token: &str,
+) -> Result<String, (String, StatusCode)> {
     let url = verify_url(&s.cfg, host, token);
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| (e.to_string(), StatusCode::INTERNAL_SERVER_ERROR))?;
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|_| ("could not reach domain: ensure the CNAME is set and proxied".to_string(), StatusCode::BAD_REQUEST))?;
+    let resp = client.get(&url).send().await.map_err(|_| {
+        (
+            "could not reach domain: ensure the CNAME is set and proxied".to_string(),
+            StatusCode::BAD_REQUEST,
+        )
+    })?;
     if resp.status() != reqwest::StatusCode::OK {
         return Err((
             format!(
@@ -297,69 +363,97 @@ async fn probe_and_promote(s: &AppState, host: &str, token: &str) -> Result<Stri
     }
     // The probe hit our own origin, which promotes on token match. Look up
     // the verified record; fall back to promoting locally (cached proxy).
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.to_string();
-    let dom = db::blocking(&pool, move |c| db::domains::by_host(c, &h)).await.unwrap_or(None);
+    let dom = s.read(move |c| db::domains::by_host(c, &h)).unwrap_or(None);
     if let Some(d) = dom {
         return Ok(templates::fmt_rfc3339(&d.verified_at));
     }
     let pool = s.pool.clone();
     let h = host.to_string();
-    if db::write(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
-        return Err(("operation failed".to_string(), StatusCode::INTERNAL_SERVER_ERROR));
+    if db::write(&pool, move |c| db::domains::promote_pending(c, &h))
+        .await
+        .is_err()
+    {
+        return Err((
+            "operation failed".to_string(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ));
     }
     Ok(chrono_fmt(now_secs()))
 }
 
-async fn cancel(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<DomainBody>) -> impl IntoResponse {
+async fn cancel(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<DomainBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let host = match need_host(&b.domain) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(e) => return e,
     };
     let pool = s.pool.clone();
-    if db::write(&pool, move |c| db::domains::cancel_pending(c, &host, user_id))
-        .await
-        .is_err()
+    if db::write(&pool, move |c| {
+        db::domains::cancel_pending(c, &host, user_id)
+    })
+    .await
+    .is_err()
     {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed").into_response();
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed");
     }
-    json_ok(serde_json::json!({"success": true})).into_response()
+    json_ok(serde_json::json!({"success": true}))
 }
 
-async fn remove(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<DomainBody>) -> impl IntoResponse {
+async fn remove(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<DomainBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let host = match need_host(&b.domain) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(e) => return e,
     };
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let dom = db::blocking(&pool, move |c| db::domains::by_host(c, &h)).await.unwrap_or(None);
+    let dom = s.read(move |c| db::domains::by_host(c, &h)).unwrap_or(None);
     let Some(d) = dom else {
-        return json_err(StatusCode::NOT_FOUND, "domain not found or not verified").into_response();
+        return json_err(StatusCode::NOT_FOUND, "domain not found or not verified");
     };
     if d.user_id != user_id {
-        return json_err(StatusCode::FORBIDDEN, "you do not own this domain").into_response();
+        return json_err(StatusCode::FORBIDDEN, "you do not own this domain");
     }
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let n = db::blocking(&pool, move |c| db::posts::count_by_domain(c, &h)).await.unwrap_or(0);
+    let n = s
+        .read(move |c| db::posts::count_by_domain(c, &h))
+        .unwrap_or(0);
     if n > 0 {
         return json_err(
             StatusCode::CONFLICT,
             "this domain still has posts; move them to another domain or to the main app before removing",
         )
-        .into_response();
+        ;
     }
     let pool = s.pool.clone();
     let h = host.clone();
-    if db::write(&pool, move |c| db::domains::remove_domain(c, &h, user_id)).await.unwrap_or(0) == 0 {
-        return json_err(StatusCode::NOT_FOUND, "domain not found or not verified").into_response();
+    if db::write(&pool, move |c| db::domains::remove_domain(c, &h, user_id))
+        .await
+        .unwrap_or(0)
+        == 0
+    {
+        return json_err(StatusCode::NOT_FOUND, "domain not found or not verified");
     }
     // Reset default domain if it pointed here (best-effort).
     let pool = s.pool.clone();
@@ -372,7 +466,7 @@ async fn remove(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<D
         Ok::<_, rusqlite::Error>(())
     })
     .await;
-    json_ok(serde_json::json!({"success": true})).into_response()
+    json_ok(serde_json::json!({"success": true}))
 }
 
 #[derive(Deserialize, Default)]
@@ -381,35 +475,49 @@ struct DefaultBody {
     domain: String,
 }
 
-async fn set_default(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<DefaultBody>) -> impl IntoResponse {
+async fn set_default(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<DefaultBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let raw = b.domain.trim();
-    let host = if raw.is_empty() { String::new() } else {
+    let host = if raw.is_empty() {
+        String::new()
+    } else {
         match need_host(raw) {
             Ok(h) => h,
-            Err(e) => return e.into_response(),
+            Err(e) => return e,
         }
     };
     // "" resets to main; otherwise must be verified + owned.
     if !host.is_empty() {
-        let pool = s.pool.clone();
+        let _pool = s.pool.clone();
         let h = host.clone();
-        let dom = db::blocking(&pool, move |c| db::domains::by_host(c, &h)).await.unwrap_or(None);
+        let dom = s.read(move |c| db::domains::by_host(c, &h)).unwrap_or(None);
         match dom {
-            None => return json_err(StatusCode::NOT_FOUND, "domain not found or not verified").into_response(),
+            None => return json_err(StatusCode::NOT_FOUND, "domain not found or not verified"),
             Some(d) if d.user_id != user_id => {
-                return json_err(StatusCode::FORBIDDEN, "you do not own this domain").into_response()
+                return json_err(StatusCode::FORBIDDEN, "you do not own this domain")
             }
             _ => {}
         }
     }
     let pool = s.pool.clone();
-    if db::write(&pool, move |c| db::users::set_default_domain(c, user_id, &host)).await.is_err() {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed").into_response();
+    if db::write(&pool, move |c| {
+        db::users::set_default_domain(c, user_id, &host)
+    })
+    .await
+    .is_err()
+    {
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "operation failed");
     }
-    json_ok(serde_json::json!({"success": true})).into_response()
+    json_ok(serde_json::json!({"success": true}))
 }
 
 #[derive(Deserialize, Default)]
@@ -420,77 +528,104 @@ struct HomepageBody {
     post_id: String,
 }
 
-async fn set_homepage(State(s): State<AppState>, ctx: Ctx, axum::Json(b): axum::Json<HomepageBody>) -> impl IntoResponse {
+async fn set_homepage(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    b: web::types::Json<HomepageBody>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let b = b.into_inner();
     let Ok(user_id) = uid(&ctx) else {
-        return json_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+        return json_err(StatusCode::UNAUTHORIZED, "authentication required");
     };
     let host = match need_host(&b.host) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(e) => return e,
     };
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let dom = db::blocking(&pool, move |c| db::domains::by_host(c, &h)).await.unwrap_or(None);
+    let dom = s.read(move |c| db::domains::by_host(c, &h)).unwrap_or(None);
     let Some(d) = dom else {
-        return json_err(StatusCode::NOT_FOUND, "domain not found").into_response();
+        return json_err(StatusCode::NOT_FOUND, "domain not found");
     };
     if d.user_id != user_id {
-        return json_err(StatusCode::FORBIDDEN, "you do not own this domain").into_response();
+        return json_err(StatusCode::FORBIDDEN, "you do not own this domain");
     }
     // Post must exist and belong to this domain (empty clears).
     let mut slug = String::new();
     if !b.post_id.is_empty() {
-        let pool = s.pool.clone();
+        let _pool = s.pool.clone();
         let pid = b.post_id.clone();
-        let post = db::blocking(&pool, move |c| db::posts::by_id(c, &pid)).await.unwrap_or(None);
+        let post = s.read(move |c| db::posts::by_id(c, &pid)).unwrap_or(None);
         let Some(p) = post else {
-            return json_err(StatusCode::NOT_FOUND, "post not found").into_response();
+            return json_err(StatusCode::NOT_FOUND, "post not found");
         };
         if p.domain != host {
-            return json_err(StatusCode::BAD_REQUEST, "post does not belong to this domain").into_response();
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                "post does not belong to this domain",
+            );
         }
         slug = p.slug;
     }
-    let post_opt: Option<String> = if b.post_id.is_empty() { None } else { Some(b.post_id.clone()) };
+    let post_opt: Option<String> = if b.post_id.is_empty() {
+        None
+    } else {
+        Some(b.post_id.clone())
+    };
     let pool = s.pool.clone();
-    if db::write(&pool, move |c| db::domains::set_homepage(c, &host, post_opt.as_deref(), &slug))
-        .await
-        .is_err()
+    if db::write(&pool, move |c| {
+        db::domains::set_homepage(c, &host, post_opt.as_deref(), &slug)
+    })
+    .await
+    .is_err()
     {
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to set homepage").into_response();
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "failed to set homepage");
     }
-    json_ok(serde_json::json!({"success": true})).into_response()
+    json_ok(serde_json::json!({"success": true}))
 }
 
 /// Public probe endpoint the HTTP verification reaches (via the user's
 /// CNAME). The gate attaches [`PendingDomain`]; token must match before
 /// promoting. Constant-time compare on the hash.
 async fn verify_well_known(
-    State(s): State<AppState>,
-    Path(token): Path<String>,
-    req: Request,
-) -> impl IntoResponse {
-    let pend = req.extensions().get::<crate::middleware::domain::PendingDomain>().cloned();
+    s: &WorkerState,
+    _: (),
+    token: web::types::Path<String>,
+    req: HttpRequest,
+) -> HttpResponse {
+    let token = token.into_inner();
+    let pend = req
+        .extensions()
+        .get::<crate::middleware::domain::PendingDomain>()
+        .cloned();
     let Some(p) = pend else {
-        return (StatusCode::NOT_FOUND, "Not pending").into_response();
+        return text_status(StatusCode::NOT_FOUND, "Not pending");
     };
-    if token.is_empty() || !ct_eq(&auth::token::hash_token(&token), &pending_hash(&s, &p.host).await.unwrap_or_default()) {
-        return (StatusCode::FORBIDDEN, "Invalid token").into_response();
+    if token.is_empty()
+        || !ct_eq(
+            &auth::token::hash_token(&token),
+            &pending_hash(s, &p.host).unwrap_or_default(),
+        )
+    {
+        return text_status(StatusCode::FORBIDDEN, "Invalid token");
     }
     let pool = s.pool.clone();
     let h = p.host.clone();
-    if db::write(&pool, move |c| db::domains::promote_pending(c, &h)).await.is_err() {
+    if db::write(&pool, move |c| db::domains::promote_pending(c, &h))
+        .await
+        .is_err()
+    {
         tracing::warn!(host = %p.host, "well-known verify failed");
-        return (StatusCode::INTERNAL_SERVER_ERROR, "Verify failed").into_response();
+        return text_status(StatusCode::INTERNAL_SERVER_ERROR, "Verify failed");
     }
-    (StatusCode::OK, "OK").into_response()
+    text_status(StatusCode::OK, "OK")
 }
 
-async fn pending_hash(s: &AppState, host: &str) -> Option<String> {
-    let pool = s.pool.clone();
+fn pending_hash(s: &WorkerState, host: &str) -> Option<String> {
     let h = host.to_string();
-    db::blocking(&pool, move |c| db::domains::pending_by_host(c, &h))
-        .await
+    s.read(move |c| db::domains::pending_by_host(c, &h))
         .unwrap_or(None)
         .map(|p| p.token_hash)
 }
@@ -510,7 +645,11 @@ pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
 // --- pages ---
 
 fn my_item(p: &db::posts::PostRow) -> templates::MyPostItem {
-    let title_or_untitled = if p.title.trim().is_empty() { "Untitled".into() } else { p.title.clone() };
+    let title_or_untitled = if p.title.trim().is_empty() {
+        "Untitled".into()
+    } else {
+        p.title.clone()
+    };
     let desc_or_fallback = if p.description.trim().is_empty() {
         format!("{}/{}", p.domain, p.slug)
     } else {
@@ -546,33 +685,44 @@ fn my_item(p: &db::posts::PostRow) -> templates::MyPostItem {
     }
 }
 
-async fn list_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+async fn list_page(s: &WorkerState, _: (), req: HttpRequest) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
     let user_id = ctx.user.as_ref().map(|u| u.id).unwrap();
-    let cards = domain_cards(&s, user_id).await.unwrap_or_default();
+    let cards = domain_cards(s, user_id).unwrap_or_default();
     let has_domains = !cards.is_empty();
     let body = templates::s(templates::DomainsT { cards, has_domains });
-    Html(templates::slug_page_with_title(&ctx.csrf, "Domains — SlugPost", super::posts::slug_user(&ctx), "domains", body)).into_response()
+    html(templates::slug_page_with_title(
+        &ctx.csrf,
+        "Domains — SlugPost",
+        super::posts::slug_user(&ctx),
+        "domains",
+        body,
+    ))
 }
 
-async fn domain_cards(s: &AppState, user_id: i64) -> Result<Vec<templates::DomainCard>, String> {
-    let pool = s.pool.clone();
-    let rows = db::blocking(&pool, move |c| {
+fn domain_cards(s: &WorkerState, user_id: i64) -> Result<Vec<templates::DomainCard>, String> {
+    let rows = s.read(move |c| {
         let def = db::users::default_domain(c, user_id).unwrap_or_default();
         let verified = db::domains::list_verified_by_user(c, user_id)?;
         let mut out = vec![];
         for d in verified {
             let posts = db::posts::list_by_domain(c, &d.host)?;
             let hp_title = match &d.homepage_post_id {
-                Some(pid) => db::posts::by_id(c, pid)?.map(|p| {
-                    if p.title.trim().is_empty() { "Untitled".into() } else { p.title }
-                }).unwrap_or_default(),
+                Some(pid) => db::posts::by_id(c, pid)?
+                    .map(|p| {
+                        if p.title.trim().is_empty() {
+                            "Untitled".into()
+                        } else {
+                            p.title
+                        }
+                    })
+                    .unwrap_or_default(),
                 None => String::new(),
             };
             out.push((d, def.clone(), posts.len(), hp_title));
         }
         Ok::<_, rusqlite::Error>(out)
-    })
-    .await?;
+    })?;
     Ok(rows
         .into_iter()
         .map(|(d, def, count, hp_title)| templates::DomainCard {
@@ -587,31 +737,44 @@ async fn domain_cards(s: &AppState, user_id: i64) -> Result<Vec<templates::Domai
         .collect())
 }
 
-async fn posts_page(State(s): State<AppState>, ctx: Ctx, Path(host): Path<String>) -> impl IntoResponse {
+async fn posts_page(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    host: web::types::Path<String>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let host = host.into_inner();
     let user_id = ctx.user.as_ref().map(|u| u.id).unwrap();
     let host = db::domains::normalize_host(&host);
     if host.is_empty() {
-        return (StatusCode::BAD_REQUEST, Html("missing host".to_string())).into_response();
+        return HttpResponse::Ok()
+            .status(StatusCode::BAD_REQUEST)
+            .content_type("text/html; charset=utf-8")
+            .body("missing host");
     }
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let owned = db::blocking(&pool, move |c| {
-        Ok::<_, rusqlite::Error>(db::domains::by_host(c, &h)?.map(|d| d.user_id))
-    })
-    .await
-    .unwrap_or(None);
+    let owned = s
+        .read(move |c| Ok::<_, rusqlite::Error>(db::domains::by_host(c, &h)?.map(|d| d.user_id)))
+        .unwrap_or(None);
     if owned != Some(user_id) {
-        return (StatusCode::NOT_FOUND, Html("domain not found".to_string())).into_response();
+        return HttpResponse::Ok()
+            .status(StatusCode::NOT_FOUND)
+            .content_type("text/html; charset=utf-8")
+            .body("domain not found");
     }
-    let pool = s.pool.clone();
+    let _pool = s.pool.clone();
     let h = host.clone();
-    let (items, homepage_post_id): (Vec<db::posts::PostRow>, String) = db::blocking(&pool, move |c| {
-        let posts = db::posts::list_by_domain(c, &h)?;
-        let hp = db::domains::by_host(c, &h)?.and_then(|d| d.homepage_post_id).unwrap_or_default();
-        Ok::<_, rusqlite::Error>((posts, hp))
-    })
-    .await
-    .unwrap_or_default();
+    let (items, homepage_post_id): (Vec<db::posts::PostRow>, String) = s
+        .read(move |c| {
+            let posts = db::posts::list_by_domain(c, &h)?;
+            let hp = db::domains::by_host(c, &h)?
+                .and_then(|d| d.homepage_post_id)
+                .unwrap_or_default();
+            Ok::<_, rusqlite::Error>((posts, hp))
+        })
+        .unwrap_or_default();
     let total_views: i64 = items.iter().map(|p| p.view_count).sum();
     let body = templates::s(templates::DomainPostsT {
         host: host.clone(),
@@ -621,17 +784,28 @@ async fn posts_page(State(s): State<AppState>, ctx: Ctx, Path(host): Path<String
         total_views,
         homepage_post_id,
     });
-    Html(templates::slug_page_with_title(&ctx.csrf, &format!("{host} — SlugPost"), super::posts::slug_user(&ctx), "posts", body)).into_response()
+    html(templates::slug_page_with_title(
+        &ctx.csrf,
+        &format!("{host} — SlugPost"),
+        super::posts::slug_user(&ctx),
+        "posts",
+        body,
+    ))
 }
 
-async fn settings_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse {
+async fn settings_page(s: &WorkerState, _: (), req: HttpRequest) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
     let user_id = ctx.user.as_ref().map(|u| u.id).unwrap();
-    let r = list_result(&s, user_id).await.unwrap_or(ListResult {
+    let r = list_result(s, user_id).unwrap_or(ListResult {
         default_domain: String::new(),
         domains: vec![],
         pending: vec![],
     });
-    let ListResult { default_domain, domains: ds, pending: ps } = r;
+    let ListResult {
+        default_domain,
+        domains: ds,
+        pending: ps,
+    } = r;
     let domains: Vec<templates::SettingDomain> = ds
         .into_iter()
         .map(|d| templates::SettingDomain {
@@ -662,26 +836,40 @@ async fn settings_page(State(s): State<AppState>, ctx: Ctx) -> impl IntoResponse
         default_domain,
         cname_target: s.cfg.cname_target.clone(),
     });
-    Html(templates::slug_page_with_title(&ctx.csrf, "Custom Domains — SlugPost", super::posts::slug_user(&ctx), "", body)).into_response()
+    html(templates::slug_page_with_title(
+        &ctx.csrf,
+        "Custom Domains — SlugPost",
+        super::posts::slug_user(&ctx),
+        "",
+        body,
+    ))
 }
-
-
 
 #[cfg(test)]
 mod tests {
     use super::super::testsupport;
-    use axum::http::StatusCode;
+    use ntex::http::StatusCode;
 
     async fn publish_owned(t: &mut testsupport::T, slug: &str) -> (String, String) {
-        let (s, _, b) = t.post_json("/publish", &format!("{{\"content\":\"# T\\n\\nbody\",\"slug\":\"{slug}\",\"format\":\"markdown\"}}")).await;
+        let (s, _, b) = t
+            .post_json(
+                "/publish",
+                &format!(
+                    "{{\"content\":\"# T\\n\\nbody\",\"slug\":\"{slug}\",\"format\":\"markdown\"}}"
+                ),
+            )
+            .await;
         assert_eq!(s, StatusCode::OK, "{b}");
         let v: serde_json::Value = serde_json::from_str(&b).unwrap();
-        (v["post_id"].as_str().unwrap().to_string(), v["edit_token"].as_str().unwrap().to_string())
+        (
+            v["post_id"].as_str().unwrap().to_string(),
+            v["edit_token"].as_str().unwrap().to_string(),
+        )
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn pages_require_auth() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         for uri in ["/domains", "/domains/x.example.com", "/setting/domains"] {
             let (s, h, _) = t.get_full(uri).await;
             assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
@@ -689,54 +877,86 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn api_requires_auth() {
-        let mut t = testsupport::T::new(true);
-        let (s, _, b) = t.post_json("/api/domains", "{\"domain\":\"x.example.com\"}").await;
-        assert!(s == StatusCode::UNAUTHORIZED && b.contains("authentication required"), "{b}");
+        let mut t = testsupport::T::new(true).await;
+        let (s, _, b) = t
+            .post_json("/api/domains", "{\"domain\":\"x.example.com\"}")
+            .await;
+        assert!(
+            s == StatusCode::UNAUTHORIZED && b.contains("authentication required"),
+            "{b}"
+        );
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn add_list_remove_flow() {
         let mut t = testsupport::T::login("dom@t.id").await;
         // add → pending shows in list with verify_url
-        let (s, _, b) = t.post_json("/api/domains", "{\"domain\":\"Blog.Example.com\"}").await;
+        let (s, _, b) = t
+            .post_json("/api/domains", "{\"domain\":\"Blog.Example.com\"}")
+            .await;
         assert!(s == StatusCode::OK && b.contains("verify_url"), "{b}");
         let (s, b) = t.get_json("/api/domains").await;
-        assert!(s == StatusCode::OK && b.contains("blog.example.com") && b.contains("verify_url"), "{b}");
+        assert!(
+            s == StatusCode::OK && b.contains("blog.example.com") && b.contains("verify_url"),
+            "{b}"
+        );
         // invalid host rejected
-        let (s, _, b) = t.post_json("/api/domains", "{\"domain\":\"http://bad\"}").await;
+        let (s, _, b) = t
+            .post_json("/api/domains", "{\"domain\":\"http://bad\"}")
+            .await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
-        assert!(b.contains("scheme") || b.contains("character") || b.contains("port"), "{b}");
+        assert!(
+            b.contains("scheme") || b.contains("character") || b.contains("port"),
+            "{b}"
+        );
         // remove pending via cancel
-        let (s, _, _) = t.post_json("/api/domains/cancel", "{\"domain\":\"blog.example.com\"}").await;
+        let (s, _, _) = t
+            .post_json("/api/domains/cancel", "{\"domain\":\"blog.example.com\"}")
+            .await;
         assert_eq!(s, StatusCode::OK);
         let (s, b) = t.get_json("/api/domains").await;
-        assert!(s == StatusCode::OK && !b.contains("blog.example.com"), "{b}");
+        assert!(
+            s == StatusCode::OK && !b.contains("blog.example.com"),
+            "{b}"
+        );
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn verify_well_known_promotes() {
         let mut t = testsupport::T::login("wk@t.id").await;
-        let (s, _, b) = t.post_json("/api/domains", "{\"domain\":\"wk.example.com\"}").await;
+        let (s, _, b) = t
+            .post_json("/api/domains", "{\"domain\":\"wk.example.com\"}")
+            .await;
         assert_eq!(s, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_str(&b).unwrap();
         let token = v["token"].as_str().unwrap().to_string();
         // pending host serves the probe path (gate), wrong token 403s
-        let (s, _, _) = t.get_host("/.well-known/slugpost-verify/nope", "wk.example.com").await;
+        let (s, _, _) = t
+            .get_host("/.well-known/slugpost-verify/nope", "wk.example.com")
+            .await;
         assert_eq!(s, StatusCode::FORBIDDEN);
-        let (s, _, b) = t.get_host(&format!("/.well-known/slugpost-verify/{token}"), "wk.example.com").await;
+        let (s, _, b) = t
+            .get_host(
+                &format!("/.well-known/slugpost-verify/{token}"),
+                "wk.example.com",
+            )
+            .await;
         assert!(s == StatusCode::OK && b == "OK", "{s} {b}");
         // promoted: pending gone, verified listed
         let (s, b) = t.get_json("/api/domains").await;
         assert!(s == StatusCode::OK && b.contains("wk.example.com"), "{b}");
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn gate_unknown_and_reserved() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         let (s, _, b) = t.get_host("/", "unknown.example.com").await;
-        assert!(s == StatusCode::NOT_FOUND && b.contains("Unknown domain"), "{b}");
+        assert!(
+            s == StatusCode::NOT_FOUND && b.contains("Unknown domain"),
+            "{b}"
+        );
         // verified domain: reserved app paths 301 to main
         let mut t = testsupport::T::login("gate@t.id").await;
         let pool = t.state.pool.clone();
@@ -746,7 +966,10 @@ mod tests {
         assert_eq!(h.get("location").unwrap(), "http://localhost:8081/login");
         // non-reserved single segment passes through as slug (404 post, not unknown domain)
         let (s, _, b) = t.get_host("/no-such-post", "gate.example.com").await;
-        assert!(s == StatusCode::NOT_FOUND && b.contains("Post not found"), "{b}");
+        assert!(
+            s == StatusCode::NOT_FOUND && b.contains("Post not found"),
+            "{b}"
+        );
     }
 
     async fn db_flow_promote(pool: &crate::db::Pool, host: &str, user_id: i64) {
@@ -761,7 +984,7 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn domain_scoped_show_and_homepage() {
         let mut t = testsupport::T::login("scope@t.id").await;
         let pool = t.state.pool.clone();
@@ -769,10 +992,12 @@ mod tests {
         // same slug on main + custom domain are distinct posts
         let (pid, _) = publish_owned(&mut t, "hello").await;
         let _ = pid;
-        let (s, _, _) = t.put_json(
-            &format!("/api/posts/{}/domain", post_id(&t, "hello", "").await),
-            "{\"domain\":\"scope.example.com\"}",
-        ).await;
+        let (s, _, _) = t
+            .put_json(
+                &format!("/api/posts/{}/domain", post_id(&t, "hello", "").await),
+                "{\"domain\":\"scope.example.com\"}",
+            )
+            .await;
         assert_eq!(s, StatusCode::OK);
         // main app no longer has it…
         let (s, _) = t.get("/hello").await;
@@ -781,14 +1006,21 @@ mod tests {
         let (s, _, b) = t.get_host("/hello", "scope.example.com").await;
         assert!(s == StatusCode::OK && b.contains(">body<"), "{s}");
         // set homepage → domain root renders the post
-        let (s, _, _) = t.post_json("/api/domains/homepage",
-            &format!("{{\"host\":\"scope.example.com\",\"post_id\":\"{}\"}}", post_id(&t, "hello", "scope.example.com").await)).await;
+        let (s, _, _) = t
+            .post_json(
+                "/api/domains/homepage",
+                &format!(
+                    "{{\"host\":\"scope.example.com\",\"post_id\":\"{}\"}}",
+                    post_id(&t, "hello", "scope.example.com").await
+                ),
+            )
+            .await;
         assert_eq!(s, StatusCode::OK);
         let (s, _, b) = t.get_host("/", "scope.example.com").await;
         assert!(s == StatusCode::OK && b.contains(">body<"), "{s}");
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn custom_domain_root_homepage_and_index() {
         // Migrator-shaped rows (explicit TEXT datetimes, FK order
         // posts-before-domains): homepage renders the post IN PLACE at /,
@@ -811,59 +1043,92 @@ mod tests {
         // Homepage set → root renders the post itself.
         let (s, _, b) = t.get_host("/", "idx.example.com").await;
         assert!(s == StatusCode::OK && b.contains("Hello index body"), "{s}");
-        assert!(!b.contains("Publish") || b.contains("Hello index body"), "{s}");
+        assert!(
+            !b.contains("Publish") || b.contains("Hello index body"),
+            "{s}"
+        );
         // Homepage cleared → root renders the domain's public index.
         let pool = t.state.pool.clone();
-        crate::db::write(&pool, move |c| crate::db::domains::set_homepage(c, "idx.example.com", None, ""))
-            .await
-            .unwrap();
+        crate::db::write(&pool, move |c| {
+            crate::db::domains::set_homepage(c, "idx.example.com", None, "")
+        })
+        .await
+        .unwrap();
         let (s, _, b) = t.get_host("/", "idx.example.com").await;
-        assert!(s == StatusCode::OK && b.contains("/welcome") && b.contains("Latest posts"), "{s} {b:.300}");
+        assert!(
+            s == StatusCode::OK && b.contains("/welcome") && b.contains("Latest posts"),
+            "{s} {b:.300}"
+        );
         assert!(!b.contains("Publish <span"), "{s}");
     }
 
     async fn post_id(t: &testsupport::T, slug: &str, domain: &str) -> String {
         let pool = t.state.pool.clone();
         let (sg, dm) = (slug.to_string(), domain.to_string());
-        crate::db::blocking(&pool, move |c| {
-            Ok::<_, rusqlite::Error>(crate::db::posts::by_slug(c, &sg, &dm)?.map(|p| p.id).unwrap_or_default())
+        crate::db::query(&pool.read_conn().unwrap(), move |c| {
+            Ok::<_, rusqlite::Error>(
+                crate::db::posts::by_slug(c, &sg, &dm)?
+                    .map(|p| p.id)
+                    .unwrap_or_default(),
+            )
         })
-        .await
         .unwrap()
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn remove_guards_and_default() {
         let mut t = testsupport::T::login("rm@t.id").await;
         let pool = t.state.pool.clone();
         db_flow_promote(&pool, "rm.example.com", 1).await;
         // set default
-        let (s, _, _) = t.post_json("/api/domains/default", "{\"domain\":\"rm.example.com\"}").await;
+        let (s, _, _) = t
+            .post_json("/api/domains/default", "{\"domain\":\"rm.example.com\"}")
+            .await;
         assert_eq!(s, StatusCode::OK);
         let (s, b) = t.get_json("/api/domains").await;
-        assert!(s == StatusCode::OK && b.contains("\"default_domain\":\"rm.example.com\""), "{b}");
+        assert!(
+            s == StatusCode::OK && b.contains("\"default_domain\":\"rm.example.com\""),
+            "{b}"
+        );
         // post on it blocks remove
         publish_owned(&mut t, "keep").await;
-        let (s, _, _) = t.put_json(
-            &format!("/api/posts/{}/domain", post_id(&t, "keep", "").await),
-            "{\"domain\":\"rm.example.com\"}",
-        ).await;
+        let (s, _, _) = t
+            .put_json(
+                &format!("/api/posts/{}/domain", post_id(&t, "keep", "").await),
+                "{\"domain\":\"rm.example.com\"}",
+            )
+            .await;
         assert_eq!(s, StatusCode::OK);
-        let (s, _, b) = t.post_json("/api/domains/remove", "{\"domain\":\"rm.example.com\"}").await;
-        assert!(s == StatusCode::CONFLICT && b.contains("still has posts"), "{b}");
+        let (s, _, b) = t
+            .post_json("/api/domains/remove", "{\"domain\":\"rm.example.com\"}")
+            .await;
+        assert!(
+            s == StatusCode::CONFLICT && b.contains("still has posts"),
+            "{b}"
+        );
         // move post away → remove works, default resets
-        let (s, _, _) = t.put_json(
-            &format!("/api/posts/{}/domain", post_id(&t, "keep", "rm.example.com").await),
-            "{\"domain\":\"\"}",
-        ).await;
+        let (s, _, _) = t
+            .put_json(
+                &format!(
+                    "/api/posts/{}/domain",
+                    post_id(&t, "keep", "rm.example.com").await
+                ),
+                "{\"domain\":\"\"}",
+            )
+            .await;
         assert_eq!(s, StatusCode::OK);
-        let (s, _, _) = t.post_json("/api/domains/remove", "{\"domain\":\"rm.example.com\"}").await;
+        let (s, _, _) = t
+            .post_json("/api/domains/remove", "{\"domain\":\"rm.example.com\"}")
+            .await;
         assert_eq!(s, StatusCode::OK);
         let (s, b) = t.get_json("/api/domains").await;
-        assert!(s == StatusCode::OK && b.contains("\"default_domain\":\"\""), "{b}");
+        assert!(
+            s == StatusCode::OK && b.contains("\"default_domain\":\"\""),
+            "{b}"
+        );
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn domain_pages_render() {
         let mut t = testsupport::T::login("pages@t.id").await;
         let pool = t.state.pool.clone();
@@ -877,7 +1142,7 @@ mod tests {
             assert!(s == StatusCode::OK && b.contains(needle), "{uri}: {b}");
         }
         // non-owner gets 404 on the posts page
-        let mut anon = testsupport::T::anon(&t.state);
+        let mut anon = testsupport::T::anon(&t.state).await;
         let (s, _, _) = anon.get_full("/domains/pages.example.com").await;
         assert_eq!(s, StatusCode::SEE_OTHER);
     }

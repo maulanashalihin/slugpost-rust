@@ -1,19 +1,13 @@
-//! Custom-domain gate (port of v2 `middlewares/custom_domain.go`).
-//! First middleware in the chain: requests whose Host is the main app
-//! pass through untouched. Verified custom domains get a [`CustomDomain`]
-//! extension (homepage rewrite at `/`, whitelist, 301 everything else to
-//! the main app). Unknown hosts get 404 (no duplicate-content surface).
+//! Custom-domain gate helpers (port of v2 `middlewares/custom_domain.go`).
+//! The gate itself lives in `handler::load_ctx` (first filter): requests
+//! whose Host is the main app pass through untouched. Verified custom
+//! domains get a [`CustomDomain`] extension (homepage rewrite at `/`,
+//! whitelist, 301 everything else to the main app). Unknown hosts get
+//! 404 (no duplicate-content surface).
 
-use axum::{
-    extract::{Request, State},
-    http::StatusCode,
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
+use ntex::http::HeaderMap;
 
-use crate::{db, handler::AppState};
-
-/// Verified custom domain attached to the request by [`gate`].
+/// Verified custom domain attached to the request by the gate filter.
 #[derive(Clone, Debug)]
 pub struct CustomDomain {
     pub host: String,
@@ -56,20 +50,44 @@ pub(crate) fn is_reserved(seg: &str) -> bool {
     )
 }
 
-fn allowed_prefix(path: &str) -> bool {
-    ["/static/", "/public/", "/media/", "/dist/", "/assets/", "/storage/", "/.well-known/slugpost-verify/"]
-        .iter()
-        .any(|p| path.starts_with(p))
+pub(crate) fn allowed_prefix(path: &str) -> bool {
+    [
+        "/static/",
+        "/public/",
+        "/media/",
+        "/dist/",
+        "/assets/",
+        "/storage/",
+        "/.well-known/slugpost-verify/",
+    ]
+    .iter()
+    .any(|p| path.starts_with(p))
 }
 
-fn allowed_exact(path: &str) -> bool {
-    matches!(path, "/sitemap.xml" | "/rss.xml" | "/robots.txt" | "/favicon.ico" | "/og-image.webp")
+pub(crate) fn allowed_exact(path: &str) -> bool {
+    matches!(
+        path,
+        "/sitemap.xml" | "/rss.xml" | "/robots.txt" | "/favicon.ico" | "/og-image.webp"
+    )
+}
+
+/// Whether `path` may be served on a verified custom domain.
+pub(crate) fn domain_allowed(path: &str) -> bool {
+    path == "/"
+        || allowed_exact(path)
+        || allowed_prefix(path)
+        || (!path.trim_start_matches('/').contains('/')
+            && !is_reserved(path.trim_start_matches('/')))
 }
 
 /// Main-app hostnames that bypass the gate: BASE_URL host + www variant +
 /// loopback (mirrors v2 appHosts ["slugpost.com","www…","localhost"]).
 pub fn app_hosts(base_url: &str) -> Vec<String> {
-    let mut out = vec!["localhost".to_string(), "127.0.0.1".to_string(), "::1".to_string()];
+    let mut out = vec![
+        "localhost".to_string(),
+        "127.0.0.1".to_string(),
+        "::1".to_string(),
+    ];
     let bare = base_url
         .split("://")
         .nth(1)
@@ -93,102 +111,19 @@ pub fn app_hosts(base_url: &str) -> Vec<String> {
     out
 }
 
-fn host_header(req: &Request) -> Option<String> {
-    req.headers()
-        .get(axum::http::header::HOST)
+pub fn host_header(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(ntex::http::header::HOST)
         .and_then(|v| v.to_str().ok())
         .map(|h| h.trim().to_lowercase())
         .filter(|h| !h.is_empty())
 }
 
-fn bare_host(full: &str) -> &str {
+pub fn bare_host(full: &str) -> &str {
     match full.find(':') {
         Some(i) => &full[..i],
         None => full,
     }
-}
-
-pub async fn gate(State(s): State<AppState>, mut req: Request, next: Next) -> Response {
-    let Some(full) = host_header(&req) else {
-        // No Host (tests, direct-hyper): treat as main app.
-        return next.run(req).await;
-    };
-    let bare = bare_host(&full).to_string();
-    if app_hosts(&s.cfg.base_url).iter().any(|h| h == &bare) {
-        return next.run(req).await;
-    }
-
-    let path = req.uri().path().to_string();
-
-    // Pending verification: only the well-known endpoint may pass.
-    if path.starts_with("/.well-known/slugpost-verify/") {
-        let pool = s.pool.clone();
-        let (f, b) = (full.clone(), bare.clone());
-        let hit: Option<String> = db::blocking(&pool, move |c| {
-            if db::domains::pending_by_host(c, &f)?.is_some() {
-                return Ok::<_, rusqlite::Error>(Some(f.clone()));
-            }
-            if f != b && db::domains::pending_by_host(c, &b)?.is_some() {
-                return Ok::<_, rusqlite::Error>(Some(b.clone()));
-            }
-            Ok(None)
-        })
-        .await
-        .unwrap_or(None);
-        if let Some(host) = hit {
-            req.extensions_mut().insert(PendingDomain { host });
-            return next.run(req).await;
-        }
-        // No pending record → fall through to the verified/404 path below.
-    }
-
-    // Verified domain (full host first, bare fallback — port is identity).
-    let pool = s.pool.clone();
-    let (f, b) = (full.clone(), bare.clone());
-    let dom = db::blocking(&pool, move |c| {
-        if let Some(d) = db::domains::by_host(c, &f)? {
-            return Ok::<_, rusqlite::Error>(Some(d));
-        }
-        if f == b {
-            return Ok(None);
-        }
-        db::domains::by_host(c, &b)
-    })
-    .await
-    .unwrap_or(None);
-    let Some(d) = dom else {
-        return (StatusCode::NOT_FOUND, "Unknown domain").into_response();
-    };
-
-    req.extensions_mut().insert(CustomDomain {
-        host: d.host.clone(),
-    });
-
-    // Domain root is handled by the `/` handler (homepage post or public
-    // index) — the gate only scopes + whitelists. URI rewriting in
-    // middleware does NOT re-route in axum 0.8 (verified), so dispatch
-    // lives in handlers, not here.
-
-    // Whitelist: read-only surface serves on the domain.
-    let allowed = path == "/"
-        || allowed_exact(&path)
-        || allowed_prefix(&path)
-        || (!path.trim_start_matches('/').contains('/')
-            && !is_reserved(path.trim_start_matches('/')));
-    if !allowed {
-        let base = s.cfg.base_url.trim_end_matches('/');
-        let dest = match req.uri().query() {
-            Some(q) => format!("{base}{path}?{q}"),
-            None => format!("{base}{path}"),
-        };
-        return (
-            StatusCode::MOVED_PERMANENTLY,
-            [(axum::http::header::LOCATION, dest)],
-            String::new(),
-        )
-            .into_response();
-    }
-    next.run(req).await
 }
 
 #[cfg(test)]
@@ -212,5 +147,6 @@ mod tests {
         assert!(allowed_exact("/sitemap.xml") && !allowed_exact("/healthz"));
         assert!(allowed_prefix("/media/x") && allowed_prefix("/static/a.css"));
         assert!(!allowed_prefix("/api/domains"));
+        assert!(domain_allowed("/") && domain_allowed("/some-post") && !domain_allowed("/login"));
     }
 }

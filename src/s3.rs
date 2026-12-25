@@ -51,8 +51,12 @@ impl S3 {
     }
 
     /// Path-style object URL: {endpoint}/{bucket}/{key} (key encoded).
+    /// A leading slash in `key` is PRESERVED: legacy v1 objects were
+    /// stored under "/assets/…", which path-encodes to a double slash
+    /// after the bucket — trimming it would address a different key.
+    /// (put/delete trim their keys before ever reaching this.)
     fn object_url(&self, key: &str) -> String {
-        format!("{}/{}/{}", self.endpoint, self.bucket, encode_key(key.trim_start_matches('/')))
+        format!("{}/{}/{}", self.endpoint, self.bucket, encode_key(key))
     }
 
     fn client() -> reqwest::Client {
@@ -62,9 +66,21 @@ impl S3 {
             .expect("s3 http client")
     }
 
-    fn sign(&self, method: &str, canonical_uri: &str, query: &str, headers: &[(String, String)], payload_hash: &str, dt: &(String, String)) -> String {
+    fn sign(
+        &self,
+        method: &str,
+        canonical_uri: &str,
+        query: &str,
+        headers: &[(String, String)],
+        payload_hash: &str,
+        dt: &(String, String),
+    ) -> String {
         let (datestamp, amzdate) = dt;
-        let signed_list = headers.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(";");
+        let signed_list = headers
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect::<Vec<_>>()
+            .join(";");
         let canonical_headers = headers
             .iter()
             .map(|(k, v)| format!("{k}:{}\n", v.trim()))
@@ -75,7 +91,10 @@ impl S3 {
             "AWS4-HMAC-SHA256\n{amzdate}\n{scope}\n{}",
             hex::encode(Sha256::digest(canonical.as_bytes()))
         );
-        let k_date = hmac_sha256(format!("AWS4{}", self.secret).as_bytes(), datestamp.as_bytes());
+        let k_date = hmac_sha256(
+            format!("AWS4{}", self.secret).as_bytes(),
+            datestamp.as_bytes(),
+        );
         let k_region = hmac_sha256(&k_date, self.region.as_bytes());
         let k_service = hmac_sha256(&k_region, b"s3");
         let k_signing = hmac_sha256(&k_service, b"aws4_request");
@@ -103,7 +122,11 @@ impl S3 {
         ];
         let scope = format!("{}/{}/s3/aws4_request", dt.0, self.region);
         let sig = self.sign("PUT", &uri_path, "", &headers, &payload_hash, &dt);
-        let auth = self.auth_header(&sig, "host;x-amz-acl;x-amz-content-sha256;x-amz-date", &scope);
+        let auth = self.auth_header(
+            &sig,
+            "host;x-amz-acl;x-amz-content-sha256;x-amz-date",
+            &scope,
+        );
         let resp = Self::client()
             .put(self.object_url(key))
             .header("Authorization", auth)
@@ -125,18 +148,7 @@ impl S3 {
     /// Fetch an object (media proxy). Returns (bytes, content-type).
     pub async fn get(&self, key: &str) -> Result<(Vec<u8>, String), String> {
         let key = key.trim_start_matches('/');
-        let payload_hash = hex::encode(Sha256::digest(b""));
-        let dt = utc_now();
-        let uri_path = format!("/{}/{}", self.bucket, encode_key(key));
-        let headers = vec![
-            ("host".to_string(), self.host.clone()),
-            ("x-amz-content-sha256".to_string(), payload_hash.clone()),
-            ("x-amz-date".to_string(), dt.1.clone()),
-        ];
-        let scope = format!("{}/{}/s3/aws4_request", dt.0, self.region);
-        let sig = self.sign("GET", &uri_path, "", &headers, &payload_hash, &dt);
-        let auth = self.auth_header(&sig, "host;x-amz-content-sha256;x-amz-date", &scope);
-        try_keys(self, key, &auth, &payload_hash, &dt.1).await
+        try_keys(self, key).await
     }
 
     /// Idempotent delete (missing keys are success, like v2).
@@ -169,17 +181,30 @@ impl S3 {
         }
         Ok(())
     }
-
 }
 
-async fn try_keys(s: &S3, key: &str, auth: &str, payload_hash: &str, amzdate: &str) -> Result<(Vec<u8>, String), String> {
+async fn try_keys(s: &S3, key: &str) -> Result<(Vec<u8>, String), String> {
     // Legacy retry with leading slash (v1 stored "/assets/…"), like v2.
+    // Each attempt signs its OWN canonical URI: the legacy key encodes
+    // to a double slash after the bucket, so a signature minted for the
+    // plain URI would not verify against it.
     for k in [key.to_string(), format!("/{key}")] {
+        let payload_hash = hex::encode(Sha256::digest(b""));
+        let dt = utc_now();
+        let uri_path = format!("/{}/{}", s.bucket, encode_key(&k));
+        let headers = vec![
+            ("host".to_string(), s.host.clone()),
+            ("x-amz-content-sha256".to_string(), payload_hash.clone()),
+            ("x-amz-date".to_string(), dt.1.clone()),
+        ];
+        let scope = format!("{}/{}/s3/aws4_request", dt.0, s.region);
+        let sig = s.sign("GET", &uri_path, "", &headers, &payload_hash, &dt);
+        let auth = s.auth_header(&sig, "host;x-amz-content-sha256;x-amz-date", &scope);
         let resp = S3::client()
             .get(s.object_url(&k))
-            .header("Authorization", auth.to_string())
-            .header("x-amz-content-sha256", payload_hash.to_string())
-            .header("x-amz-date", amzdate.to_string())
+            .header("Authorization", auth)
+            .header("x-amz-content-sha256", payload_hash)
+            .header("x-amz-date", dt.1)
             .send()
             .await
             .map_err(|e| format!("get object: {e}"))?;
@@ -202,7 +227,11 @@ async fn try_keys(s: &S3, key: &str, auth: &str, payload_hash: &str, amzdate: &s
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream")
             .to_string();
-        let bytes = resp.bytes().await.map_err(|e| format!("get object: {e}"))?.to_vec();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("get object: {e}"))?
+            .to_vec();
         // Length-less (chunked) responses: same ceiling after the read.
         if bytes.len() as u64 > MAX_SERVE_BYTES {
             return Err("object too large".to_string());
@@ -223,7 +252,9 @@ fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -243,7 +274,11 @@ fn utc_now() -> (String, String) {
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
     let (y, mo, d) = civil_from_days(days);
-    let (h, mi, s) = ((rem / 3600) as u32, ((rem % 3600) / 60) as u32, (rem % 60) as u32);
+    let (h, mi, s) = (
+        (rem / 3600) as u32,
+        ((rem % 3600) / 60) as u32,
+        (rem % 60) as u32,
+    );
     (
         format!("{y:04}{mo:02}{d:02}"),
         format!("{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}Z"),
@@ -286,21 +321,22 @@ mod tests {
         let s3 = test_s3();
         let dt = ("20130524".to_string(), "20130524T000000Z".to_string());
         let headers = vec![
-            ("host".to_string(), "examplebucket.s3.amazonaws.com".to_string()),
+            (
+                "host".to_string(),
+                "examplebucket.s3.amazonaws.com".to_string(),
+            ),
             ("range".to_string(), "bytes=0-9".to_string()),
-            ("x-amz-content-sha256".to_string(), "UNSIGNED-PAYLOAD".to_string()),
+            (
+                "x-amz-content-sha256".to_string(),
+                "UNSIGNED-PAYLOAD".to_string(),
+            ),
             ("x-amz-date".to_string(), dt.1.clone()),
         ];
-        let sig = s3.sign(
-            "GET",
-            "/test.txt",
-            "",
-            &headers,
-            "UNSIGNED-PAYLOAD",
-            &dt,
-        );
+        let sig = s3.sign("GET", "/test.txt", "", &headers, "UNSIGNED-PAYLOAD", &dt);
         assert_eq!(sig.len(), 64);
-        assert!(sig.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(sig
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         // Same input → same output.
         let sig2 = s3.sign("GET", "/test.txt", "", &headers, "UNSIGNED-PAYLOAD", &dt);
         assert_eq!(sig, sig2);
@@ -315,13 +351,28 @@ mod tests {
         let dt = ("20130524".to_string(), "20130524T000000Z".to_string());
         let headers = vec![
             ("host".to_string(), "s3.amazonaws.com".to_string()),
-            ("x-amz-content-sha256".to_string(), "UNSIGNED-PAYLOAD".to_string()),
+            (
+                "x-amz-content-sha256".to_string(),
+                "UNSIGNED-PAYLOAD".to_string(),
+            ),
             ("x-amz-date".to_string(), dt.1.clone()),
         ];
-        let sig = s3.sign("PUT", "/examplebucket/test.txt", "", &headers, "UNSIGNED-PAYLOAD", &dt);
+        let sig = s3.sign(
+            "PUT",
+            "/examplebucket/test.txt",
+            "",
+            &headers,
+            "UNSIGNED-PAYLOAD",
+            &dt,
+        );
         let scope = format!("{}/{}/s3/aws4_request", dt.0, s3.region);
         let auth = s3.auth_header(&sig, "host;x-amz-content-sha256;x-amz-date", &scope);
-        assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20130524/us-east-1/s3/aws4_request"), "{auth}");
+        assert!(
+            auth.starts_with(
+                "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20130524/us-east-1/s3/aws4_request"
+            ),
+            "{auth}"
+        );
         assert_eq!(sig.len(), 64);
         assert!(sig.chars().all(|c| c.is_ascii_hexdigit()));
     }
@@ -333,7 +384,17 @@ mod tests {
         assert!(dt.ends_with('Z') && dt.len() == 16);
         // Object keys with spaces must percent-encode in URLs.
         let s3 = test_s3();
-        assert!(s3.object_url("assets/photo 1.png").contains("photo%201.png"));
+        assert!(s3
+            .object_url("assets/photo 1.png")
+            .contains("photo%201.png"));
+        // Legacy leading-slash keys keep their slash (double slash after
+        // the bucket) — trimming would address a different Wasabi key.
+        assert!(s3
+            .object_url("assets/x.jpg")
+            .contains("/examplebucket/assets/x.jpg"));
+        assert!(s3
+            .object_url("/assets/x.webp")
+            .contains("/examplebucket//assets/x.webp"));
         assert_eq!(MAX_SERVE_BYTES, 5 * 1024 * 1024);
     }
 }

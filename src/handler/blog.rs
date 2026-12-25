@@ -5,35 +5,39 @@
 //! content, low traffic), so editing a post in dev shows up without
 //! a rebuild; production syncs the dir at deploy.
 
-use axum::{
-    Router,
-    extract::{Path, State},
-    http::{StatusCode, header},
-    response::{Html, IntoResponse, Response},
-    routing::get,
-};
-
 use std::path::Path as FsPath;
 
-use super::{AppState, Ctx};
+use ntex::http::{header, StatusCode};
+use ntex::web::{self, HttpRequest, HttpResponse};
+
+use super::{html, Ctx, WorkerState};
 use crate::{markdown, templates};
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/blog", get(index))
-        .route("/blog/{slug}", get(show))
+pub fn register(cfg: &mut web::ServiceConfig<WorkerState, ()>) {
+    cfg.service(web::resource("/blog").route(web::get().to_with_state(index)));
+    cfg.service(web::resource("/blog/{slug}").route(web::get().to_with_state(show)));
 }
 
 /// Same edge-cache policy as the static pages (see pages.rs): blog
 /// content only changes at deploy time, when the deploy purges it.
 /// Dev gets no-store instead, so template/content edits are visible
 /// on a plain refresh (a cached day-old page looks like a lost edit).
-const STATIC_PAGE: [(header::HeaderName, &str); 1] =
-    [(header::CACHE_CONTROL, "public, max-age=86400, s-maxage=86400")];
-const DEV_PAGE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-store")];
+const STATIC_CACHE: &str = "public, max-age=86400, s-maxage=86400";
+const DEV_CACHE: &str = "no-store";
 
-fn page_cache(s: &AppState) -> [(header::HeaderName, &str); 1] {
-    if s.cfg.env == "prod" { STATIC_PAGE } else { DEV_PAGE }
+fn page_cache(s: &WorkerState) -> &'static str {
+    if s.cfg.env == "prod" {
+        STATIC_CACHE
+    } else {
+        DEV_CACHE
+    }
+}
+
+fn cached_html(s: &WorkerState, body: String) -> HttpResponse {
+    let mut r = html(body);
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, page_cache(s).parse().unwrap());
+    r
 }
 
 #[derive(Clone)]
@@ -72,7 +76,9 @@ fn format_date(date: &str) -> String {
 /// (`tools/blog-thumbs.py` → `web/public/blog-thumbs/<slug>.jpg`).
 /// Missing file = text-only card/article, never a broken image.
 fn thumb_for(public_dir: &str, slug: &str) -> (String, bool) {
-    let path = FsPath::new(public_dir).join("blog-thumbs").join(format!("{slug}.jpg"));
+    let path = FsPath::new(public_dir)
+        .join("blog-thumbs")
+        .join(format!("{slug}.jpg"));
     if path.is_file() {
         (format!("/public/blog-thumbs/{slug}.jpg"), true)
     } else {
@@ -102,7 +108,8 @@ fn to_card(p: &PostMeta, public_dir: &str) -> templates::BlogCard {
 fn valid_slug(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
-        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && s.as_bytes()[0].is_ascii_alphanumeric()
 }
 
@@ -135,7 +142,11 @@ fn split_front_matter(raw: &str) -> (Vec<(String, String)>, &str) {
 }
 
 fn meta_of(slug: &str, meta: &[(String, String)], body: &str) -> PostMeta {
-    let get = |k: &str| meta.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+    let get = |k: &str| {
+        meta.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.clone())
+    };
     let title = get("title").filter(|t| !t.is_empty()).unwrap_or_else(|| {
         // Fall back to the first `# Heading`, else the slug itself.
         body.lines()
@@ -180,28 +191,35 @@ fn list_posts(dir: &str) -> Vec<PostMeta> {
     out
 }
 
-fn not_found(ctx: &Ctx) -> Response {
-    let body = templates::s(templates::ErrorT { code: 404, title: "Page not found.".into() });
-    (
-        StatusCode::NOT_FOUND,
-        Html(templates::slug_page_with_title(
+fn not_found(ctx: &Ctx) -> HttpResponse {
+    let body = templates::s(templates::ErrorT {
+        code: 404,
+        title: "Page not found.".into(),
+    });
+    HttpResponse::Ok()
+        .status(StatusCode::NOT_FOUND)
+        .content_type("text/html; charset=utf-8")
+        .body(templates::slug_page_with_title(
             &ctx.csrf,
             "404 — SlugPost",
             super::posts::slug_user(ctx),
             "blog",
             body,
-        )),
-    )
-        .into_response()
+        ))
 }
 
-async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
+async fn index(s: &WorkerState, _: (), req: HttpRequest) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
     let all = list_posts(&s.blog_dir);
     // Headline = the pinned post (`featured: true`) if present, else
     // the newest. Without a pin, same-date posts fall back to the
     // title tie-break — which made a digit-leading title ("1,010…")
     // the accidental hero; the pin makes the choice editorial.
-    let pick = all.iter().position(|p| p.featured).or(Some(0)).filter(|&i| i < all.len());
+    let pick = all
+        .iter()
+        .position(|p| p.featured)
+        .or(Some(0))
+        .filter(|&i| i < all.len());
     let (featured, has_featured) = match pick {
         Some(i) => (to_card(&all[i], &s.public_dir), true),
         None => (templates::BlogCard::default(), false),
@@ -218,12 +236,24 @@ async fn index(State(s): State<AppState>, ctx: Ctx) -> Response {
         "Blog — SlugPost",
         super::posts::slug_user(&ctx),
         "blog",
-        templates::s(templates::BlogIndexT { featured, has_featured, posts: rest, has_posts }),
+        templates::s(templates::BlogIndexT {
+            featured,
+            has_featured,
+            posts: rest,
+            has_posts,
+        }),
     );
-    (page_cache(&s), Html(body)).into_response()
+    cached_html(s, body)
 }
 
-async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> Response {
+async fn show(
+    s: &WorkerState,
+    _: (),
+    req: HttpRequest,
+    slug: web::types::Path<String>,
+) -> HttpResponse {
+    let ctx = Ctx::from_request(&req);
+    let slug = slug.into_inner();
     if !valid_slug(&slug) {
         return not_found(&ctx);
     }
@@ -234,7 +264,10 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
     let (meta, body) = split_front_matter(&raw);
     let m = meta_of(&slug, &meta, body);
     let listed = list_posts(&s.blog_dir);
-    let next = listed.iter().position(|p| p.slug == slug).and_then(|i| listed.get(i + 1));
+    let next = listed
+        .iter()
+        .position(|p| p.slug == slug)
+        .and_then(|i| listed.get(i + 1));
     let (thumb, has_thumb) = thumb_for(&s.public_dir, &slug);
     let frag = templates::s(templates::BlogPostT {
         title: m.title.clone(),
@@ -260,26 +293,32 @@ async fn show(State(s): State<AppState>, ctx: Ctx, Path(slug): Path<String>) -> 
         "blog",
         frag,
     );
-    (page_cache(&s), Html(page)).into_response()
+    cached_html(s, page)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::testsupport;
-    use axum::http::StatusCode;
+    use ntex::http::StatusCode;
 
-    #[tokio::test]
+    #[ntex::test]
     async fn index_lists_and_post_renders() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         let (s, b) = t.get("/blog").await;
-        assert!(s == StatusCode::OK && b.contains("Sample Post") && b.contains("/blog/sample-post"), "{s}");
+        assert!(
+            s == StatusCode::OK && b.contains("Sample Post") && b.contains("/blog/sample-post"),
+            "{s}"
+        );
         let (s, b) = t.get("/blog/sample-post").await;
-        assert!(s == StatusCode::OK && b.contains("Hello Blog") && b.contains("<h1"), "{s}");
+        assert!(
+            s == StatusCode::OK && b.contains("Hello Blog") && b.contains("<h1"),
+            "{s}"
+        );
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn featured_pin_wins_over_sort_order() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         // "Aardvark" sorts before the sample post (same date), but the
         // pinned "Zebra" must become the headline regardless.
         let dir = t.state.blog_dir.trim_end_matches('/');
@@ -298,20 +337,29 @@ mod tests {
         let zebra = b.find("Zebra Pinned").expect("pinned post listed");
         let aardvark = b.find("Aardvark").expect("aardvark listed");
         let sample = b.find("Sample Post").expect("sample listed");
-        assert!(zebra < aardvark && zebra < sample, "pinned post must headline: zebra@{zebra} aardvark@{aardvark} sample@{sample}");
+        assert!(
+            zebra < aardvark && zebra < sample,
+            "pinned post must headline: zebra@{zebra} aardvark@{aardvark} sample@{sample}"
+        );
         // Both non-pinned posts still appear exactly once in the rest.
         assert_eq!(b.matches("Aardvark").count(), 1);
         assert_eq!(b.matches("Sample Post").count(), 1);
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn thumbnail_is_og_image_only() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         // Fresh public dir: no generated thumb -> generic og image.
         let (s, b) = t.get("/blog/sample-post").await;
         assert_eq!(s, StatusCode::OK);
-        assert!(!b.contains("blog-thumbs"), "no thumb expected before generation");
-        assert!(b.contains("content=\"/public/og-image.webp\""), "default og image expected");
+        assert!(
+            !b.contains("blog-thumbs"),
+            "no thumb expected before generation"
+        );
+        assert!(
+            b.contains("content=\"/public/og-image.webp\""),
+            "default og image expected"
+        );
         // Simulate deploy-time generation (tools/blog-thumbs.py output).
         // The thumb is share-only: og:image meta, never a visible <img>.
         let dir = std::path::Path::new(&t.state.public_dir).join("blog-thumbs");
@@ -319,18 +367,33 @@ mod tests {
         std::fs::write(dir.join("sample-post.jpg"), b"fake-jpeg").unwrap();
         let (s, b) = t.get("/blog").await;
         assert_eq!(s, StatusCode::OK);
-        assert!(b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""), "index og:image thumb missing");
-        assert!(!b.contains("<img src=\"/public/blog-thumbs"), "thumb must not render visibly on index");
+        assert!(
+            b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""),
+            "index og:image thumb missing"
+        );
+        assert!(
+            !b.contains("<img src=\"/public/blog-thumbs"),
+            "thumb must not render visibly on index"
+        );
         let (s, b) = t.get("/blog/sample-post").await;
         assert_eq!(s, StatusCode::OK);
-        assert!(b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""), "article og:image thumb missing");
-        assert!(b.contains("content=\"image/jpeg\""), "og:image type must follow the thumb");
-        assert!(!b.contains("<img src=\"/public/blog-thumbs"), "thumb must not render as a visible hero");
+        assert!(
+            b.contains("content=\"/public/blog-thumbs/sample-post.jpg\""),
+            "article og:image thumb missing"
+        );
+        assert!(
+            b.contains("content=\"image/jpeg\""),
+            "og:image type must follow the thumb"
+        );
+        assert!(
+            !b.contains("<img src=\"/public/blog-thumbs"),
+            "thumb must not render as a visible hero"
+        );
     }
 
-    #[tokio::test]
+    #[ntex::test]
     async fn missing_and_traversal_404() {
-        let mut t = testsupport::T::new(true);
+        let mut t = testsupport::T::new(true).await;
         let (s, _) = t.get("/blog/does-not-exist").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, _) = t.get("/blog/%2e%2e%2fsecret").await;

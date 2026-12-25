@@ -3,7 +3,7 @@
 //! for publish-flow helpers. The gate uses [`normalize_host`] (v2-style:
 //! lowercase, keep :port as part of the identity).
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 
 pub struct DomainRow {
     // Normalized host; read by homepage/domain flows (custom-domain phase).
@@ -47,7 +47,11 @@ fn map_pending(r: &rusqlite::Row) -> rusqlite::Result<PendingRow> {
 /// Normalize a host the same way for reads and writes.
 pub fn normalize(host: &str) -> String {
     let h = host.trim().to_lowercase();
-    if h == "slugpost.com" || h == "www.slugpost.com" { String::new() } else { h }
+    if h == "slugpost.com" || h == "www.slugpost.com" {
+        String::new()
+    } else {
+        h
+    }
 }
 
 /// v2-style host normalization: lowercase, trim, strip trailing dot.
@@ -88,7 +92,10 @@ pub fn validate_host(host: &str) -> Result<(), String> {
         if label.starts_with('-') || label.ends_with('-') {
             return Err("domain label must not start or end with hyphen".into());
         }
-        if !label.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        if !label
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
             return Err("invalid character in domain".to_string());
         }
     }
@@ -122,7 +129,8 @@ pub fn list_verified_by_user(conn: &Connection, user_id: i64) -> rusqlite::Resul
 
 #[allow(dead_code)]
 pub fn create(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<()> {
-    super::exec_cached(conn, 
+    super::exec_cached(
+        conn,
         "INSERT INTO domains(host, user_id) VALUES(?,?)",
         params![normalize(host), user_id],
     )?;
@@ -165,26 +173,34 @@ pub fn pending_by_user(conn: &Connection, user_id: i64) -> rusqlite::Result<Vec<
 
 /// Promote a pending record to verified (transaction). Returns host.
 pub fn promote_pending(conn: &mut Connection, host: &str) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
+    let tx = conn.savepoint()?;
     let uid: i64 = tx.query_row(
         "SELECT user_id FROM pending_domains WHERE host=?",
         params![host],
         |r| r.get(0),
     )?;
-    tx.execute("INSERT INTO domains(host, user_id) VALUES(?,?)", params![host, uid])?;
+    tx.execute(
+        "INSERT INTO domains(host, user_id) VALUES(?,?)",
+        params![host, uid],
+    )?;
     tx.execute("DELETE FROM pending_domains WHERE host=?", params![host])?;
     tx.commit()
 }
 
 pub fn cancel_pending(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<usize> {
-    super::exec_cached(conn, 
+    super::exec_cached(
+        conn,
         "DELETE FROM pending_domains WHERE host=? AND user_id=?",
         params![host, user_id],
     )
 }
 
 pub fn remove_domain(conn: &Connection, host: &str, user_id: i64) -> rusqlite::Result<usize> {
-    super::exec_cached(conn, "DELETE FROM domains WHERE host=? AND user_id=?", params![host, user_id])
+    super::exec_cached(
+        conn,
+        "DELETE FROM domains WHERE host=? AND user_id=?",
+        params![host, user_id],
+    )
 }
 
 pub fn set_homepage(
@@ -193,7 +209,8 @@ pub fn set_homepage(
     post_id: Option<&str>,
     slug: &str,
 ) -> rusqlite::Result<()> {
-    super::exec_cached(conn, 
+    super::exec_cached(
+        conn,
         "UPDATE domains SET homepage_post_id=?, homepage_slug=? WHERE host=?",
         params![post_id, slug, host],
     )?;
@@ -202,7 +219,8 @@ pub fn set_homepage(
 
 /// Delete expired pending verifications. Returns rows removed.
 pub fn purge_expired(conn: &Connection) -> rusqlite::Result<u64> {
-    let n = super::exec_cached(conn, 
+    let n = super::exec_cached(
+        conn,
         "DELETE FROM pending_domains WHERE expires_at < strftime('%s','now')",
         params![],
     )? as u64;
@@ -230,7 +248,10 @@ mod tests {
         let uid = crate::db::users::create(&c, "a@t.id", "", "h").unwrap();
         assert!(list_hosts_by_user(&c, uid).unwrap().is_empty());
         create(&c, "Blog.Example.com", uid).unwrap();
-        assert_eq!(list_hosts_by_user(&c, uid).unwrap(), vec!["blog.example.com"]);
+        assert_eq!(
+            list_hosts_by_user(&c, uid).unwrap(),
+            vec!["blog.example.com"]
+        );
         let d = by_host(&c, "blog.example.com").unwrap().unwrap();
         assert_eq!(d.host, "blog.example.com");
         assert_eq!(d.user_id, uid);
@@ -251,13 +272,28 @@ mod tests {
         promote_pending(&mut c, "x.example.com").unwrap();
         assert!(pending_by_host(&c, "x.example.com").unwrap().is_none());
         assert!(by_host(&c, "x.example.com").unwrap().is_some());
-        crate::db::posts::create(&c, &crate::db::posts::NewPost {
-            id: "01ABC".into(), slug: "hello".into(), domain: "x.example.com".into(),
-            content: "hi".into(), title: "Hi".into(), format: "markdown".into(),
-            edit_token_hash: "h".into(), edit_token: "t".into(), author_id: Some(uid),
-            status: "published".into(), scheduled_at: None, expires_at: None,
-            builder_doc: String::new(), builder_fonts: String::new(), description: String::new(), visibility: "public".into(),
-        }).unwrap();
+        crate::db::posts::create(
+            &c,
+            &crate::db::posts::NewPost {
+                id: "01ABC".into(),
+                slug: "hello".into(),
+                domain: "x.example.com".into(),
+                content: "hi".into(),
+                title: "Hi".into(),
+                format: "markdown".into(),
+                edit_token_hash: "h".into(),
+                edit_token: "t".into(),
+                author_id: Some(uid),
+                status: "published".into(),
+                scheduled_at: None,
+                expires_at: None,
+                builder_doc: String::new(),
+                builder_fonts: String::new(),
+                description: String::new(),
+                visibility: "public".into(),
+            },
+        )
+        .unwrap();
         set_homepage(&c, "x.example.com", Some("01ABC"), "hello").unwrap();
         let d = by_host(&c, "x.example.com").unwrap().unwrap();
         assert_eq!(d.homepage_post_id.as_deref(), Some("01ABC"));

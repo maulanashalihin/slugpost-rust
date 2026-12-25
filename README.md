@@ -5,9 +5,9 @@
 # SlugPost
 
 **Instant publishing: write or paste, get a link.** No account needed — claim the post later.
-A Rust port (`axum` + SQLite + Sailfish) powering [slugpost.com](https://slugpost.com).
+A Rust port (`ntex` + SQLite + Sailfish) powering [slugpost.com](https://slugpost.com).
 
-[![Rust](https://img.shields.io/badge/rust-1.85-orange?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.97-orange?logo=rust)](https://www.rust-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite)](https://www.sqlite.org/wal.html)
 [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
@@ -32,7 +32,7 @@ A Rust port (`axum` + SQLite + Sailfish) powering [slugpost.com](https://slugpos
 
 ### Prerequisites
 
-- Rust 1.85+ via [rustup](https://rustup.rs)
+- Rust 1.97+ via [rustup](https://rustup.rs)
 - [`just`](https://github.com/casey/just) (`cargo install just` or `brew install just`)
 
 The Tailwind and esbuild binaries auto-download into `.tools/` on first use — no other setup required.
@@ -80,7 +80,7 @@ Configuration is via environment variables (see [`.env.example`](.env.example) f
 | `ASSET_MAX_COUNT_PER_USER` / `ASSET_MAX_BYTES_PER_USER` | `250` / `150 MiB` | Per-user media quota including thumbnails (post-process sizes); `0` = unlimited |
 | `ASSET_UPLOAD_RATE_PER_MINUTE` | `10` | Per-user upload starts/min; `0` = unlimited |
 | `SLOW_QUERY_MS` | `0` | Log DB queries slower than this (ms); 0 = off |
-| `DB_POOL_SIZE` | `0` | SQLite read pool; 0 = auto (one connection per CPU) |
+| `DB_POOL_SIZE` | `0` | ntex workers = SQLite read connections (1 per worker); 0 = auto (one per CPU) |
 | `ENABLE_JSON_API` | `false` | Return JSON on list pages when `Accept: application/json` |
 | `CNAME_TARGET` | `cname.slugpost.com` | Custom-domain CNAME target shown to users |
 | `MODERATION_API_TOKEN` | — | Enables the moderation API |
@@ -94,11 +94,10 @@ Configuration is via environment variables (see [`.env.example`](.env.example) f
 ## Project Layout
 
 ```
-src/main.rs        # entry: config → migrate → purge → serve + graceful shutdown
-src/serve.rs       # accept loop + idle reap deadline (mirrors axum::serve) + graceful drain
+src/main.rs        # entry: config → migrate → purge → ntex HttpServer (120s keep-alive reap) + graceful shutdown
 src/moderate.rs    # AI review worker: quarantine abuse after publish
 src/config.rs      # env config + boot validation table
-src/db.rs          # open + migrate + blocking()/write() helpers; REGISTERED drift check
+src/db.rs          # open + migrate + query()/write() helpers (per-worker readers, single-writer group commit); REGISTERED drift check
 src/db/<domain>.rs # one typed function per query, raw SQL, tests colocated
 src/handler/       # one file per domain: posts, domains, media, seo, api, device, ai, setting, pages, auth, admin, errors (+ testsupport)
 src/middleware/    # flash, session, csrf, security, ratelimit, requestid, recover, domain gate
