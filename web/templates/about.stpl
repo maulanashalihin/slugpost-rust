@@ -4,11 +4,11 @@
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 			<title>About — SlugPost</title>
-			<meta name="description" content="SlugPost is a no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
+			<meta name="description" content="SlugPost is a no-signup publishing platform for markdown and HTML. Built with Rust, ntex, and SQLite."/>
 			<meta name="robots" content="index, follow"/>
 			<meta name="theme-color" content="#3b82f6"/>
 			<meta property="og:title" content="About SlugPost"/>
-			<meta property="og:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
+			<meta property="og:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, ntex, and SQLite."/>
 			<meta property="og:type" content="website"/>
 			<meta property="og:image" content="/public/og-image.webp"/>
 			<meta property="og:image:type" content="image/webp"/>
@@ -16,7 +16,7 @@
 			<meta property="og:image:height" content="630"/>
 			<meta name="twitter:card" content="summary_large_image"/>
 			<meta name="twitter:title" content="About SlugPost"/>
-			<meta name="twitter:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, axum, and SQLite."/>
+			<meta name="twitter:description" content="A no-signup publishing platform for markdown and HTML. Built with Rust, ntex, and SQLite."/>
 			<meta name="twitter:image" content="/public/og-image.webp"/>
 			<link rel="icon" type="image/png" sizes="192x192" href="/public/slugpost-favicon-new.png"/>
 			<link rel="icon" type="image/png" sizes="48x48" href="/public/slugpost-favicon-new-48.png"/>
@@ -372,9 +372,9 @@
 							<div class="why">One static binary, no runtime. Memory safety without GC pauses — sub-millisecond responses on a tiny VPS.</div>
 						</div>
 						<div class="stack-card">
-							<div class="name"><span class="dot"></span>axum</div>
+							<div class="name"><span class="dot"></span>ntex</div>
 							<div class="role">HTTP server</div>
-							<div class="why">Tokio-based routing with type-safe extractors. Middleware stack for sessions, CSRF, rate limits, and caching.</div>
+							<div class="why">Single-threaded workers each own a SQLite read connection — no pool, no runtime hops. Filters and middleware for sessions, CSRF, rate limits, and caching.</div>
 						</div>
 						<div class="stack-card">
 							<div class="name"><span class="dot"></span>SQLite</div>

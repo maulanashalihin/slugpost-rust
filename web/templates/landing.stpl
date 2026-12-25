@@ -385,7 +385,7 @@ Try it now
 </div>
 <div class="mt-10 pt-6 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-3">
 <p class="text-xs text-neutral-500">© SlugPost — Publish Markdown Instantly SlugPost. All rights reserved. · <a href="mailto:hello@slugpost.com" class="underline hover:text-neutral-700">hello@slugpost.com</a></p>
-<p class="text-xs text-neutral-500">Built with Rust, axum, and SQLite. Open source on <a href="https://github.com/maulanashalihin/slugpost-rust" class="underline hover:text-neutral-700">GitHub</a>.</p>
+<p class="text-xs text-neutral-500">Built with Rust, ntex, and SQLite. Open source on <a href="https://github.com/maulanashalihin/slugpost-rust" class="underline hover:text-neutral-700">GitHub</a>.</p>
 </div>
 </div>
 </footer>

@@ -21,7 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const MAX_BYTES = 1_900_000; // axum's default JSON body cap is 2 MB; stay under it.
+const MAX_BYTES = 1_900_000; // server caps request bodies at 3 MB; stay well under it.
 
 const args = { title: "", description: "", slug: "", domain: "", baseUrl: "", state: ".slugpost-landing.json", visibility: "public", draft: false, unlisted: false, checkKey: false, login: false, noWait: false, loginFinish: false, file: "" };
 const argv = process.argv.slice(2);

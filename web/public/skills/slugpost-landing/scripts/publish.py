@@ -39,7 +39,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-MAX_BYTES = 1_900_000  # axum's default JSON body cap is 2 MB; stay under it.
+MAX_BYTES = 1_900_000  # server caps request bodies at 3 MB; stay well under it.
 
 
 def slugify(text: str) -> str:
