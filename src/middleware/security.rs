@@ -42,7 +42,7 @@ static EDITOR_HEADERS: LazyLock<Vec<(HeaderName, HeaderValue)>> = LazyLock::new(
     let mut headers = FULL_HEADERS.clone();
     for (k, v) in headers.iter_mut() {
         if *k == header::CONTENT_SECURITY_POLICY {
-            *v = HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com https://static.cloudflareinsights.com 'unsafe-eval' 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://cloudflareinsights.com; form-action 'self'");
+            *v = HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com https://static.cloudflareinsights.com 'unsafe-eval' 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://cloudflareinsights.com; form-action 'self'");
         }
     }
     headers
@@ -222,6 +222,16 @@ mod tests {
             .unwrap();
         assert!(csp.contains("https://cdn.tailwindcss.com"), "{csp}");
         assert!(csp.contains("'unsafe-inline'"), "{csp}");
+        // Regression guard (ntex port dropped it): script-src must exist
+        // and carry 'unsafe-eval' itself — a stray token under style-src
+        // does not satisfy Alpine's AsyncFunction compilation.
+        let script_src = csp
+            .split(';')
+            .map(str::trim)
+            .find(|d| d.starts_with("script-src"))
+            .expect("editor CSP must carry a script-src directive");
+        assert!(script_src.contains("'unsafe-eval'"), "{script_src}");
+        assert!(script_src.contains("'unsafe-inline'"), "{script_src}");
 
         let mut resp = HttpResponse::Ok().body("x");
         apply_full(resp.headers_mut(), "/login", false);
