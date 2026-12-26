@@ -199,6 +199,16 @@ mod tests {
             csp.contains("https://static.cloudflareinsights.com"),
             "{csp}"
         );
+        // Directive-scoped guard (mirrors the editor test): 'unsafe-eval'
+        // must live under script-src itself, not merely exist somewhere
+        // in the string (a stray token under style-src broke Alpine in
+        // the ntex port and substring asserts waved it through).
+        let script_src = csp
+            .split(';')
+            .map(str::trim)
+            .find(|d| d.starts_with("script-src"))
+            .expect("full CSP must carry a script-src directive");
+        assert!(script_src.contains("'unsafe-eval'"), "{script_src}");
         assert!(csp.contains("https://cloudflareinsights.com"), "{csp}");
         assert_eq!(
             resp.headers().get("cache-control").unwrap(),

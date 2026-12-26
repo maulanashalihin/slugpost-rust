@@ -3595,6 +3595,61 @@ mod tests {
         format!("{{\"doc\":{sections_json}}}")
     }
 
+    // Regression: ntex's default JsonConfig limit (32KB) 413'd every
+    // publish/editor-save/builder payload over 32KB after the migration.
+    // handler::app now raises it to 2MB; these bodies stay well above the
+    // old cap so the default cannot creep back unnoticed.
+    #[ntex::test]
+    async fn publish_large_content_over_32kb() {
+        let mut t = testsupport::T::login("bigpub@t.id").await;
+        let content = format!("# Big\n\n{}", "x".repeat(100_000));
+        let body = serde_json::json!({
+            "content": content, "slug": "big-publish", "format": "markdown"
+        })
+        .to_string();
+        let (s, _, v) = t.post_json("/publish", &body).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let len: String = testsupport::q(
+            &t.state,
+            "SELECT CAST(length(content) AS TEXT) FROM posts WHERE slug='big-publish'",
+        )
+        .await;
+        assert!(len.parse::<i64>().unwrap() > 32_768, "len={len}");
+    }
+
+    #[ntex::test]
+    async fn editor_update_large_content_over_32kb() {
+        let mut t = testsupport::T::login("bigedit@t.id").await;
+        let (s, v) = publish_anon(&mut t, "big-edit").await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let token = v["edit_token"].as_str().unwrap().to_string();
+        let content = format!("# Big edit\n\n{}", "y".repeat(100_000));
+        let body = serde_json::json!({"content": content, "format": "markdown"}).to_string();
+        let (s, _, v) = t
+            .post_json(&format!("/big-edit/edit/{token}"), &body)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let len: String = testsupport::q(
+            &t.state,
+            "SELECT CAST(length(content) AS TEXT) FROM posts WHERE slug='big-edit'",
+        )
+        .await;
+        assert!(len.parse::<i64>().unwrap() > 32_768, "len={len}");
+    }
+
+    #[ntex::test]
+    async fn elementor_publish_large_payload_over_32kb() {
+        let mut t = testsupport::T::new(true).await;
+        let mut v: serde_json::Value =
+            serde_json::from_str(&builder_publish_body("Big Builder")).unwrap();
+        v["html"] = serde_json::json!(format!(
+            "<div class=\"wb-page\" data-wb-root=\">{}</div>",
+            "x".repeat(50_000)
+        ));
+        let (s, _, v) = t.post_json("/api/elementor/publish", &v.to_string()).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+
     #[ntex::test]
     async fn elementor_has_provider_flag() {
         // Guest: no provider (locked AI shows the sign-in guide).

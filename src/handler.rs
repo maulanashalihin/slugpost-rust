@@ -544,6 +544,19 @@ pub fn app(
         trust_proxy: shared.cfg.trust_proxy,
     };
     let app = App::new()
+        // JSON body limit: ntex's JsonConfig defaults to 32KB, which 413'd
+        // every publish/editor-save/builder payload over 32KB after the
+        // migration. 2MB matches the pre-migration Axum DefaultBodyLimit.
+        // NOTE: with_config replaces the per-connection WebAppConfig (its
+        // host/scheme/addr become the defaults) — safe only because this
+        // app never reads ConnectionInfo (own Config base_url, peer_addr
+        // from IO, X-Forwarded-Proto handled by hand). Revisit that
+        // assumption before ever using ConnectionInfo.
+        .with_config(
+            web::WebAppConfig::new().set_value(
+                web::types::JsonConfig::default().limit(2 * 1024 * 1024),
+            ),
+        )
         .filter(fn_service_st(gate_filter))
         .filter(fn_service_st(session_filter))
         .filter(fn_service_st(flash_filter))
