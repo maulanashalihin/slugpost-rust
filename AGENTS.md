@@ -180,9 +180,9 @@ the agent generates MUST meet this bar:
 - Every interactive element MUST be clicked/toggled in a real browser
   (mobile 360px + desktop) before the work is called done — dropdowns,
   toggles, deletes, pagination, validation messages. Snapshots don't count.
-- Console MUST be zero-error (`playwright-cli console`). A blocked CDN
-  (wrong SRI, CSP) silently kills all JS behavior — this is how a dead
-  dropdown shipped.
+- Console MUST be zero-error — check it in a real browser per the
+  global browser ladder. A blocked CDN (wrong SRI, CSP) silently kills
+  all JS behavior — this is how a dead dropdown shipped.
 - Every control needs visible verified states: default, hover, focus
   (`focus-visible` ring), active/pressed, disabled, and empty. Screenshot
   the states, don't assume.
